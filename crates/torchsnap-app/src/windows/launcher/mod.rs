@@ -36,7 +36,7 @@ mod snow;
 mod view;
 mod window;
 
-pub use gadget_effects::apply as apply_gadget_effects;
+pub use gadget_effects::carry_out as carry_out_requests;
 pub use gadget_view::stack::show_with_view;
 pub(crate) use keys::DETAIL_OVERFLOW;
 pub use keys::bindings;

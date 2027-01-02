@@ -60,8 +60,8 @@ use torchsnap_gadget_services::host_api::commands::types::SearchMessage;
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::host::{
-    HostError, HostLaunchable, OpenLimit, PickedPath, ShellServices, ShortcutRegistration,
-    SystemServices,
+    HostError, HostLaunchable, LauncherRequest, OpenLimit, PickedPath, ShellServices,
+    ShortcutRegistration, SystemServices,
 };
 use torchsnap_gadget_services::host_api::sinks::SinkClosed;
 use torchsnap_gadget_services::images::icons::IconCache;
@@ -215,13 +215,13 @@ impl ShellServices for HeadlessServices {
     ) -> Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp> {
         None
     }
-    fn apply_gadget_effects(
+    fn ask_launcher(
         &self,
         gadget_id: &GadgetId,
-        _stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-        _effects: Vec<torchsnap_gadget_ui::Effect>,
+        _stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
+        requests: Vec<LauncherRequest>,
     ) {
-        eprintln!("effects of a background call of {gadget_id} dropped: no launcher");
+        eprintln!("dropped what {gadget_id} asked of the launcher, as there is none: {requests:?}");
     }
 }
 

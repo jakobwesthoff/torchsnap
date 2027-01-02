@@ -1464,10 +1464,20 @@ impl Launcher {
                         cx,
                     );
                 }
-                other => log::debug!(
-                    gadget:% = gadget, effect = other.name(); "Dropped the {} effect of a view: the user did something since",
-                    other.name()
+                Effect::SetQuery(_)
+                | Effect::Select(_)
+                | Effect::Dismiss
+                | Effect::OpenSettings
+                | Effect::OpenView(_) => log::debug!(
+                    gadget:% = gadget, effect = effect.name(); "Dropped the {} effect of a view: the user did something since",
+                    effect.name()
                 ),
+                // The host carries out the gadget-wide effects itself and
+                // drops an extension, so none of these is in the message.
+                Effect::RerunQuery
+                | Effect::ReportProblem(_)
+                | Effect::ClearProblem
+                | Effect::Extension { .. } => {}
             }
         }
     }

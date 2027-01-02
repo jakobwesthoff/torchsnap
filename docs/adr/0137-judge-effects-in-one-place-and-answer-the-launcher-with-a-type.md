@@ -10,6 +10,8 @@ Amends [44. Run a gadget's calls on a lane and its async work in tasks](0044-run
 
 Amended by [143. End every call the user starts in one place and call its failure fail](0143-end-every-call-the-user-starts-in-one-place-and-call-its-failure-fail.md): a failure is the `Err` and no longer a case of `ActionAnswer`, a shortcut honours `fail`, and the host judges settings actions too.
 
+Amended by [144. Part the effects of a call without a result type and ask the launcher with requests](0144-part-the-effects-of-a-call-without-a-result-type-and-ask-the-launcher-with-requests.md): a call's effects are parted into allowed and dropped ones without a result type, and what a background call asks of the launcher is a type too.
+
 ## Context
 
 A gadget answers its calls with effects, such as `dismiss` or `open-view`.

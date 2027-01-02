@@ -103,14 +103,15 @@ fn a_shortcut_press_is_the_next_interaction() {
 }
 
 #[gpui::test]
-fn the_effects_of_a_background_call_go_to_the_main_thread(cx: &mut TestAppContext) {
+fn what_a_background_call_asks_of_the_launcher_goes_to_the_main_thread(cx: &mut TestAppContext) {
     let (main_thread, mut recorder) = MainThread::recording();
     let services = services(&Fake::new(), main_thread);
 
-    services.apply_gadget_effects(
+    let stamp = services.interactions.bump();
+    services.ask_launcher(
         &gid("calc"),
-        None,
-        vec![torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss],
+        stamp,
+        vec![torchsnap_gadget_services::host_api::host::LauncherRequest::Dismiss],
     );
 
     assert_eq!(recorder.received(), 0, "nothing runs on the calling thread");

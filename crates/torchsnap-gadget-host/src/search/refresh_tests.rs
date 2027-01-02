@@ -528,7 +528,7 @@ mod through_a_host {
             !services
                 .calls()
                 .iter()
-                .any(|call| call.starts_with("apply_gadget_effects")),
+                .any(|call| call.starts_with("ask_launcher")),
             "{:?}",
             services.calls()
         );

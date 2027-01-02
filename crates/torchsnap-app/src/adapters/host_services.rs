@@ -34,7 +34,8 @@ use torchsnap_gadget_services::host_api::clipboard::{
 };
 use torchsnap_gadget_services::host_api::host::OpenLimit as HostOpenLimit;
 use torchsnap_gadget_services::host_api::host::{
-    HostError, HostLaunchable, PickedPath, ShellServices, ShortcutRegistration, SystemServices,
+    HostError, HostLaunchable, LauncherRequest, PickedPath, ShellServices, ShortcutRegistration,
+    SystemServices,
 };
 use torchsnap_platform::{
     HotkeyBinding, HotkeyId, MainThreadPlatform, OpenLimit, Platform, PlatformError,
@@ -338,15 +339,10 @@ impl ShellServices for GpuiHostServices {
         Some(self.interactions.bump())
     }
 
-    fn apply_gadget_effects(
-        &self,
-        gadget_id: &GadgetId,
-        stamp: Option<UserStamp>,
-        effects: Vec<torchsnap_gadget_services::host_api::commands::types::Effect>,
-    ) {
+    fn ask_launcher(&self, gadget_id: &GadgetId, stamp: UserStamp, requests: Vec<LauncherRequest>) {
         let gadget_id = gadget_id.clone();
         self.main_thread.post(move |cx| {
-            crate::windows::launcher::apply_gadget_effects(&gadget_id, stamp, effects, cx);
+            crate::windows::launcher::carry_out_requests(&gadget_id, stamp, requests, cx);
         });
     }
 }

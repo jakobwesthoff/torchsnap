@@ -13,21 +13,18 @@ use crate::test_support::host_fixture::*;
 use torchsnap_gadget_manifest::permissions::SystemAction;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::host_api::commands::types::{ActionAnswer, SearchMessage};
-use torchsnap_gadget_services::host_api::host::HostError;
+use torchsnap_gadget_services::host_api::host::{HostError, LauncherRequest};
 
 const SYSTEM_COMMANDS: Built = Built {
     id: "app-torchsnap-system-commands",
     wasm: "system_commands_gadget.wasm",
 };
 
-/// Whether the host heard `effect` of the gadget under the stamp of
+/// Whether the gadget asked `request` of the launcher under the stamp of
 /// [`run_row`]'s key press.
-fn heard(running: &Running, effect: &str) -> bool {
+fn asked(running: &Running, request: LauncherRequest) -> bool {
     running.services.wait_for_call(
-        &format!(
-            "apply_gadget_effects {} Some(1) [{effect:?}]",
-            SYSTEM_COMMANDS.id
-        ),
+        &format!("ask_launcher {} 1 [{request:?}]", SYSTEM_COMMANDS.id),
         WAIT,
     )
 }
@@ -41,7 +38,11 @@ fn the_launcher_closes_once_the_system_accepted_the_action() {
 
     assert_eq!(run_row(&running.host, &entry), ActionAnswer::KeepOpen);
 
-    assert!(heard(&running, "dismiss"), "{:?}", running.services.calls());
+    assert!(
+        asked(&running, LauncherRequest::Dismiss),
+        "{:?}",
+        running.services.calls()
+    );
     assert_eq!(
         running.services.calls()[0],
         "start_system_action sleep",
@@ -101,7 +102,11 @@ fn the_dark_mode_row_sets_the_other_mode() {
 
     assert_eq!(run_row(&running.host, &entry), ActionAnswer::KeepOpen);
 
-    assert!(heard(&running, "dismiss"), "{:?}", running.services.calls());
+    assert!(
+        asked(&running, LauncherRequest::Dismiss),
+        "{:?}",
+        running.services.calls()
+    );
     assert_eq!(running.services.calls()[0], "start_set_dark_mode false");
     running.host.disable_all();
 }
@@ -120,7 +125,14 @@ fn a_failed_action_shows_its_message() {
 
     assert_eq!(run_row(&running.host, &entry), ActionAnswer::KeepOpen);
 
-    assert!(heard(&running, "fail"), "{:?}", running.services.calls());
+    assert!(
+        asked(
+            &running,
+            LauncherRequest::Fail("Sleep failed: the system refused".into())
+        ),
+        "{:?}",
+        running.services.calls()
+    );
     running.host.disable_all();
 }
 
@@ -145,7 +157,11 @@ fn an_action_that_waits_for_the_user_holds_no_call_of_the_gadget() {
         .store(false, Ordering::SeqCst);
     let lock = row(&running.host, SYSTEM_COMMANDS, "lock", "lock-screen");
     assert_eq!(run_row(&running.host, &lock), ActionAnswer::KeepOpen);
-    assert!(heard(&running, "dismiss"), "{:?}", running.services.calls());
+    assert!(
+        asked(&running, LauncherRequest::Dismiss),
+        "{:?}",
+        running.services.calls()
+    );
 
     let waiting: Vec<_> = std::mem::take(
         &mut *running

@@ -30,6 +30,8 @@ Amended by [133. Let every gadget read and transform pictures in the host](0133-
 
 Amended by [143. End every call the user starts in one place and call its failure fail](0143-end-every-call-the-user-starts-in-one-place-and-call-its-failure-fail.md): the effect `show-message` is called `fail`, and a shortcut honours it.
 
+Amended by [144. Part the effects of a call without a result type and ask the launcher with requests](0144-part-the-effects-of-a-call-without-a-result-type-and-ask-the-launcher-with-requests.md): the host checks the age of a stamp no second time when it applies the effects, and a background call asks the launcher with a `LauncherRequest`.
+
 ## Context
 
 Gadget code that waits on the network or a command must not block the

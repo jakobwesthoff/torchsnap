@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use torchsnap_gadget_services::host_api::entry_icon::DataUrl;
 use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
+use torchsnap_gadget_services::host_api::host::LauncherRequest;
 use torchsnap_ui_kit::Slot;
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
@@ -2441,14 +2442,14 @@ fn typing_and_moving_the_selection_are_interactions(cx: &mut TestAppContext) {
     );
 }
 
-// ---- effects of background calls ----
+// ---- what background calls ask ----
 
-fn apply_background(
-    stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
-    effects: Vec<torchsnap_gadget_services::host_api::commands::types::Effect>,
+fn ask(
+    stamp: torchsnap_gadget_services::host_api::user_stamp::UserStamp,
+    requests: Vec<LauncherRequest>,
     cx: &mut TestAppContext,
 ) {
-    cx.update(|cx| gadget_effects::apply(&gid("calc"), stamp, effects, cx));
+    cx.update(|cx| gadget_effects::carry_out(&gid("calc"), stamp, requests, cx));
     cx.run_until_parked();
 }
 
@@ -2457,11 +2458,7 @@ fn a_dismiss_with_the_stamp_of_the_latest_interaction_hides_the_launcher(cx: &mu
     let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
     let stamp = interactions(cx).bump();
 
-    apply_background(
-        Some(stamp),
-        vec![torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss],
-        cx,
-    );
+    ask(stamp, vec![LauncherRequest::Dismiss], cx);
 
     assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
 }
@@ -2473,11 +2470,7 @@ fn a_dismiss_after_a_later_interaction_leaves_the_launcher(cx: &mut TestAppConte
     let stamp = counter.bump();
     counter.bump();
 
-    apply_background(
-        Some(stamp),
-        vec![torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss],
-        cx,
-    );
+    ask(stamp, vec![LauncherRequest::Dismiss], cx);
 
     assert!(cx.update(|cx| lifecycle::is_visible(cx)));
 }
@@ -2494,8 +2487,8 @@ fn unseen_messages(run: impl FnOnce()) -> Vec<String> {
         .collect()
 }
 
-fn message(text: &str) -> torchsnap_gadget_services::host_api::commands::types::Effect {
-    torchsnap_gadget_services::host_api::commands::types::Effect::Fail(text.into())
+fn message(text: &str) -> LauncherRequest {
+    LauncherRequest::Fail(text.into())
 }
 
 #[gpui::test]
@@ -2505,8 +2498,8 @@ fn messages_for_a_hidden_launcher_are_recorded_once_with_the_first_text(cx: &mut
     cx.update(lifecycle::dismiss);
 
     let warned = unseen_messages(|| {
-        apply_background(
-            Some(stamp),
+        ask(
+            stamp,
             vec![
                 message("No answer from https://host.test/a?key=s3cret"),
                 message("again"),
@@ -2531,8 +2524,7 @@ fn a_message_after_a_later_interaction_is_recorded_with_its_text(cx: &mut TestAp
     let stamp = counter.bump();
     counter.bump();
 
-    let warned =
-        unseen_messages(|| apply_background(Some(stamp), vec![message("Lock failed")], cx));
+    let warned = unseen_messages(|| ask(stamp, vec![message("Lock failed")], cx));
 
     assert_eq!(
         warned,
@@ -2544,17 +2536,40 @@ fn a_message_after_a_later_interaction_is_recorded_with_its_text(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn a_dropped_dismiss_writes_one_debug_record_with_the_reason(cx: &mut TestAppContext) {
+    let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
+    let counter = interactions(cx);
+    let stamp = counter.bump();
+    counter.bump();
+    let dropped = |cx: &mut TestAppContext| -> Vec<(log::Level, String)> {
+        let twice = vec![LauncherRequest::Dismiss, LauncherRequest::Dismiss];
+        crate::test_support::log_capture::logged_during(|| ask(stamp, twice, cx))
+            .into_iter()
+            .filter(|record| record.message.starts_with("Dropped"))
+            .map(|record| (record.level, record.message))
+            .collect()
+    };
+    let record = |why: &str| {
+        [(
+            log::Level::Debug,
+            format!("Dropped the dismiss effect: {why}"),
+        )]
+    };
+
+    assert_eq!(dropped(cx), record("the user did something since"));
+    cx.update(lifecycle::dismiss);
+    assert_eq!(dropped(cx), record("the launcher is hidden"));
+}
+
+#[gpui::test]
 fn a_message_behind_a_dismiss_is_recorded_with_its_text(cx: &mut TestAppContext) {
     let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
     let stamp = interactions(cx).bump();
 
     let warned = unseen_messages(|| {
-        apply_background(
-            Some(stamp),
-            vec![
-                torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss,
-                message("Lock failed"),
-            ],
+        ask(
+            stamp,
+            vec![LauncherRequest::Dismiss, message("Lock failed")],
             cx,
         );
     });
@@ -2573,68 +2588,23 @@ fn a_message_the_launcher_shows_writes_no_warning(cx: &mut TestAppContext) {
     let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
     let stamp = interactions(cx).bump();
 
-    let warned =
-        unseen_messages(|| apply_background(Some(stamp), vec![message("Lock failed")], cx));
+    let warned = unseen_messages(|| ask(stamp, vec![message("Lock failed")], cx));
 
     assert!(warned.is_empty(), "{warned:?}");
 }
 
 #[gpui::test]
-fn a_dismiss_without_a_stamp_leaves_the_launcher(cx: &mut TestAppContext) {
-    let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
-
-    apply_background(
-        None,
-        vec![torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss],
-        cx,
-    );
-
-    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
-}
-
-#[gpui::test]
-fn an_effect_a_background_call_cannot_have_is_dropped_with_the_rest_applied(
-    cx: &mut TestAppContext,
-) {
-    use torchsnap_gadget_services::host_api::commands::types::Effect;
-    let (handle, _fake) = open_launcher(backend(Vec::new()), cx);
-    let stamp = interactions(cx).bump();
-
-    // The launcher honours a dismiss and a message of a background
-    // call only; the others go, and the effects after them still run.
-    apply_background(
-        Some(stamp),
-        vec![
-            Effect::RerunQuery,
-            Effect::SetQuery("typed".into()),
-            Effect::ReportProblem("late".into()),
-        ],
-        cx,
-    );
-
-    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
-    let footer = cx.update(|cx| handle.read(cx).expect("open").footer_text());
-    assert_eq!(footer, None, "nothing of them reached the footer");
-
-    apply_background(Some(stamp), vec![Effect::RerunQuery, Effect::Dismiss], cx);
-    assert!(
-        !cx.update(|cx| lifecycle::is_visible(cx)),
-        "the dismiss after a dropped effect still applies"
-    );
-}
-
-#[gpui::test]
-fn effects_for_a_hidden_launcher_do_nothing(cx: &mut TestAppContext) {
+fn requests_to_a_hidden_launcher_do_nothing(cx: &mut TestAppContext) {
     let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
     cx.update(lifecycle::dismiss);
     cx.run_until_parked();
     let stamp = interactions(cx).bump();
 
-    apply_background(
-        Some(stamp),
+    ask(
+        stamp,
         vec![
-            torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss,
-            torchsnap_gadget_services::host_api::commands::types::Effect::Fail("done".into()),
+            LauncherRequest::Dismiss,
+            LauncherRequest::Fail("done".into()),
         ],
         cx,
     );
@@ -2651,11 +2621,11 @@ fn a_launcher_shown_again_ignores_the_stamp_taken_before_it_was_hidden(cx: &mut 
     cx.update(lifecycle::show);
     cx.run_until_parked();
 
-    apply_background(
-        Some(stamp),
+    ask(
+        stamp,
         vec![
-            torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss,
-            torchsnap_gadget_services::host_api::commands::types::Effect::Fail("late".into()),
+            LauncherRequest::Dismiss,
+            LauncherRequest::Fail("late".into()),
         ],
         cx,
     );
@@ -2721,13 +2691,9 @@ fn a_message_shows_in_the_footer_under_the_name_of_its_gadget(cx: &mut TestAppCo
     cx.run_until_parked();
 
     let stamp = interactions(cx).bump();
-    apply_background(
-        Some(stamp),
-        vec![
-            torchsnap_gadget_services::host_api::commands::types::Effect::Fail(
-                "lookup failed".into(),
-            ),
-        ],
+    ask(
+        stamp,
+        vec![LauncherRequest::Fail("lookup failed".into())],
         cx,
     );
 
@@ -2736,16 +2702,14 @@ fn a_message_shows_in_the_footer_under_the_name_of_its_gadget(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn a_message_without_a_live_stamp_never_reaches_the_footer(cx: &mut TestAppContext) {
+fn a_message_under_an_old_stamp_never_reaches_the_footer(cx: &mut TestAppContext) {
     let (handle, _fake) = open_launcher(backend(Vec::new()), cx);
     let counter = interactions(cx);
     let stale = counter.bump();
     counter.bump();
-    let message =
-        || vec![torchsnap_gadget_services::host_api::commands::types::Effect::Fail("late".into())];
+    let message = || vec![LauncherRequest::Fail("late".into())];
 
-    apply_background(None, message(), cx);
-    apply_background(Some(stale), message(), cx);
+    ask(stale, message(), cx);
 
     let footer = cx.update(|cx| handle.read(cx).expect("open").footer_text());
     assert_eq!(footer, None);
@@ -2756,13 +2720,9 @@ fn a_message_of_a_gadget_the_launcher_does_not_know_shows_under_its_id(cx: &mut 
     let (handle, _fake) = open_launcher(backend(Vec::new()), cx);
 
     let stamp = interactions(cx).bump();
-    apply_background(
-        Some(stamp),
-        vec![
-            torchsnap_gadget_services::host_api::commands::types::Effect::Fail(
-                "lookup failed".into(),
-            ),
-        ],
+    ask(
+        stamp,
+        vec![LauncherRequest::Fail("lookup failed".into())],
         cx,
     );
 

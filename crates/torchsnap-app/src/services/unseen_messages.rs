@@ -12,15 +12,21 @@ use torchsnap_gadget_services::host_api::commands::types::Effect;
 use crate::ports::launcher::ViewMessage;
 
 /// Takes the messages out of `effects` and records them, as `why` says that
-/// nobody sees them. One record per call keeps a gadget that talks in a loop
-/// from filling the log.
+/// nobody sees them.
 pub fn drop_messages(gadget: &GadgetId, effects: &mut Vec<Effect>, why: &str) {
-    let mut messages = effects
+    let messages = effects
         .extract_if(.., |effect| matches!(effect, Effect::Fail(_)))
         .filter_map(|effect| match effect {
             Effect::Fail(text) => Some(text),
             _ => None,
         });
+    record_messages(gadget, messages, why);
+}
+
+/// Records the messages of one call that nobody sees. One record per call
+/// keeps a gadget that talks in a loop from filling the log.
+pub fn record_messages(gadget: &GadgetId, messages: impl IntoIterator<Item = String>, why: &str) {
+    let mut messages = messages.into_iter();
     let Some(first) = messages.next() else {
         return;
     };

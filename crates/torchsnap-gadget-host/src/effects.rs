@@ -22,7 +22,7 @@ use torchsnap_gadget_services::host_api::commands::types::{
 };
 use torchsnap_gadget_services::host_api::gadget_contract::{GadgetEffectSink, GadgetMessage};
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatusStore, clean_problem_text};
-use torchsnap_gadget_services::host_api::host::ShellServices;
+use torchsnap_gadget_services::host_api::host::{LauncherRequest, ShellServices};
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_ui::CallOrigin;
 use torchsnap_ui_kit::Slot;
@@ -135,20 +135,16 @@ pub(crate) struct EffectHandler {
 }
 
 impl EffectHandler {
-    /// Carries out an effect that concerns the gadget as a whole and gives
-    /// back any other.
-    fn gadget_wide(&self, id: &GadgetId, effect: Effect) -> Option<Effect> {
-        match effect {
-            // Settings shows the text on one line, so it is cleaned of
-            // characters that do not belong in one and cut to length.
-            Effect::ReportProblem(text) => {
-                self.status.set_problem(id, Some(clean_problem_text(&text)))
-            }
-            Effect::ClearProblem => self.status.set_problem(id, None),
-            Effect::RerunQuery => self.refresh.ask(&ResultSource::Gadget { id: id.clone() }),
-            other => return Some(other),
-        }
-        None
+    /// Puts the problem on the gadget's card in Settings. They show it on one
+    /// line, so it is cleaned of characters that do not belong in one and cut
+    /// to length.
+    fn report_problem(&self, id: &GadgetId, text: &str) {
+        self.status.set_problem(id, Some(clean_problem_text(text)));
+    }
+
+    /// Asks the gadget again for the query on screen.
+    fn rerun_query(&self, id: &GadgetId) {
+        self.refresh.ask(&ResultSource::Gadget { id: id.clone() });
     }
 
     /// The console of the call with operation `op`, about gadget `id`.
@@ -192,10 +188,10 @@ impl EffectHandler {
         let (mut view, mut messages, mut closes) = (None, Vec::new(), false);
         let mut surplus = Vec::new();
         for effect in allowed {
-            let Some(effect) = self.gadget_wide(id, effect) else {
-                continue;
-            };
             match effect {
+                Effect::ReportProblem(text) => self.report_problem(id, &text),
+                Effect::ClearProblem => self.status.set_problem(id, None),
+                Effect::RerunQuery => self.rerun_query(id),
                 Effect::OpenView(request) if view.is_none() => view = Some(request),
                 Effect::Fail(text) => messages.push(text),
                 Effect::Dismiss => closes = true,
@@ -207,7 +203,11 @@ impl EffectHandler {
                     self.shell.show_settings(Some(id));
                     closes = true;
                 }
-                other => surplus.push(other),
+                Effect::OpenView(_)
+                | Effect::CloseView
+                | Effect::SetQuery(_)
+                | Effect::Select(_)
+                | Effect::Extension { .. } => surplus.push(effect),
             }
         }
         let mut messages = messages.into_iter();
@@ -237,32 +237,36 @@ impl EffectHandler {
 /// The effects of the gadgets' background calls and views that the runtime
 /// let through.
 impl GadgetEffectSink for EffectHandler {
-    /// A stamp that outlived [`UserStamp::TTL`] while the effects
-    /// travelled is no stamp, and without a live stamp the launcher may
-    /// neither be dismissed nor get a line: both would answer an
-    /// interaction that is long over.
+    /// Carries out what concerns the gadget as a whole and hands the launcher
+    /// what the call asks of it. Without the stamp of an interaction there is
+    /// nothing a `dismiss` or a `fail` could answer.
     fn apply(&self, gadget_id: &GadgetId, stamp: Option<UserStamp>, effects: Vec<Effect>) {
-        let now = std::time::Instant::now();
-        let stamp = stamp.filter(|stamp| stamp.is_alive(now));
-        let mut for_launcher = Vec::new();
+        let (mut requests, mut dropped) = (Vec::new(), Vec::new());
         for effect in effects {
-            match self.gadget_wide(gadget_id, effect) {
-                Some(effect @ (Effect::Dismiss | Effect::Fail(_))) if stamp.is_none() => {
-                    torchsnap_base::record!(
-                        self.console.for_gadget(gadget_id.as_str()),
-                        Debug,
-                        "gadget.effect", effect = effect.name();
-                        "Dropped the {} effect: the user did something since",
-                        effect.name()
-                    );
+            match effect {
+                Effect::ReportProblem(text) => self.report_problem(gadget_id, &text),
+                Effect::ClearProblem => self.status.set_problem(gadget_id, None),
+                Effect::RerunQuery => self.rerun_query(gadget_id),
+                Effect::Dismiss if stamp.is_some() => requests.push(LauncherRequest::Dismiss),
+                Effect::Fail(text) if stamp.is_some() => {
+                    requests.push(LauncherRequest::Fail(text));
                 }
-                Some(other) => for_launcher.push(other),
-                None => {}
+                Effect::Dismiss
+                | Effect::Fail(_)
+                | Effect::CloseView
+                | Effect::OpenView(_)
+                | Effect::OpenSettings
+                | Effect::SetQuery(_)
+                | Effect::Select(_)
+                | Effect::Extension { .. } => dropped.push(effect),
             }
         }
-        if !for_launcher.is_empty() {
-            self.shell
-                .apply_gadget_effects(gadget_id, stamp, for_launcher);
+        let console = self.console_of(gadget_id, None);
+        record_dropped(&console, "a background call", NO_MEANING, &dropped);
+        if let Some(stamp) = stamp
+            && !requests.is_empty()
+        {
+            self.shell.ask_launcher(gadget_id, stamp, requests);
         }
     }
 

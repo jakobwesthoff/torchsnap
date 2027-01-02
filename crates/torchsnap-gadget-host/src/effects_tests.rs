@@ -426,7 +426,7 @@ fn launcher_was_asked(fixture: &Fixture) -> bool {
         .services
         .calls()
         .iter()
-        .any(|call| call.starts_with("apply_gadget_effects"))
+        .any(|call| call.starts_with("ask_launcher"))
 }
 
 #[test]
@@ -496,24 +496,53 @@ fn a_report_and_a_clear_in_one_answer_apply_in_their_order() {
 }
 
 #[test]
-fn the_other_effects_of_a_background_call_still_reach_the_host_services() {
-    let (mut fixture, _seen, sink) = stamp_fixture();
+fn what_the_launcher_cannot_do_for_a_background_call_is_dropped_with_its_name() {
+    let collector = Collector::new(true);
+    let (mut fixture, _seen, sink) = stamp_fixture_logging_to(collector.log());
     let sink = started_sink(&mut fixture, &sink);
 
     sink.apply(
         &gid("stamper"),
-        None,
-        vec![Effect::ReportProblem("lost".into()), Effect::OpenSettings],
+        Some(stamp_of(7, std::time::Duration::from_secs(1))),
+        vec![
+            Effect::OpenSettings,
+            Effect::Fail("No disk".into()),
+            Effect::CloseView,
+            open_view("v"),
+            Effect::SetQuery("q".into()),
+            Effect::Select("k".into()),
+            Effect::Extension {
+                kind: "x".into(),
+                args: Vec::new(),
+            },
+            Effect::Dismiss,
+        ],
     );
 
-    assert!(
-        fixture
-            .services
-            .calls()
-            .contains(&"apply_gadget_effects stamper None [\"open-settings\"]".to_string()),
-        "{:?}",
-        fixture.services.calls()
+    assert_eq!(
+        fixture.services.calls().last().cloned(),
+        Some("ask_launcher stamper 7 [Fail(\"No disk\"), Dismiss]".to_string())
     );
+    let dropped: Vec<String> = collector
+        .records()
+        .iter()
+        .filter(|record| record.target == "gadget.effect")
+        .map(|record| record.message.clone())
+        .collect();
+    let named = [
+        "open-settings",
+        "close-view",
+        "open-view",
+        "set-query",
+        "select",
+        "extension",
+    ]
+    .map(|name| {
+        format!(
+            "Dropped the {name} effect of a background call, 1 in all: they have no meaning there"
+        )
+    });
+    assert_eq!(dropped, named);
 }
 
 #[test]
@@ -635,63 +664,7 @@ fn the_effects_of_a_background_call_reach_the_host_with_a_live_stamp() {
 
     assert_eq!(
         fixture.services.calls().last().cloned(),
-        Some("apply_gadget_effects stamper Some(7) [\"dismiss\"]".to_string())
-    );
-}
-
-#[test]
-fn a_stamp_older_than_its_lifetime_reaches_the_host_as_none() {
-    let (mut fixture, _seen, sink) = stamp_fixture();
-    fixture.host.initialize();
-    let sink = sink
-        .lock()
-        .expect("not poisoned")
-        .clone()
-        .expect("the host gave the gadget a sink");
-
-    sink.apply(
-        &gid("stamper"),
-        Some(stamp_of(
-            7,
-            torchsnap_gadget_services::host_api::user_stamp::UserStamp::TTL
-                + std::time::Duration::from_secs(1),
-        )),
-        vec![Effect::Dismiss, Effect::Fail("late".into())],
-    );
-
-    assert!(
-        !fixture
-            .services
-            .calls()
-            .iter()
-            .any(|call| call.starts_with("apply_gadget_effects")),
-        "an expired stamp honours neither dismiss nor fail: {:?}",
-        fixture.services.calls()
-    );
-}
-
-#[test]
-fn an_expired_stamp_still_lets_the_other_effects_through() {
-    let (mut fixture, _seen, sink) = stamp_fixture();
-    let sink = started_sink(&mut fixture, &sink);
-
-    sink.apply(
-        &gid("stamper"),
-        Some(stamp_of(
-            7,
-            torchsnap_gadget_services::host_api::user_stamp::UserStamp::TTL
-                + std::time::Duration::from_secs(1),
-        )),
-        vec![
-            Effect::Fail("late".into()),
-            Effect::OpenSettings,
-            Effect::Dismiss,
-        ],
-    );
-
-    assert_eq!(
-        fixture.services.calls().last().cloned(),
-        Some("apply_gadget_effects stamper None [\"open-settings\"]".to_string())
+        Some("ask_launcher stamper 7 [Dismiss]".to_string())
     );
 }
 
@@ -707,7 +680,7 @@ fn a_message_without_any_stamp_is_dropped_like_a_dismiss() {
             .services
             .calls()
             .iter()
-            .any(|call| call.starts_with("apply_gadget_effects")),
+            .any(|call| call.starts_with("ask_launcher")),
         "{:?}",
         fixture.services.calls()
     );

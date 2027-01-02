@@ -474,19 +474,10 @@ impl ShellServices for RecordingHost {
     fn interaction_stamp(&self) -> Option<UserStamp> {
         *self.stamp.lock().expect("not poisoned")
     }
-    fn apply_gadget_effects(
-        &self,
-        gadget_id: &GadgetId,
-        stamp: Option<UserStamp>,
-        effects: Vec<torchsnap_gadget_ui::Effect>,
-    ) {
-        let names: Vec<_> = effects
-            .iter()
-            .map(torchsnap_gadget_ui::Effect::name)
-            .collect();
+    fn ask_launcher(&self, gadget_id: &GadgetId, stamp: UserStamp, requests: Vec<LauncherRequest>) {
         self.record(format!(
-            "apply_gadget_effects {gadget_id} {:?} {names:?}",
-            stamp.map(|stamp| stamp.value)
+            "ask_launcher {gadget_id} {} {requests:?}",
+            stamp.value
         ));
     }
 }

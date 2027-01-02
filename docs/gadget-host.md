@@ -555,6 +555,14 @@ the effects and writes one warning when the call failed, with what the user
 asked for and the reason. A failure is therefore in the log also when the
 launcher has closed, or when the gadget was off and never got the call.
 
+Other calls have nobody who waits for them, such as a timer tick or the end of
+a request that an action started. `EffectHandler::apply` takes their effects.
+It carries out what concerns the gadget as a whole, such as `rerun-query`. When
+the call descends from something the user did in the last 30 minutes, the gadget
+may also dismiss the launcher or show a failure in its footer. These two reach
+the launcher through `ShellServices::ask_launcher`, and it does them only while
+it is on screen and the user has done nothing since.
+
 A message can also come too late for anybody to see it: the launcher is
 hidden, the user has typed on, or the view that sent it is closed. The code
 that drops the message then writes a warning with its text. In the app,

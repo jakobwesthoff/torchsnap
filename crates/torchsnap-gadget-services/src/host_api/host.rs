@@ -221,6 +221,15 @@ pub trait SystemServices: Send + Sync + 'static {
     fn launchable_icon(&self, reference: &str) -> Option<EntryIcon>;
 }
 
+/// What a gadget's background call can ask of the launcher.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LauncherRequest {
+    /// Close the launcher.
+    Dismiss,
+    /// Say in the footer that something did not work, and why.
+    Fail(String),
+}
+
 /// What the host asks of the app around it: its windows, the launcher, the
 /// global shortcuts and the user's interactions.
 pub trait ShellServices: Send + Sync + 'static {
@@ -288,19 +297,11 @@ pub trait ShellServices: Send + Sync + 'static {
     /// when the host keeps no count.
     fn interaction_stamp(&self) -> Option<UserStamp>;
 
-    /// Effects a gadget's background call asked for and the core let
-    /// through: `dismiss`, `fail`. `stamp` is the interaction the
-    /// call descends from, `None` once it is older than
-    /// [`UserStamp::TTL`] or when there never was one. The host acts
-    /// on an effect only while the launcher is on screen, and on a
-    /// `dismiss` only while no later interaction happened. May be called
-    /// from any thread.
-    fn apply_gadget_effects(
-        &self,
-        gadget_id: &GadgetId,
-        stamp: Option<UserStamp>,
-        effects: Vec<torchsnap_gadget_ui::Effect>,
-    );
+    /// Hands the launcher what a background call of a gadget asks of it.
+    /// `stamp` is the user interaction the call descends from. The launcher
+    /// does it only while it is on screen and no later interaction happened.
+    /// May be called from any thread.
+    fn ask_launcher(&self, gadget_id: &GadgetId, stamp: UserStamp, requests: Vec<LauncherRequest>);
 }
 
 #[cfg(test)]
