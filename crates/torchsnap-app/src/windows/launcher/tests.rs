@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::components::RowIcon;
 use crate::ports::launcher::ResultSource;
 use crate::test_support::hits;
 use crate::test_support::ids::gid;
-use crate::windows::launcher::parts::RowIcon;
 use std::cell::Cell;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -20,7 +20,7 @@ use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 
 use super::*;
 
-use super::results_panel::results_accessible;
+use super::components::results_panel::results_accessible;
 use super::session::LauncherServices;
 use crate::models::settings::SaveState;
 use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
@@ -2301,7 +2301,7 @@ fn the_mascot_info_covers_the_card_and_wraps_a_long_text(cx: &mut TestAppContext
 
 #[gpui::test]
 fn a_click_on_the_search_row_under_the_mascot_info_closes_it(cx: &mut TestAppContext) {
-    use crate::windows::launcher::parts::mascot_info_overlay::Phase;
+    use crate::windows::launcher::components::mascot_info_overlay::Phase;
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
     show_mascot_info(&launcher, cx);
     let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
@@ -3737,11 +3737,11 @@ fn a_hidden_launcher_reports_no_content(cx: &mut TestAppContext) {
 // ---- mascot info overlay ----
 
 fn show_a_mascot_with_alt(launcher: &Entity<Launcher>, alt: &str, cx: &mut VisualTestContext) {
-    let name = mascot::image_name("original", 192);
+    let name = figure::image_name("original", 192);
     let prepared = PreparedMascot {
-        mode: mascot::MascotMode::Center,
+        mode: figure::MascotMode::Center,
         variant: "original".into(),
-        info: Some(mascot::MascotInfo {
+        info: Some(figure::MascotInfo {
             alt: alt.into(),
             character: "original".into(),
             group: "Core".into(),
@@ -3750,7 +3750,7 @@ fn show_a_mascot_with_alt(launcher: &Entity<Launcher>, alt: &str, cx: &mut Visua
             ground_anchor: None,
             box_left: None,
         }),
-        image: mascot::decode(&dir_store(), &name, false).expect("the export has the file"),
+        image: figure::decode(&dir_store(), &name, false).expect("the export has the file"),
         file_size: 192,
         random: true,
     };
@@ -3778,7 +3778,7 @@ fn double_click_on_the_mascot(click_count: usize, cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn a_double_click_on_the_mascot_opens_the_info_overlay(cx: &mut TestAppContext) {
-    use crate::windows::launcher::parts::mascot_info_overlay::Phase;
+    use crate::windows::launcher::components::mascot_info_overlay::Phase;
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
     show_a_mascot_with_alt(&launcher, "Snappy waves.", cx);
     let phase = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
@@ -3797,7 +3797,7 @@ fn a_double_click_on_the_mascot_opens_the_info_overlay(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn a_mascot_without_alt_text_opens_no_overlay(cx: &mut TestAppContext) {
-    use crate::windows::launcher::parts::mascot_info_overlay::Phase;
+    use crate::windows::launcher::components::mascot_info_overlay::Phase;
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
     show_a_mascot_with_alt(&launcher, "", cx);
     double_click_on_the_mascot(2, cx);

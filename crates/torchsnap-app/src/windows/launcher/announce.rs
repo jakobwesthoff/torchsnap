@@ -12,7 +12,7 @@ use gpui::{ElementId, InteractiveElement, Styled, div, px};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::text::text_field::ActiveOption;
 
-use super::inline_view;
+use super::components::inline_view;
 use crate::ports::launcher::{InlineView, SourcedEntry};
 
 /// The selected result as the field's active option, spelled like the

@@ -10,6 +10,7 @@ pub mod actions;
 pub mod adapters;
 pub mod app_state;
 pub mod bridge;
+pub mod components;
 pub mod crash;
 pub mod dock;
 pub mod file_log;

@@ -7,8 +7,8 @@
 //! tallest card, its shadow and the mascot. The window keeps its frame
 //! while it shows; only the card inside changes.
 //!
-//! The view is built from the components in [`parts`]. The list's page and
-//! icon decodes follow the content from an observer, and the frame signal for
+//! The view is built from the components in [`components`] and
+//! [`crate::components`]. The list's page and icon decodes follow the content from an observer, and the frame signal for
 //! the control channel comes from a next-frame callback.
 
 use std::cell::Cell;
@@ -27,7 +27,8 @@ use gpui::{
 
 use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView};
 
-use self::root::LauncherRoot;
+use self::components::root::LauncherRoot;
+use self::components::{inline_view, notice_bar};
 use torchsnap_base::settings::keys;
 use torchsnap_base::time::local_time;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
@@ -35,7 +36,9 @@ use torchsnap_ui::layout::{Card, HintAction, SearchRow};
 use torchsnap_ui::motion;
 
 use crate::app_state::AppState;
+use crate::components::{LauncherMascot, ResultRow, search_row};
 use crate::location::TimezoneCoordinates;
+use crate::mascot::figure;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_jobs::IconLoad;
 use crate::models::launcher_session::LauncherSession;
@@ -49,9 +52,8 @@ use crate::shared::icons::{IconCache, IconKey};
 use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::WindowId;
 use crate::view_trace::{self, Detail, Step};
-use crate::windows::launcher::parts::mascot;
-use crate::windows::launcher::parts::mascot_info_overlay::MascotInfoOverlay;
-use crate::windows::launcher::parts::{LauncherFooter, LauncherMascot, ResultRow, search_row};
+use crate::windows::launcher::components::LauncherFooter;
+use crate::windows::launcher::components::mascot_info_overlay::MascotInfoOverlay;
 use mascot_lifecycle::PreparedMascot;
 use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
 use slots::FooterState;
@@ -62,23 +64,18 @@ use torchsnap_ui_kit::components::MAX_CARD_HEIGHT;
 
 mod actions;
 mod announce;
+mod components;
 mod confirm;
 mod escape;
 mod gadget_effects;
 mod inline_owner;
 #[cfg(test)]
 mod inline_tests;
-mod inline_view;
 #[cfg(test)]
 mod jobs_tests;
-mod mascot_data;
 mod mascot_lifecycle;
-mod notice_bar;
-pub mod parts;
 pub mod placement;
 pub mod results;
-mod results_panel;
-mod root;
 #[cfg(test)]
 mod row_confirm_tests;
 #[cfg(test)]
@@ -89,7 +86,6 @@ mod snow;
 mod view;
 mod view_excerpts;
 mod view_handler;
-mod view_panel;
 mod view_stack;
 mod window;
 
@@ -1403,7 +1399,7 @@ impl Render for Launcher {
         let mascot = self.mascot.clone();
         let mascot_placement = mascot
             .as_ref()
-            .map(|prepared| mascot::place(prepared.mode, prepared.info.as_ref(), CARD_WIDTH));
+            .map(|prepared| figure::place(prepared.mode, prepared.info.as_ref(), CARD_WIDTH));
 
         // Painting first: a newly painted tree can end a waiting question,
         // and nothing below may draw one that ended.
@@ -1752,7 +1748,7 @@ pub fn init(
         settings.clone(),
         gadgets,
     ));
-    let mascots = mascot::open_store(cx.global::<AppState>().platform.resources.as_ref());
+    let mascots = figure::open_store(cx.global::<AppState>().platform.resources.as_ref());
     let time_zones = Arc::new(
         mascots
             .as_deref()

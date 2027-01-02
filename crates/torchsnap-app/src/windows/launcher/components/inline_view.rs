@@ -45,7 +45,7 @@ type MeasureHandler = Box<dyn Fn(f32, &mut Window, &mut App)>;
 /// The frame's name for assistive technology: the title, and after a
 /// comma the caption, the first secondary text of the content. A
 /// calculator's answer reads "4, 2+2".
-pub(super) fn label(view: &InlineView) -> String {
+pub(in crate::windows::launcher) fn label(view: &InlineView) -> String {
     let mut caption = None;
     view.content.walk(&mut |node| {
         if caption.is_none()
@@ -64,7 +64,11 @@ pub(super) fn label(view: &InlineView) -> String {
 /// The frame as an option of the results list. A stale frame, the view
 /// of the previous query, is no option: it cannot be selected and leaves
 /// the tree until its search answers.
-pub(super) fn accessible(view: &InlineView, selected: bool, stale: bool) -> Accessible {
+pub(in crate::windows::launcher) fn accessible(
+    view: &InlineView,
+    selected: bool,
+    stale: bool,
+) -> Accessible {
     let accessible = Accessible::labelled(Role::ListBoxOption, label(view)).selected(selected);
     if stale {
         accessible.hidden()
@@ -76,7 +80,7 @@ pub(super) fn accessible(view: &InlineView, selected: bool, stale: bool) -> Acce
 /// The key the query field names the frame by as its active option. The
 /// leading NUL keeps it apart from every row's `<source>/<id>`, which a
 /// gadget can spell like anything else.
-pub(super) fn option_key(view: &InlineView) -> String {
+pub(in crate::windows::launcher) fn option_key(view: &InlineView) -> String {
     format!("\u{0}inline/{}/{}", view.owner, view.key)
 }
 
@@ -86,7 +90,7 @@ pub(super) fn option_key(view: &InlineView) -> String {
 
 /// The first segment of every path the renderer gives the view's nodes,
 /// one per gadget.
-pub(super) fn render_root(view: &InlineView) -> String {
+pub(in crate::windows::launcher) fn render_root(view: &InlineView) -> String {
     format!("inline:{}", view.owner)
 }
 
@@ -94,7 +98,7 @@ pub(super) fn render_root(view: &InlineView) -> String {
 /// inside an actionable that shows the launcher's selection on the card.
 /// The actionable has no actions, so a click on it runs nothing; the
 /// frame's own click runs the view's primary slot.
-pub(super) fn tree(view: &InlineView) -> Primitive<String> {
+pub(in crate::windows::launcher) fn tree(view: &InlineView) -> Primitive<String> {
     Primitive::from(ActionableProps {
         key: ACTIONABLE_KEY.to_owned(),
         label: Line::sanitized(&view.title),
@@ -108,7 +112,7 @@ pub(super) fn tree(view: &InlineView) -> Primitive<String> {
 /// The part of the renderer's path of a content node that comes before
 /// the UI tree path of it: the host indexed the content as a tree of its
 /// own, while the renderer draws it below the actionable and the card.
-pub(super) fn content_prefix(view: &InlineView) -> String {
+pub(in crate::windows::launcher) fn content_prefix(view: &InlineView) -> String {
     let actionable = path::child(&render_root(view), Some(ACTIONABLE_KEY), 0);
     card_child_parent(&path::child(&actionable, None, 0))
 }

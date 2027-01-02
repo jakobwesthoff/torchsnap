@@ -24,7 +24,7 @@ use jiff::ZonedDateTime;
 use torchsnap_base::console::format_duration;
 use torchsnap_platform::MascotStore;
 
-use crate::windows::launcher::parts::mascot::MascotInfo;
+use crate::mascot::figure::MascotInfo;
 
 /// The occasions in their priority order, named after the conditions of
 /// `crate::mascot::conditions`.
@@ -145,7 +145,7 @@ impl MascotData {
 /// Writes the draw as one debug record, so the developer console shows
 /// why the launcher wears this costume: the pool and its share, the
 /// conditions that held and the characters left out as recently shown.
-pub(super) fn log_draw(draw: &MascotDraw, recent: &[String], decode: Duration) {
+pub(crate) fn log_draw(draw: &MascotDraw, recent: &[String], decode: Duration) {
     let share = draw
         .shares
         .iter()
@@ -167,5 +167,5 @@ pub(super) fn log_draw(draw: &MascotDraw, recent: &[String], decode: Duration) {
 }
 
 #[cfg(test)]
-#[path = "mascot_data_tests.rs"]
+#[path = "data_tests.rs"]
 mod tests;

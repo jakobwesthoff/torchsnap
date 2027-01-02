@@ -6,7 +6,7 @@
 //! where it goes, and its pixels.
 //!
 //! Which variant to show is decided elsewhere: the draw lives in
-//! `crate::mascot` and the launcher's lifecycle in
+//! [`super::selection`] and the launcher's lifecycle in
 //! `windows/launcher/mascot_lifecycle.rs`.
 
 use std::sync::Arc;
@@ -184,5 +184,5 @@ pub fn decode(store: &MascotStore, name: &str, mirrored: bool) -> anyhow::Result
 }
 
 #[cfg(test)]
-#[path = "mascot_tests.rs"]
+#[path = "figure_tests.rs"]
 mod tests;

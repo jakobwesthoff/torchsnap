@@ -24,23 +24,25 @@ use torchsnap_ui::theme;
 use torchsnap_ui_kit::components::{EntrySize, placeholder_rows};
 use torchsnap_ui_kit::{Primitive, Size, Slot};
 
-use super::actions::{Cancel, ScrollDetail};
-use super::view_handler::LauncherHandler;
-use super::{FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, slots};
 use crate::ports::launcher::ViewTree;
 use crate::shared::icons::{IconKey, IconState};
 use crate::view_trace::{self, Detail, Step};
 use crate::views::owner::{self, IconPictures, Selection, ViewOwner};
-use crate::windows::launcher::parts::LauncherFooter;
+use crate::windows::launcher::actions::{Cancel, ScrollDetail};
+use crate::windows::launcher::components::LauncherFooter;
+use crate::windows::launcher::view_handler::LauncherHandler;
+use crate::windows::launcher::{
+    FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, slots,
+};
 
 /// What the card shows while a view is open: the view as tall as its
 /// content, at most the height the card leaves besides the search row and
 /// the footer.
 #[derive(IntoElement)]
-pub(super) struct ViewPanel {
-    pub(super) tree: Option<AnyElement>,
-    pub(super) busy: Option<ProgressBar>,
-    pub(super) footer: Option<LauncherFooter>,
+pub(in crate::windows::launcher) struct ViewPanel {
+    pub(in crate::windows::launcher) tree: Option<AnyElement>,
+    pub(in crate::windows::launcher) busy: Option<ProgressBar>,
+    pub(in crate::windows::launcher) footer: Option<LauncherFooter>,
 }
 
 impl RenderOnce for ViewPanel {
@@ -95,7 +97,7 @@ impl Launcher {
     /// only once the area has a height of its own. An open dialog, the
     /// view's or the host's confirmation, gets it too: the dialog stands
     /// over the card and does not size it.
-    pub(super) fn view_takes_the_whole_area(&self) -> bool {
+    pub(in crate::windows::launcher) fn view_takes_the_whole_area(&self) -> bool {
         let root_asks = self
             .view
             .as_ref()
@@ -110,7 +112,11 @@ impl Launcher {
     /// The open view in the result list's place: its tree, at most the
     /// height the card leaves, the busy indicator while it works on what
     /// the user sent, and the footer with what is wrong.
-    pub(super) fn view_panel(&mut self, window: &Window, cx: &mut Context<Self>) -> ViewPanel {
+    pub(in crate::windows::launcher) fn view_panel(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> ViewPanel {
         view_trace::record(Step::PanelStarted, Detail::default);
         let in_content = self.content_focused(window, cx);
         let open = self
@@ -171,7 +177,7 @@ impl Launcher {
     }
 
     /// The owner of this frame of the view's tree `version`.
-    pub(super) fn view_owner(
+    pub(in crate::windows::launcher) fn view_owner(
         &self,
         launcher: gpui::WeakEntity<Launcher>,
         version: u64,
@@ -217,7 +223,7 @@ impl Launcher {
 
     /// The picture icons of a tree the icon cache holds, at the sizes the
     /// tree draws them: `icons` from `owner::tree_icons`.
-    pub(super) fn icon_pictures(
+    pub(in crate::windows::launcher) fn icon_pictures(
         &self,
         icons: &[(torchsnap_ui_kit::Icon, f32)],
         entries: &Arc<std::collections::HashMap<torchsnap_ui_kit::Icon, EntryIcon>>,
@@ -246,7 +252,7 @@ impl Launcher {
 
     /// The hints of the open view's footer: the selected actionable's slots,
     /// Ctrl+D and Ctrl+U while the detail overflows, and Escape's.
-    pub(super) fn view_footer(
+    pub(in crate::windows::launcher) fn view_footer(
         &self,
         in_content: bool,
         window: Option<&Window>,

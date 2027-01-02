@@ -1369,8 +1369,8 @@ pub(super) fn has_scroll_hint(launcher: &Entity<Launcher>, cx: &mut VisualTestCo
 // =========================================================
 
 /// The greatest height of the view's area: a full page of result rows.
-pub(super) const FULL_AREA: f32 = super::super::super::results::PAGE_SIZE as f32
-    * crate::windows::launcher::parts::ResultRow::HEIGHT;
+pub(super) const FULL_AREA: f32 =
+    super::super::super::results::PAGE_SIZE as f32 * crate::components::ResultRow::HEIGHT;
 
 pub(super) fn area_height(cx: &mut VisualTestContext) -> f32 {
     f32::from(

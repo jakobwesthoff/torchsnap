@@ -117,7 +117,7 @@ fn picture_icons_are_found_in_tree_order_with_their_side() {
 
 /// The renderer's owner of `view`'s tree, selected or not.
 fn owner(view: &InlineView, selected: bool) -> Rc<dyn torchsnap_ui::primitive::TreeOwner<String>> {
-    Rc::new(super::super::inline_owner::InlineOwner {
+    Rc::new(crate::windows::launcher::inline_owner::InlineOwner {
         markdown: view.markdown.clone(),
         images: Default::default(),
         icons: Default::default(),

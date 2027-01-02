@@ -45,10 +45,11 @@ use torchsnap_ui_kit::{
     Action as KitAction, Actions, Dimensions, Edges, Icon, Primitive, Size, Space,
 };
 
-use super::mascot_data::{MascotData, ORIGINAL};
 use super::mascot_lifecycle::PreparedMascot;
 use super::session::LauncherServices;
 use super::{Launcher, WINDOW_WIDTH, unplaced_window_height};
+use crate::mascot::data::{MascotData, ORIGINAL};
+use crate::mascot::figure::{self, MascotMode};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
     Action, IconBytes, InlineView, LauncherPort, SearchHandle, SearchMessage, SearchSink,
@@ -58,7 +59,6 @@ use crate::test_support::settings::{
     MakeSettings, run_held_writes, settings_model, settings_model_held,
 };
 use crate::test_support::views::ViewRecorder;
-use crate::windows::launcher::parts::mascot::{self, MascotMode};
 use crate::windows::launcher::slots::ALL_SLOTS;
 
 /// Answers every query with the same fixed entries. Its one picture is
@@ -2023,13 +2023,13 @@ fn fixture_mascot() -> PreparedMascot {
 fn snappy(mode: MascotMode, scale: f32) -> PreparedMascot {
     let store = crate::test_support::mascot_set::dir_store();
     let data = MascotData::load(&store).expect("the checkout has the export");
-    let file_size = mascot::file_size_for(mode.size(), scale);
-    let name = mascot::image_name(ORIGINAL, file_size);
+    let file_size = figure::file_size_for(mode.size(), scale);
+    let name = figure::image_name(ORIGINAL, file_size);
     PreparedMascot {
         mode,
         variant: ORIGINAL.into(),
         info: data.info(ORIGINAL).cloned(),
-        image: mascot::decode(&store, &name, mode == MascotMode::Sidekick)
+        image: figure::decode(&store, &name, mode == MascotMode::Sidekick)
             .expect("the export has the file"),
         file_size,
         random: false,

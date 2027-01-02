@@ -34,13 +34,13 @@ use torchsnap_base::time::local_time;
 use torchsnap_platform::{MainThreadPlatform, MascotStore};
 
 use super::Launcher;
-use super::mascot_data::{self, MascotData, ORIGINAL};
 use crate::app_state::models;
 use crate::location::{TimezoneCoordinates, system_location};
+use crate::mascot::data::{self, MascotData, ORIGINAL};
+use crate::mascot::figure::{self, MascotInfo, MascotMode};
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::{SettingChanged, SettingsModel};
 use crate::shell::registry;
-use crate::windows::launcher::parts::mascot::{self, MascotInfo, MascotMode};
 
 /// The mascot the open launcher shows, already decoded.
 #[derive(Clone)]
@@ -224,7 +224,7 @@ pub fn pick(scale: f64, cx: &mut App) -> Option<PreparedMascot> {
         .map_or_else(|| ORIGINAL.to_owned(), |draw| draw.variant.clone());
     let (prepared, decode_time) = decode(&variant, wanted.mode, wanted.random, scale, cx)?;
     if let Some(draw) = draw {
-        mascot_data::log_draw(&draw, &recent, decode_time);
+        data::log_draw(&draw, &recent, decode_time);
     }
     Some(prepared)
 }
@@ -258,7 +258,7 @@ pub fn reconcile(
         Plan::Keep => {
             let held = held?;
             // The window may have moved to a screen of another scale.
-            let file_size = mascot::file_size_for(held.mode.size(), scale as f32);
+            let file_size = figure::file_size_for(held.mode.size(), scale as f32);
             if held.file_size == file_size {
                 return Some(held.clone());
             }
@@ -344,11 +344,11 @@ fn decode(
     cx: &App,
 ) -> Option<(PreparedMascot, Duration)> {
     let lifecycle = cx.global::<MascotLifecycle>();
-    let file_size = mascot::file_size_for(mode.size(), scale as f32);
-    let name = mascot::image_name(variant, file_size);
+    let file_size = figure::file_size_for(mode.size(), scale as f32);
+    let name = figure::image_name(variant, file_size);
     let info = lifecycle.data.info(variant).cloned();
     let started = Instant::now();
-    let decoded = mascot::decode(&lifecycle.store, &name, mode == MascotMode::Sidekick);
+    let decoded = figure::decode(&lifecycle.store, &name, mode == MascotMode::Sidekick);
     let decode_time = started.elapsed();
     match decoded {
         Ok(image) => Some((

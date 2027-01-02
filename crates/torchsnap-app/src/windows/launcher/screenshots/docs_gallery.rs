@@ -31,14 +31,14 @@ mod views;
 mod web;
 
 use super::super::actions::{MoveSelection, ViewSelectionMove};
-use super::super::mascot_data::{MascotData, ORIGINAL};
 use super::super::mascot_lifecycle::PreparedMascot;
 use super::super::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
 use super::*;
+use crate::mascot::data::{MascotData, ORIGINAL};
+use crate::mascot::figure::{self, MascotMode, MascotPlacement};
 use crate::test_support::mascot_set::dir_store;
 use crate::test_support::screenshots::{docs_gallery_dir, write_both};
 use crate::views::content_images::{ContentImages, MAX_GADGET_CACHE_BYTES};
-use crate::windows::launcher::parts::mascot::{self, MascotMode, MascotPlacement};
 use std::cell::Cell;
 use std::rc::Rc;
 use torchsnap_gadget_ui::encode_tree;
@@ -466,8 +466,8 @@ impl Figure {
         let data = MascotData::load(&store).expect("the export's data files are readable");
         let info = data.info(spec.variant).cloned();
         let mode = spec.mode;
-        let file_size = mascot::file_size_for(mode.size(), SCALE as f32);
-        let name = mascot::image_name(spec.variant, file_size);
+        let file_size = figure::file_size_for(mode.size(), SCALE as f32);
+        let name = figure::image_name(spec.variant, file_size);
         let bytes = store.read(&name).expect("the export has the variant");
         let mut pixels = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
             .expect("the variant decodes")
@@ -478,8 +478,8 @@ impl Figure {
         if mode == MascotMode::Sidekick {
             image::imageops::flip_horizontal_in_place(&mut pixels);
         }
-        let placement = mascot::place(mode, info.as_ref(), CARD_WIDTH);
-        let image = mascot::decode(&store, &name, mode == MascotMode::Sidekick)
+        let placement = figure::place(mode, info.as_ref(), CARD_WIDTH);
+        let image = figure::decode(&store, &name, mode == MascotMode::Sidekick)
             .expect("the variant decodes");
         Self {
             prepared: PreparedMascot {

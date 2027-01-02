@@ -28,7 +28,7 @@ use torchsnap_ui_kit::primitives::{
 use torchsnap_ui_kit::text::Block;
 use torchsnap_ui_kit::tokens::{Align, Axis, Color, TextSize};
 
-use super::inline_view::FRAME_ID;
+use super::components::inline_view::FRAME_ID;
 use super::session::LauncherServices;
 use super::*;
 use crate::ports::launcher::{Action, IconBytes, SearchSink};
@@ -1919,7 +1919,7 @@ fn an_inline_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_th
             _ => panic!("b is decoded"),
         };
         let swapped = ShownInline {
-            tree: Arc::new(super::inline_view::tree(&swapped)),
+            tree: Arc::new(super::components::inline_view::tree(&swapped)),
             icons: Arc::default(),
             view: Arc::new(swapped),
             stale: false,
@@ -1985,7 +1985,7 @@ fn an_unchanged_picture_of_a_new_inline_view_draws_in_its_first_frame(cx: &mut T
             _ => panic!("a is decoded"),
         };
         let again = ShownInline {
-            tree: Arc::new(super::inline_view::tree(&again)),
+            tree: Arc::new(super::components::inline_view::tree(&again)),
             icons: Arc::default(),
             view: Arc::new(again),
             stale: false,

@@ -9,8 +9,6 @@ use std::path::{Path, PathBuf};
 
 use gpui::{App, Context, InteractiveElement, IntoElement, ParentElement, RenderOnce, Window, div};
 
-use super::actions::CONTENT_FOCUS;
-use super::{Launcher, reveal_in_finder, session};
 use crate::models::gadgets::{
     GadgetsModel, clipboard_watch_key, crash_key, crash_notice_text, load_failure_key,
     load_failure_text, start_failure_key,
@@ -18,7 +16,9 @@ use crate::models::gadgets::{
 use crate::models::settings::{RETRYING_SAVE, SaveState};
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
-use crate::windows::launcher::parts::LauncherNotice;
+use crate::windows::launcher::actions::CONTENT_FOCUS;
+use crate::windows::launcher::components::LauncherNotice;
+use crate::windows::launcher::{Launcher, reveal_in_finder, session};
 
 /// The most rows the notices take. Every row costs the results 40 points,
 /// and the number of gadgets has no bound.
@@ -26,7 +26,7 @@ const MAX_NOTICE_ROWS: usize = 3;
 
 /// One thing the card has to tell above the results.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Notice {
+pub(in crate::windows::launcher) enum Notice {
     /// A damaged settings file was moved to this path.
     Recovery(PathBuf),
     /// The settings could not be written.
@@ -36,19 +36,19 @@ pub(super) enum Notice {
 
 /// Something wrong with one gadget.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct GadgetProblem {
+pub(in crate::windows::launcher) struct GadgetProblem {
     /// What dismissing the notice remembers the problem by.
-    pub(super) key: String,
+    pub(in crate::windows::launcher) key: String,
     /// The gadget's name.
-    pub(super) name: String,
-    pub(super) line: String,
+    pub(in crate::windows::launcher) name: String,
+    pub(in crate::windows::launcher) line: String,
     /// The gadget crashed.
-    pub(super) crashed: bool,
+    pub(in crate::windows::launcher) crashed: bool,
 }
 
 /// One row of the notices.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum NoticeRow<'a> {
+pub(in crate::windows::launcher) enum NoticeRow<'a> {
     One(&'a Notice),
     /// How many notices have no row of their own.
     More(usize),
@@ -61,7 +61,7 @@ pub(super) enum NoticeRow<'a> {
 ///
 /// `save` is the state of a failed save the user has not dismissed.
 /// `dismissed` holds the keys of the gadget problems the user has.
-pub(super) fn notices(
+pub(in crate::windows::launcher) fn notices(
     recovery: Option<PathBuf>,
     save: Option<SaveState>,
     problems: Vec<GadgetProblem>,
@@ -82,7 +82,7 @@ pub(super) fn notices(
 
 /// The rows of `notices`: one each while they fit [`MAX_NOTICE_ROWS`], else
 /// the first ones and a row that counts the rest.
-pub(super) fn notice_rows(notices: &[Notice]) -> Vec<NoticeRow<'_>> {
+pub(in crate::windows::launcher) fn notice_rows(notices: &[Notice]) -> Vec<NoticeRow<'_>> {
     let shown = if notices.len() > MAX_NOTICE_ROWS {
         MAX_NOTICE_ROWS - 1
     } else {
@@ -96,7 +96,7 @@ pub(super) fn notice_rows(notices: &[Notice]) -> Vec<NoticeRow<'_>> {
 }
 
 /// The line of the row that stands for `count` further notices.
-pub(super) fn more_text(count: usize) -> String {
+pub(in crate::windows::launcher) fn more_text(count: usize) -> String {
     format!("and {count} more")
 }
 
@@ -147,12 +147,12 @@ fn gadget_problems(model: &GadgetsModel) -> Vec<GadgetProblem> {
 /// One notice in the card. Focus on its buttons takes the arrows and Return
 /// from the launcher's bindings, through the dispatch path.
 #[derive(IntoElement)]
-pub(super) struct NoticeBar {
+pub(in crate::windows::launcher) struct NoticeBar {
     notice: LauncherNotice,
 }
 
 impl NoticeBar {
-    pub(super) fn new(notice: LauncherNotice) -> Self {
+    pub(in crate::windows::launcher) fn new(notice: LauncherNotice) -> Self {
         Self { notice }
     }
 }
@@ -180,7 +180,7 @@ impl Launcher {
     /// Computes the notices again from the models. The window is only
     /// notified when they changed, as the models notify on every switch and
     /// setting.
-    pub(super) fn refresh_notices(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::windows::launcher) fn refresh_notices(&mut self, cx: &mut Context<Self>) {
         let services = session::services(cx);
         let session = self.session.read(cx);
         let save = services.settings.read(cx).save_state();
@@ -198,12 +198,15 @@ impl Launcher {
     }
 
     /// The height the notice rows take from the card.
-    pub(super) fn notice_height(&self) -> f32 {
+    pub(in crate::windows::launcher) fn notice_height(&self) -> f32 {
         notice_rows(&self.notices).len() as f32 * LauncherNotice::height()
     }
 
     /// The card's notice rows, top to bottom.
-    pub(super) fn notice_bars(&self, cx: &mut Context<Self>) -> Vec<NoticeBar> {
+    pub(in crate::windows::launcher) fn notice_bars(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Vec<NoticeBar> {
         notice_rows(&self.notices)
             .into_iter()
             .map(|row| {

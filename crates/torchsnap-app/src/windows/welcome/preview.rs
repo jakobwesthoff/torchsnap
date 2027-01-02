@@ -4,7 +4,7 @@
 
 //! The still picture of the launcher on the first page: the search row
 //! with a typed query, two fuzzy-matched results and Snappy perched on
-//! the card, built from the launcher's own parts.
+//! the card, built from the components the launcher draws.
 //!
 //! It is decoration, so nothing in it takes focus or answers a click. The
 //! launcher's footer and a third result are left out: the page has to fit
@@ -15,8 +15,8 @@ use std::sync::Arc;
 use gpui::{App, IntoElement, ParentElement, RenderImage, Styled, div, prelude::*, px};
 use torchsnap_ui::layout::Card;
 
-use crate::windows::launcher::parts::mascot::MascotPlacement;
-use crate::windows::launcher::parts::{LauncherMascot, ResultRow, RowIcon, search_row};
+use crate::components::{LauncherMascot, ResultRow, RowIcon, search_row};
+use crate::mascot::figure::MascotPlacement;
 
 /// The typed query, whose letters the results mark as matched.
 pub const QUERY: &str = "gho";

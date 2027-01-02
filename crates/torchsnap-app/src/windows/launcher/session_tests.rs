@@ -537,10 +537,7 @@ fn a_mascot_setting_changed_while_the_launcher_is_open_reaches_its_window(cx: &m
 
     let after = cx.update(|cx| prepared_mascot(cx).expect("a mascot is shown"));
     assert_eq!(after.variant, variant, "only the mode changed");
-    assert_eq!(
-        after.mode,
-        crate::windows::launcher::parts::mascot::MascotMode::Sidekick
-    );
+    assert_eq!(after.mode, crate::mascot::figure::MascotMode::Sidekick);
     assert!(old_image.upgrade().is_none(), "the replaced image is held");
 }
 
@@ -563,10 +560,7 @@ fn a_mascot_setting_changed_during_the_fade_out_applies_to_the_window_that_repla
     cx.run_until_parked();
 
     let mascot = cx.update(|cx| prepared_mascot(cx).expect("a mascot is shown"));
-    assert_eq!(
-        mascot.mode,
-        crate::windows::launcher::parts::mascot::MascotMode::Sidekick
-    );
+    assert_eq!(mascot.mode, crate::mascot::figure::MascotMode::Sidekick);
 }
 
 #[gpui::test]
@@ -666,6 +660,6 @@ fn the_scale_of_the_screen_the_launcher_opens_on_picks_the_file(cx: &mut TestApp
     cx.run_until_parked();
     assert_eq!(
         shown_file_size(cx),
-        crate::windows::launcher::parts::mascot::file_size_for(192.0, scale as f32)
+        crate::mascot::figure::file_size_for(192.0, scale as f32)
     );
 }

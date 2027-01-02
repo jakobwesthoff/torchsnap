@@ -8,8 +8,6 @@ use jiff::tz::TimeZone;
 use super::*;
 use crate::test_support::log_capture::logged_during;
 use crate::test_support::mascot_set::{dir_store, pack_store};
-use crate::windows::launcher::parts::mascot::{MascotMode, place};
-use crate::windows::launcher::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
 
 fn shipped() -> MascotData {
     MascotData::load(&dir_store()).expect("the export parses")
@@ -186,25 +184,6 @@ fn no_draw_with_nsfw_off_returns_an_nsfw_variant() {
                 value
             });
             assert!(data.is_allowed(&draw.variant, false), "{}", draw.variant);
-        }
-    }
-}
-
-#[test]
-fn the_window_holds_every_mascot_in_both_modes() {
-    let data = shipped();
-    for (variant, info) in data.variants() {
-        for mode in [MascotMode::Center, MascotMode::Sidekick] {
-            let placement = place(mode, Some(info), CARD_WIDTH);
-            assert!(
-                placement.top >= -CARD_TOP_OFFSET - 1e-3,
-                "{variant} {mode:?} pokes out above the window"
-            );
-            assert!(
-                placement.left >= -SHADOW_PADDING - 1e-3
-                    && placement.left + placement.size <= CARD_WIDTH + SHADOW_PADDING + 1e-3,
-                "{variant} {mode:?} pokes out at the side"
-            );
         }
     }
 }

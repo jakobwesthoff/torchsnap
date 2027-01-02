@@ -9,8 +9,8 @@ use gpui::{Modifiers, MouseButton, MouseDownEvent, TestAppContext};
 use torchsnap_ui::test_support::probe;
 
 use super::*;
+use crate::mascot::figure::{self, MascotMode};
 use crate::test_support::mascot_set::dir_store;
-use crate::windows::launcher::parts::mascot::{self, MascotMode};
 
 /// Where the card's top left corner sits in the test box. The mascot's
 /// box reaches above that corner, so the corner lies below the window's
@@ -69,11 +69,11 @@ impl Fixture {
 }
 
 fn mascot_in_box(cx: &mut TestAppContext) -> (Fixture, &mut gpui::VisualTestContext) {
-    let image = mascot::decode(&dir_store(), &mascot::image_name("original", 96), false)
+    let image = figure::decode(&dir_store(), &figure::image_name("original", 96), false)
         .expect("the export has the file");
     let infos = Rc::new(Cell::new(0));
     let root_hits = Rc::new(Cell::new(0));
-    let placement = mascot::place(MascotMode::Center, None, 680.0);
+    let placement = figure::place(MascotMode::Center, None, 680.0);
     let (counted, hit, shown) = (infos.clone(), root_hits.clone(), image.clone());
     let (bounds, cx) =
         probe(cx, move || {

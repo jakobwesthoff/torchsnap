@@ -23,22 +23,23 @@ use torchsnap_ui::scroll::scrollbar::{Metrics, ScrollbarVisibility};
 use torchsnap_ui::scroll::{ScrollSource, Scrollbar};
 use torchsnap_ui::theme;
 
-use super::inline_owner::InlineOwner;
 use super::inline_view::{self, InlineFrame};
-use super::results::{Hovered, ROW_HEIGHT};
-use super::{
-    FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, notify_after_draw, session,
-};
+use crate::components::{ResultRow, RowIcon};
 use crate::shared::icons::{IconKey, IconState};
 use crate::views::owner;
-use crate::windows::launcher::parts::{LauncherFooter, ResultRow, RowIcon};
+use crate::windows::launcher::components::LauncherFooter;
+use crate::windows::launcher::inline_owner::InlineOwner;
+use crate::windows::launcher::results::{Hovered, ROW_HEIGHT};
+use crate::windows::launcher::{
+    FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, notify_after_draw, session,
+};
 
 /// What the card shows while a query has results: under a hairline the
 /// inline view and the rows of the page with their scrollbar along the
 /// right edge, which shows on hover only and so takes no strip, then the
 /// footer. A wheel over the results scrolls them.
 #[derive(IntoElement)]
-pub(super) struct ResultsPanel {
+pub(in crate::windows::launcher) struct ResultsPanel {
     inline: Option<InlineFrame>,
     rows: Vec<ResultRow>,
     scrollbar: Scrollbar,
@@ -73,10 +74,11 @@ impl ScrollSource for ResultRows {
 }
 
 /// What a wheel over a panel runs.
-pub(super) type ScrollHandler = Rc<dyn Fn(&ScrollEvent, &mut Window, &mut App)>;
+pub(in crate::windows::launcher) type ScrollHandler =
+    Rc<dyn Fn(&ScrollEvent, &mut Window, &mut App)>;
 
 /// The list the rows belong to, which gives their options a context.
-pub(super) fn results_accessible() -> Accessible {
+pub(in crate::windows::launcher) fn results_accessible() -> Accessible {
     Accessible::labelled(Role::ListBox, "Results")
 }
 
@@ -127,7 +129,7 @@ fn bottom_corners(radius: Pixels) -> Corners<Pixels> {
 
 impl Launcher {
     /// The results panel: the inline view, the visible rows and the footer.
-    pub(super) fn results_panel(
+    pub(in crate::windows::launcher) fn results_panel(
         &self,
         icon_pixels: u32,
         window: &Window,
@@ -289,7 +291,7 @@ impl Launcher {
     }
 
     /// The owner of this frame of `shown`'s tree, drawn selected or not.
-    pub(super) fn inline_owner(
+    pub(in crate::windows::launcher) fn inline_owner(
         &self,
         shown: &ShownInline,
         selected: bool,
@@ -339,7 +341,11 @@ impl Launcher {
     /// one the icon cache holds at `icon_pixels`. A picture not asked for
     /// yet is asked for by the next `request_visible_icons`; until then its
     /// box shows the placeholder of a picture on its way.
-    pub(super) fn row_icon(&self, icon: Option<&EntryIcon>, icon_pixels: u32) -> RowIcon {
+    pub(in crate::windows::launcher) fn row_icon(
+        &self,
+        icon: Option<&EntryIcon>,
+        icon_pixels: u32,
+    ) -> RowIcon {
         let fallback = || RowIcon::Hero(FALLBACK_ICON_NAME.to_owned());
         let Some(icon) = icon else {
             return fallback();

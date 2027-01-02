@@ -13,9 +13,9 @@ use torchsnap_ui::motion;
 use torchsnap_ui::overlay::focus_trap::FocusTrap;
 use torchsnap_ui::overlay::modal::BehindModal;
 
-use super::snow::SnowLayers;
-use super::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
-use crate::windows::launcher::parts::LauncherMascot;
+use crate::components::LauncherMascot;
+use crate::windows::launcher::snow::SnowLayers;
+use crate::windows::launcher::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
 
 /// What the window holds. `root` is the window's root with its key
 /// context, focus and action handlers. The card stands in the trap, which
@@ -25,15 +25,15 @@ use crate::windows::launcher::parts::LauncherMascot;
 /// stands beside it, and a view's overlay draws its dialog deferred, which
 /// puts the dialog beside the card in the accessibility tree too.
 #[derive(IntoElement)]
-pub(super) struct LauncherRoot {
-    pub(super) root: Stateful<Div>,
-    pub(super) behind_overlay: bool,
-    pub(super) trap: FocusTrap,
-    pub(super) card: Card,
-    pub(super) confirmation: Option<AnyElement>,
-    pub(super) announcement: Option<AnyElement>,
-    pub(super) mascot: Option<LauncherMascot>,
-    pub(super) snow: SnowLayers,
+pub(in crate::windows::launcher) struct LauncherRoot {
+    pub(in crate::windows::launcher) root: Stateful<Div>,
+    pub(in crate::windows::launcher) behind_overlay: bool,
+    pub(in crate::windows::launcher) trap: FocusTrap,
+    pub(in crate::windows::launcher) card: Card,
+    pub(in crate::windows::launcher) confirmation: Option<AnyElement>,
+    pub(in crate::windows::launcher) announcement: Option<AnyElement>,
+    pub(in crate::windows::launcher) mascot: Option<LauncherMascot>,
+    pub(in crate::windows::launcher) snow: SnowLayers,
 }
 
 impl RenderOnce for LauncherRoot {

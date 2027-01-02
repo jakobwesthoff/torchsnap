@@ -19,8 +19,8 @@ use super::{
     CARD_TOP_OFFSET, CARD_WIDTH, Launcher, WINDOW_WIDTH, mascot_lifecycle, placement, session,
     snow, unplaced_window_height,
 };
+use crate::mascot::figure;
 use crate::shell::spec::{FadeSpec, OpenRequest, Presentation, WindowId, WindowSpec};
-use crate::windows::launcher::parts::mascot;
 
 /// How long the launcher takes to fade in when it opens.
 pub(super) const FADE_IN_DURATION: Duration = Duration::from_millis(80);
@@ -29,7 +29,7 @@ pub(super) const FADE_OUT_DURATION: Duration = Duration::from_millis(100);
 
 /// The mascot as the snow needs it: its picture and where it stands.
 pub(super) fn standing(mascot: &PreparedMascot) -> StandingFigure {
-    let placement = mascot::place(mascot.mode, mascot.info.as_ref(), CARD_WIDTH);
+    let placement = figure::place(mascot.mode, mascot.info.as_ref(), CARD_WIDTH);
     StandingFigure {
         image: mascot.image.clone(),
         stand: Stand {

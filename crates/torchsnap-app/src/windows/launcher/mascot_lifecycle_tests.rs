@@ -8,9 +8,11 @@ use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::mascot::figure::place;
 use crate::test_support::log_capture::logged_during;
 use crate::test_support::mascot_set::{dir_store, pack_store};
 use crate::test_support::settings::{FakeSettings, settings_model};
+use crate::windows::launcher::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
 
 /// The lifecycle plus what a launcher window holds: the mascot it
 /// shows, and the scale of the screen it opened on.
@@ -145,14 +147,14 @@ fn recent(rig: &Rig, cx: &mut TestAppContext) -> Vec<String> {
 
 fn decoded(variant: &str, mode: MascotMode) -> PreparedMascot {
     let data = MascotData::load(&store()).expect("the checkout has the export");
-    let file_size = mascot::file_size_for(mode.size(), 2.0);
+    let file_size = figure::file_size_for(mode.size(), 2.0);
     PreparedMascot {
         mode,
         variant: variant.to_owned(),
         info: data.info(variant).cloned(),
-        image: mascot::decode(
+        image: figure::decode(
             &store(),
-            &mascot::image_name(variant, file_size),
+            &figure::image_name(variant, file_size),
             mode == MascotMode::Sidekick,
         )
         .expect("the export has the file"),
@@ -266,9 +268,9 @@ fn a_mascot_is_drawn_and_decoded_from_the_pack(cx: &mut TestAppContext) {
     assert_eq!(held.image.size(0), expected.image.size(0));
     assert_eq!(
         held.image.as_bytes(0),
-        mascot::decode(
+        figure::decode(
             &dir_store(),
-            &mascot::image_name(&held.variant, held.file_size),
+            &figure::image_name(&held.variant, held.file_size),
             false
         )
         .expect("the directory has the file")
@@ -418,7 +420,7 @@ fn a_change_while_shown_decodes_at_the_scale_of_the_show(cx: &mut TestAppContext
     set(&rig, "mascot_mode", json!("sidekick"), cx);
     assert_eq!(
         held(&rig).expect("held").file_size,
-        mascot::file_size_for(MascotMode::Sidekick.size(), 1.0)
+        figure::file_size_for(MascotMode::Sidekick.size(), 1.0)
     );
 }
 
@@ -540,4 +542,23 @@ fn two_changes_in_a_row_end_on_the_last_one(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(held(&rig).expect("held").mode, MascotMode::Center);
+}
+
+#[test]
+fn the_window_holds_every_mascot_in_both_modes() {
+    let data = MascotData::load(&dir_store()).expect("the export parses");
+    for (variant, info) in data.variants() {
+        for mode in [MascotMode::Center, MascotMode::Sidekick] {
+            let placement = place(mode, Some(info), CARD_WIDTH);
+            assert!(
+                placement.top >= -CARD_TOP_OFFSET - 1e-3,
+                "{variant} {mode:?} pokes out above the window"
+            );
+            assert!(
+                placement.left >= -SHADOW_PADDING - 1e-3
+                    && placement.left + placement.size <= CARD_WIDTH + SHADOW_PADDING + 1e-3,
+                "{variant} {mode:?} pokes out at the side"
+            );
+        }
+    }
 }

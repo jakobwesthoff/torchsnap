@@ -60,7 +60,7 @@ fn a_view_is_as_tall_as_its_content_and_the_card_follows(cx: &mut TestAppContext
     let area = cx.debug_bounds("view-area").expect("the view is drawn");
     assert_eq!(
         card.bottom() - area.bottom(),
-        gpui::px(crate::windows::launcher::parts::LauncherFooter::HEIGHT),
+        gpui::px(crate::windows::launcher::components::LauncherFooter::HEIGHT),
         "the card ends with the footer under the two rows"
     );
 }

@@ -48,6 +48,7 @@ use torchsnap_ui::theme::{self, Metrics, Theme};
 use self::model::{Page, WelcomeModel};
 use self::pages::{PAGE_FADE_DURATION, fade_step};
 use crate::app_state::{self, AppState};
+use crate::mascot::figure;
 use crate::models::settings::SettingsModel;
 use crate::models::shortcuts::ShortcutsModel;
 use crate::shared::shortcut_section::{
@@ -58,7 +59,6 @@ use crate::shell::key_source::PlatformKeySource;
 use crate::shell::registry;
 use crate::shell::spec::WindowId;
 use crate::shortcuts;
-use crate::windows::launcher::parts::mascot;
 
 pub mod model;
 mod pages;
@@ -262,10 +262,10 @@ impl Welcome {
 
 /// Snappy, the plain one, at `size` points on this window's display.
 fn load_mascot(size: f32, window: &Window, cx: &App) -> Option<Arc<RenderImage>> {
-    let store = mascot::open_store(cx.global::<AppState>().platform.resources.as_ref())?;
-    let file_size = mascot::file_size_for(size, window.scale_factor());
-    let name = mascot::image_name(crate::mascot::pools::ORIGINAL_MASCOT, file_size);
-    match mascot::decode(&store, &name, false) {
+    let store = figure::open_store(cx.global::<AppState>().platform.resources.as_ref())?;
+    let file_size = figure::file_size_for(size, window.scale_factor());
+    let name = figure::image_name(crate::mascot::pools::ORIGINAL_MASCOT, file_size);
+    match figure::decode(&store, &name, false) {
         Ok(image) => Some(image),
         Err(error) => {
             log::warn!(reason:% = format_args!("{error:#}"); "Could not show the mascot in the welcome window: {error:#}");
