@@ -2,7 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::path::PathBuf;
+
+use torchsnap_base::app_dirs::OwnDir;
+use torchsnap_gadget_manifest::CommandPermissionDef;
+
 use super::*;
+use crate::caps::command_profile::CommandProfile;
+use crate::gadget_source::argv_matcher::{self, CompiledCommandRule};
 
 /// The profile of macOS, whose values the tests were written against.
 pub(super) fn macos_profile() -> CommandProfile {

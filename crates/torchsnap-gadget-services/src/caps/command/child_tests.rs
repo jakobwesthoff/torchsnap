@@ -3,10 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #[cfg(unix)]
+use super::super::command_cap::resolve_program;
+#[cfg(unix)]
 use super::super::test_support::*;
 #[cfg(unix)]
 use super::super::*;
 use super::*;
+#[cfg(unix)]
+use crate::gadget_source::argv_matcher::{self, CompiledCommandRule};
 
 /// Runs `run_child_with_caps` the way `CommandCap::run` does, but
 /// with a watchdog: a hang in the code under test fails the test
