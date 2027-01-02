@@ -220,7 +220,7 @@ fn read_offer(sequence: u64, plan: OfferPlan, offer: &mut Offer<'_>, delivery: &
         .filter_map(|(format, mime)| match offer.receive(&mime) {
             Ok(pipe) => Some((format, mime, pipe)),
             Err(error) => {
-                log::warn!(mime = mime, change = sequence, reason:% = error; "Could not receive {mime} of clipboard change {sequence}: {error}");
+                log::warn!(mime = mime.as_str(), change = sequence, reason:% = error; "Could not receive {mime} of clipboard change {sequence}: {error}");
                 None
             }
         })
