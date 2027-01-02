@@ -35,19 +35,18 @@ Guidance from the same day, for reviews:
   against benefit, and the goal is to avoid unnecessarily complex code
   and unnecessary amounts of code.
 
-The binding principle of the earlier review still holds: structure,
-understandability and cleanliness come first, and simpler, clearer code
-that is also shorter is the aim.
+Structure, understandability and cleanliness come first, and simpler,
+clearer code that is also shorter is the aim. Saving lines is no aim of
+its own: code is not compressed, unrelated things are not merged,
+helpful structure stays, and a surrounding component changes where that
+lets the parts fit cleanly.
 
 ## Open before it starts
 
 - The order: by crate, by system (launcher, gadget host, runtime, caps,
   storage, settings, windows, updates), or by size.
 - Whether a first scan reports candidates that are then decided
-  one by one, as in the review of 2026-11-24.
+  one by one.
 - How the 63 open todos tagged `simplification` (on 2026-12-09) fold in:
-  many are findings of that earlier review that were never done.
-
-## Relations
-
-- Relates to: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)
+  many are findings of the review of architecture and code size of
+  2026-11-24 that were never done.

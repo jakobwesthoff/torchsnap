@@ -16,6 +16,16 @@ place. Splitting each window into rendering, state and glue shows the
 repeated patterns below. This todo holds the part that is not
 done yet.
 
+## Principle (2026-11-24, binding for every step)
+
+The aim is not fewer lines. A change is worth making when it removes a
+design flaw, a duplicate or a workaround, or makes the structure
+clearer. Lines saved are a result. Code is not compressed, unrelated
+things are not merged and helpful structure stays. Where a surrounding
+component has to change so that the parts fit cleanly, it changes
+instead of being worked around. A result is judged by structure,
+understandability and cleanliness first, then by size.
+
 ## Done (2026-11-25)
 
 - The screenshot test helper: `Scene::new`, `check_both` and
@@ -76,7 +86,3 @@ done yet.
   card; text in the type scale takes the scale's line height.
 
 Full report: [Windows review 2026-11-24](_assets/01M8755VZ3A4HH7TKYNN7JTA7V-move-the-windows-state-and-repeated-patterns-into-shared-models-and/windows-review-2026-11-24.md)
-
-## Relations
-
-- Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)
