@@ -256,10 +256,10 @@ fn plant_alter_function_schema(cap: &SqlStorageCap) {
         .expect("plant the schema");
 }
 
-/// A gadget without host notes still fails to open the refused
-/// database, with the refusal as the error and no record to write.
+/// A database an older host let the gadget write with one of SQLite's
+/// internal `ALTER TABLE` functions in its schema does not open.
 #[test]
-fn a_refused_schema_of_a_cap_without_host_notes_still_fails_the_open() {
+fn a_schema_that_names_an_alter_function_is_refused() {
     let tmp = TempDir::new().expect("temp dir");
     let cap = items_cap(&tmp);
     plant_alter_function_schema(&cap);
@@ -273,47 +273,12 @@ fn a_refused_schema_of_a_cap_without_host_notes_still_fails_the_open() {
     );
 }
 
-/// A database an older host let the gadget write with one of SQLite's
-/// internal `ALTER TABLE` functions in its schema does not open, and the
-/// gadget's console says why.
-#[test]
-fn a_schema_that_names_an_alter_function_is_refused_with_a_console_record() {
-    use crate::host_api::gadget_status::{GadgetStatusStore, HostNotes};
-    use torchsnap_base::console::{Collector, Level};
-
-    let tmp = TempDir::new().expect("temp dir");
-    let cap = items_cap(&tmp);
-    plant_alter_function_schema(&cap);
-    let collector = Collector::new(true);
-    let cap = cap.with_host_notes(HostNotes::new(
-        &gid("things"),
-        Arc::new(GadgetStatusStore::default()),
-        collector.log().for_gadget("things"),
-    ));
-
-    let refused = cap.open().map(|_| ()).expect_err("the schema is refused");
-
-    let text = "the gadget's database names SQLite's internal function sqlite_fail in its \
-                    schema, which a gadget's SQL may not name";
-    assert_eq!(format!("{refused:#}"), text);
-    let records: Vec<(Level, String)> = collector
-        .records()
-        .iter()
-        .filter(|record| record.target == "gadget.cap.sql")
-        .map(|record| (record.level, record.message.to_string()))
-        .collect();
-    assert_eq!(records, [(Level::Error, text.to_owned())]);
-}
-
 /// A database an older host let the gadget write an index on an internal
 /// table of a full-text table into does not open: a rebuild of the index
 /// would overflow the stack of the thread that runs it and abort the
-/// app. The gadget's console says why.
+/// app.
 #[test]
-fn a_schema_with_an_index_on_a_full_text_tables_internal_table_is_refused_with_a_console_record() {
-    use crate::host_api::gadget_status::{GadgetStatusStore, HostNotes};
-    use torchsnap_base::console::{Collector, Level};
-
+fn a_schema_with_an_index_on_a_full_text_tables_internal_table_is_refused() {
     let tmp = TempDir::new().expect("temp dir");
     let cap = items_cap(&tmp);
     std::fs::create_dir_all(cap.db_path().parent().expect("a directory")).expect("mkdir");
@@ -325,25 +290,11 @@ fn a_schema_with_an_index_on_a_full_text_tables_internal_table_is_refused_with_a
         )
         .expect("plant the schema");
     drop(older);
-    let collector = Collector::new(true);
-    let cap = cap.with_host_notes(HostNotes::new(
-        &gid("things"),
-        Arc::new(GadgetStatusStore::default()),
-        collector.log().for_gadget("things"),
-    ));
-
     let refused = cap.open().map(|_| ()).expect_err("the schema is refused");
 
     let text = "the index burn on notes_data is not allowed: indexes on the internal tables \
                     of the full-text table notes are not allowed";
     assert_eq!(format!("{refused:#}"), text);
-    let records: Vec<(Level, String)> = collector
-        .records()
-        .iter()
-        .filter(|record| record.target == "gadget.cap.sql")
-        .map(|record| (record.level, record.message.to_string()))
-        .collect();
-    assert_eq!(records, [(Level::Error, text.to_owned())]);
 }
 
 /// A statement the gadget gave up shows on its card while it runs, and

@@ -8,6 +8,7 @@ use super::super::*;
 use super::support::*;
 use crate::runtime::WasmRuntime;
 use torchsnap_base::console::testing::collecting_console;
+use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 
 // =========================================================
@@ -51,14 +52,22 @@ fn sql_transaction_bridge_on(
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("sql-transaction-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+    let (context, collector) = collecting_console();
+    // The cap has the host's notes, as the app builds it, so it reaches
+    // the console of the test as the bridge does.
+    let notes = torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
+        &gid("sql-transaction-gadget"),
+        Arc::default(),
+        collector.log().for_gadget("sql-transaction-gadget"),
+    );
     let caps = test_caps_with_sql(Some(Arc::new(
         torchsnap_gadget_services::caps::SqlStorageCap::new(
             app_data.join("storage.sqlite3"),
             vec![migration],
             limit,
-        ),
+        )
+        .with_host_notes(notes),
     )));
-    let (context, collector) = collecting_console();
     let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         source.manifest().clone(),
@@ -615,6 +624,35 @@ fn a_start_whose_database_cannot_be_opened_fails_and_names_the_database() {
     let errors = host_errors(&collector);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].0, "gadget.database");
+}
+
+/// A database an older host let the gadget leave a refused schema in: the
+/// check of one table names SQLite's internal `sqlite_fail`.
+#[test]
+fn a_start_whose_schema_is_refused_writes_one_error_with_the_cause() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    torchsnap_storage::raw_connection(&tmp.path().join("storage.sqlite3"))
+        .execute_batch(
+            "PRAGMA writable_schema = ON;
+             CREATE TABLE h (a);
+             UPDATE sqlite_schema SET sql = 'CREATE TABLE h (a CHECK (sqlite_fail(a, 1)))'
+             WHERE name = 'h';
+             PRAGMA writable_schema = OFF;",
+        )
+        .expect("plant the schema");
+    let (bridge, collector) = sql_transaction_bridge(tmp.path());
+
+    bridge.enable().expect_err("the schema is refused");
+
+    assert_eq!(
+        host_errors(&collector),
+        [(
+            "gadget.database".to_owned(),
+            "Could not open the gadget's database: the gadget's database names SQLite's \
+             internal function sqlite_fail in its schema, which a gadget's SQL may not name"
+                .to_owned()
+        )]
+    );
 }
 
 #[test]

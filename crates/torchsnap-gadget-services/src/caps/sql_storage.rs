@@ -184,31 +184,9 @@ impl SqlStorageCap {
                 ..torchsnap_storage::DatabaseLimits::GADGET
             },
         )
-        .map_err(torchsnap_storage::GuestSqlError::into_anyhow)
-        .inspect_err(|error| self.record_refused_schema(error))?;
+        .map_err(torchsnap_storage::GuestSqlError::into_anyhow)?;
         let size = self.warn_when_past_the_bound(&database);
         Ok((database, size))
-    }
-
-    /// A database whose schema names one of SQLite's internal `ALTER TABLE`
-    /// functions, or has an index on an internal table of a full-text table,
-    /// does not open, so the gadget does not start; its console says why,
-    /// beside the reason its card shows.
-    fn record_refused_schema(&self, error: &anyhow::Error) {
-        let refused = if let Some(refused) =
-            error.downcast_ref::<torchsnap_gadget_sql::statement::SchemaNamesAlterFunction>()
-        {
-            refused.to_string()
-        } else if let Some(refused) =
-            error.downcast_ref::<torchsnap_gadget_sql::internal_index::InternalIndex>()
-        {
-            refused.to_string()
-        } else {
-            return;
-        };
-        if let Some(notes) = self.host_notes.as_ref() {
-            torchsnap_base::record!(notes.console(), Error, "gadget.cap.sql"; "{refused}");
-        }
     }
 
     /// A database larger than its bound, after an update lowered it, keeps
