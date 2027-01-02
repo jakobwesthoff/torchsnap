@@ -399,7 +399,7 @@ description = "broken wasm"
 version = "0.0.0"
 wasm = "bad.wasm"
 icon = "heroicons:x-mark"
-api = "0.19"
+api = "0.20"
 "#,
     )
     .expect("write manifest");

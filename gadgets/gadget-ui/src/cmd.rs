@@ -109,7 +109,9 @@ pub enum Effect {
     CloseView,
     OpenView(ViewRequest),
     OpenSettings,
-    ShowMessage(String),
+    /// What the call was for did not work, for the reason in the text. See
+    /// [`Cmd::fail`].
+    Fail(String),
     SetQuery(String),
     Select(SelectTarget),
     /// Gadget scope: ask the gadget's `query` again for the query on screen.
@@ -136,7 +138,7 @@ impl Effect {
             Effect::CloseView => "close-view",
             Effect::OpenView(_) => "open-view",
             Effect::OpenSettings => "open-settings",
-            Effect::ShowMessage(_) => "show-message",
+            Effect::Fail(_) => "fail",
             Effect::SetQuery(_) => "set-query",
             Effect::Select(_) => "select",
             Effect::RerunQuery => "rerun-query",
@@ -165,7 +167,7 @@ pub enum Standing {
     /// a user event.
     Background,
     /// A task message that may descend from a user event that is still
-    /// recent. The host honours `dismiss` and `show-message` when it does
+    /// recent. The host honours `dismiss` and `fail` when it does
     /// and drops them otherwise; the guest cannot tell, so it lets them
     /// through.
     StampedTask,
@@ -207,7 +209,7 @@ impl Effect {
             self,
             Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem
         );
-        let message = matches!(self, Effect::ShowMessage(_));
+        let message = matches!(self, Effect::Fail(_));
         // What a user event in a view may ask of the view's own UI, bar
         // opening Settings and the message every view call may show.
         let view_ui = matches!(
@@ -344,8 +346,21 @@ impl<M> Cmd<M> {
         Self::of(vec![Effect::OpenSettings])
     }
 
-    pub fn show_message(text: impl Into<String>) -> Self {
-        Self::of(vec![Effect::ShowMessage(text.into())])
+    /// Says that what the call was for did not work, and why. The host shows
+    /// `text` as an error:
+    ///
+    /// - Of an action of a result it stands in the launcher's footer.
+    /// - Of a settings action it stands under the action's item.
+    /// - Of a shortcut it goes to the log alone, as no launcher is open.
+    /// - Of a view it stands in the launcher's footer, or under the item of
+    ///   the settings page that shows the view.
+    /// - Of a task it stands in the footer, while the user action that
+    ///   started the task is recent.
+    ///
+    /// The failure of an action, a settings action and a shortcut also goes
+    /// to the log. A call that worked answers without this command.
+    pub fn fail(text: impl Into<String>) -> Self {
+        Self::of(vec![Effect::Fail(text.into())])
     }
 
     pub fn set_query(text: impl Into<String>) -> Self {

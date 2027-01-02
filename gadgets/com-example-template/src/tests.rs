@@ -49,7 +49,7 @@ fn a_settings_action_the_template_does_not_declare_says_so() {
     );
     assert_eq!(
         cmd.effects(),
-        [Effect::ShowMessage(
+        [Effect::Fail(
             "unknown settings action: settings_nope".into()
         )]
     );
@@ -332,11 +332,16 @@ fn the_page_s_view_adds_a_row_the_statistics_count() {
 }
 
 #[test]
-fn the_greeting_button_shows_a_message_and_changes_its_caption() {
+fn the_greeting_button_draws_the_greeting_and_changes_its_caption() {
     let gadget = started();
     let mut tools = settings_tools(&gadget);
+    assert_eq!(tools.texts(), ["Add a row", "Greet"]);
+
     let cmd = tools.run_slot("greet", Slot::Primary);
-    assert!(cmd.effects().iter().any(
-        |effect| matches!(effect, Effect::ShowMessage(text) if text == "Hello from the view")
-    ));
+
+    assert!(cmd.effects().is_empty(), "a greeting is no failure");
+    assert_eq!(
+        tools.texts(),
+        ["Add a row", "Greet again", "Hello from the view"]
+    );
 }

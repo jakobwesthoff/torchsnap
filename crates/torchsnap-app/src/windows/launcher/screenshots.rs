@@ -1761,7 +1761,7 @@ fn launcher_save_scene(appearance: WindowAppearance, retrying: bool) -> RgbaImag
 }
 
 /// The launcher with results and `line` in the footer, as a gadget's
-/// `show-message` or the dropped key press of a changed row leaves it.
+/// `fail` or the dropped key press of a changed row leaves it.
 fn launcher_footer_line(
     appearance: WindowAppearance,
     line: fn() -> super::FooterLine,

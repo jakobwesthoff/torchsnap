@@ -103,7 +103,7 @@ fn versioned(name: &str) -> String {
 #[test]
 fn split_a_versioned_name() {
     assert_eq!(
-        split_import("torchsnap:host/sql-storage@0.19.0"),
+        split_import("torchsnap:host/sql-storage@0.20.0"),
         Some(("torchsnap:host", "sql-storage")),
     );
 }
@@ -790,5 +790,5 @@ fn every_built_workspace_gadget_loads_on_the_hosts_track() {
 /// It works only on content the gadget already holds.
 #[test]
 fn images_needs_no_permission() {
-    assert_eq!(classify("torchsnap:host/images@0.19.0"), Import::Ungated);
+    assert_eq!(classify("torchsnap:host/images@0.20.0"), Import::Ungated);
 }

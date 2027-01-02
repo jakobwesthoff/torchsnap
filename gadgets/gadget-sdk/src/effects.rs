@@ -43,7 +43,7 @@ fn encode_effect(effect: Effect) -> wit::Effect {
         Effect::CloseView => wit::Effect::CloseView,
         Effect::OpenView(request) => wit::Effect::OpenView(encode_view_request(request)),
         Effect::OpenSettings => wit::Effect::OpenSettings,
-        Effect::ShowMessage(text) => wit::Effect::ShowMessage(text),
+        Effect::Fail(text) => wit::Effect::Fail(text),
         Effect::SetQuery(text) => wit::Effect::SetQuery(text),
         Effect::Select(target) => wit::Effect::Select(wit::SelectTarget {
             stop_key_path: target.stop_key_path,

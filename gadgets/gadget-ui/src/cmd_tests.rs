@@ -12,7 +12,7 @@ fn every_effect_has_a_kebab_case_name_for_logs() {
         (Effect::CloseView, "close-view"),
         (Effect::OpenView(ViewRequest::named("v")), "open-view"),
         (Effect::OpenSettings, "open-settings"),
-        (Effect::ShowMessage("m".into()), "show-message"),
+        (Effect::Fail("m".into()), "fail"),
         (Effect::SetQuery("q".into()), "set-query"),
         (Effect::Select("k".into()), "select"),
         (Effect::RerunQuery, "rerun-query"),
@@ -45,7 +45,7 @@ fn each_constructor_yields_its_effect() {
         (Cmd::close_view(), Effect::CloseView),
         (Cmd::open_view(request.clone()), Effect::OpenView(request)),
         (Cmd::open_settings(), Effect::OpenSettings),
-        (Cmd::show_message("hi"), Effect::ShowMessage("hi".into())),
+        (Cmd::fail("hi"), Effect::Fail("hi".into())),
         (Cmd::set_query("q"), Effect::SetQuery("q".into())),
         (Cmd::select("row-1"), Effect::Select("row-1".into())),
         (
@@ -80,11 +80,8 @@ fn each_constructor_yields_its_effect() {
 
 #[test]
 fn batch_keeps_the_order_of_its_commands() {
-    let cmd = Cmd::<Never>::batch([Cmd::show_message("a"), Cmd::none(), Cmd::dismiss()]);
-    assert_eq!(
-        cmd.effects(),
-        [Effect::ShowMessage("a".into()), Effect::Dismiss]
-    );
+    let cmd = Cmd::<Never>::batch([Cmd::fail("a"), Cmd::none(), Cmd::dismiss()]);
+    assert_eq!(cmd.effects(), [Effect::Fail("a".into()), Effect::Dismiss]);
 }
 
 #[test]
@@ -174,13 +171,13 @@ fn retain_effects_keeps_the_effects_the_test_accepts_and_the_tasks() {
 #[test]
 fn a_batch_of_batches_keeps_every_effect_in_order() {
     let inner = Cmd::<Never>::batch([Cmd::dismiss(), Cmd::rerun_query()]);
-    let cmd = Cmd::batch([inner, Cmd::show_message("a")]);
+    let cmd = Cmd::batch([inner, Cmd::fail("a")]);
     assert_eq!(
         cmd.effects(),
         [
             Effect::Dismiss,
             Effect::RerunQuery,
-            Effect::ShowMessage("a".into())
+            Effect::Fail("a".into())
         ]
     );
 }
@@ -195,16 +192,13 @@ fn a_command_that_asks_for_nothing_has_no_effect() {
 fn batch_keeps_the_order_of_tasks_and_effects_apart() {
     let cmd = Cmd::batch([
         Cmd::task("b", async { 1_u8 }),
-        Cmd::show_message("m"),
+        Cmd::fail("m"),
         Cmd::task("a", async { 2 }),
         Cmd::dismiss(),
     ]);
 
     assert_eq!(cmd.task_keys().collect::<Vec<_>>(), ["b", "a"]);
-    assert_eq!(
-        cmd.effects(),
-        [Effect::ShowMessage("m".into()), Effect::Dismiss]
-    );
+    assert_eq!(cmd.effects(), [Effect::Fail("m".into()), Effect::Dismiss]);
 }
 
 #[test]
@@ -321,7 +315,7 @@ fn one_of_each_effect() -> Vec<Effect> {
         Effect::CloseView,
         Effect::OpenView(ViewRequest::named("v")),
         Effect::OpenSettings,
-        Effect::ShowMessage("m".into()),
+        Effect::Fail("m".into()),
         Effect::SetQuery("q".into()),
         Effect::Select("k".into()),
         Effect::RerunQuery,
@@ -356,12 +350,12 @@ fn a_background_call_honours_only_the_effects_about_the_gadget() {
 }
 
 #[test]
-fn a_stamped_task_may_also_dismiss_and_show_a_message() {
+fn a_stamped_task_may_also_dismiss_and_fail() {
     assert_eq!(
         honoured_names(Standing::StampedTask),
         [
             "dismiss",
-            "show-message",
+            "fail",
             "rerun-query",
             "report-problem",
             "clear-problem"
@@ -370,14 +364,14 @@ fn a_stamped_task_may_also_dismiss_and_show_a_message() {
 }
 
 #[test]
-fn a_result_action_may_dismiss_open_a_view_open_settings_and_show_a_message() {
+fn a_result_action_may_dismiss_open_a_view_open_settings_and_fail() {
     assert_eq!(
         honoured_names(Standing::ResultAction),
         [
             "dismiss",
             "open-view",
             "open-settings",
-            "show-message",
+            "fail",
             "rerun-query",
             "report-problem",
             "clear-problem"
@@ -386,13 +380,13 @@ fn a_result_action_may_dismiss_open_a_view_open_settings_and_show_a_message() {
 }
 
 #[test]
-fn a_shortcut_may_open_a_view_or_settings_and_show_a_message() {
+fn a_shortcut_may_open_a_view_or_settings_and_fail() {
     assert_eq!(
         honoured_names(Standing::Shortcut),
         [
             "open-view",
             "open-settings",
-            "show-message",
+            "fail",
             "rerun-query",
             "report-problem",
             "clear-problem"
@@ -401,12 +395,12 @@ fn a_shortcut_may_open_a_view_or_settings_and_show_a_message() {
 }
 
 #[test]
-fn a_settings_action_may_open_settings_and_show_a_message() {
+fn a_settings_action_may_open_settings_and_fail() {
     assert_eq!(
         honoured_names(Standing::SettingsAction),
         [
             "open-settings",
-            "show-message",
+            "fail",
             "rerun-query",
             "report-problem",
             "clear-problem"
@@ -435,12 +429,12 @@ fn a_view_call_with_a_user_event_but_no_input_may_not_open_settings() {
 }
 
 #[test]
-fn a_view_update_without_a_user_event_may_show_a_message_or_go_back() {
+fn a_view_update_without_a_user_event_may_fail_or_go_back() {
     assert_eq!(
         honoured_names(Standing::ViewUnstampedUpdate),
         [
             "close-view",
-            "show-message",
+            "fail",
             "rerun-query",
             "report-problem",
             "clear-problem"
@@ -449,15 +443,10 @@ fn a_view_update_without_a_user_event_may_show_a_message_or_go_back() {
 }
 
 #[test]
-fn a_view_rebuild_may_only_show_a_message() {
+fn a_view_rebuild_may_only_fail() {
     assert_eq!(
         honoured_names(Standing::ViewMessageOnly),
-        [
-            "show-message",
-            "rerun-query",
-            "report-problem",
-            "clear-problem"
-        ]
+        ["fail", "rerun-query", "report-problem", "clear-problem"]
     );
 }
 

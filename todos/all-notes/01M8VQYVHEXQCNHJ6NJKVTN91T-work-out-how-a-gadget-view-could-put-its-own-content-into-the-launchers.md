@@ -8,7 +8,7 @@ tags: [api-design, ux, gpui-rewrite]
 ---
 # Work out how a gadget view could put its own content into the launcher's footer bar
 
-A gadget view draws only the area between the search field and the footer bar. The footer bar (`crates/torchsnap-app/src/windows/launcher/components/launcher_footer.rs` with the hint bar of `crates/torchsnap-ui/src/layout/hint_bar.rs`) belongs to the host and shows the selection's actions and their keys. A gadget can set a plain one-line message there with the `show-message` effect (WIT `effect`), which the host rate-limits per session (`limit_lines` in `crates/torchsnap-gadget-runtime/src/runtime/lane_sessions.rs`). It cannot put content of its own there that follows the selection and carries marks, icons or its own layout.
+A gadget view draws only the area between the search field and the footer bar. The footer bar (`crates/torchsnap-app/src/windows/launcher/components/launcher_footer.rs` with the hint bar of `crates/torchsnap-ui/src/layout/hint_bar.rs`) belongs to the host and shows the selection's actions and their keys. A gadget can set a plain one-line error there with the `fail` effect (WIT `effect`), which the host rate-limits per session (`limit_lines` in `crates/torchsnap-gadget-runtime/src/runtime/lane_sessions.rs`). It cannot put content of its own there that follows the selection and carries marks, icons or its own layout.
 
 ## The first use
 
@@ -22,7 +22,7 @@ Decided on 2026-12-02: this would in principle perhaps make the most sense, but 
 - How the footer shares its room: gadget content on the left and the hints on the right, what happens when both are long, and what the footer shows while no gadget view is open.
 - How it looks. The mock did not convince: the size and the style were off, and the query's marks were missing. Size, colour and marks need a design pass with pictures.
 - Accessibility: what a screen reader announces when the content changes.
-- How it relates to `show-message`: whether a status content replaces that line, sits beside it, or the message becomes one case of it.
+- How it relates to `fail`: whether a status content replaces that line, sits beside it, or the message becomes one case of it.
 - Which other gadgets would use it (counts, a status, the selected item's details), so the contract does not fit the picker alone.
 
 ## Result expected

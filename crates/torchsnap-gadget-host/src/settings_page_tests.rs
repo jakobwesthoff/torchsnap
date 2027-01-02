@@ -75,7 +75,7 @@ impl Gadget for SettingsPageGadget {
 /// A host over a `SettingsPageGadget` with the id `id`, started. Its action
 /// fails.
 fn settings_page_fixture(id: &'static str) -> Fixture {
-    page_fixture_answering(id, vec![Effect::ShowMessage("the cache is locked".into())])
+    page_fixture_answering(id, vec![Effect::Fail("the cache is locked".into())])
 }
 
 fn page_fixture_answering(id: &'static str, on_clear: Vec<Effect>) -> Fixture {
@@ -212,7 +212,7 @@ fn a_settings_action_without_effects_worked_and_writes_no_record() {
 
 #[test]
 fn a_settings_action_that_fails_writes_one_warning_with_the_item_and_the_reason() {
-    let ran = running_clear_with(vec![Effect::ShowMessage("the cache is locked".into())]);
+    let ran = running_clear_with(vec![Effect::Fail("the cache is locked".into())]);
 
     assert_eq!(ran.answer, Err("the cache is locked".to_owned()));
     let records = ran.records_of("gadget.settings_action");
@@ -235,7 +235,7 @@ fn a_settings_action_that_fails_writes_one_warning_with_the_item_and_the_reason(
 
 #[test]
 fn a_blank_message_of_a_settings_action_is_still_a_failure() {
-    let ran = running_clear_with(vec![Effect::ShowMessage("  ".into())]);
+    let ran = running_clear_with(vec![Effect::Fail("  ".into())]);
 
     assert_eq!(ran.answer, Err("The settings action failed".to_owned()));
 }
@@ -243,9 +243,9 @@ fn a_blank_message_of_a_settings_action_is_still_a_failure() {
 #[test]
 fn a_second_message_of_a_settings_action_is_dropped_with_a_warning() {
     let ran = running_clear_with(vec![
-        Effect::ShowMessage("first".into()),
-        Effect::ShowMessage("second".into()),
-        Effect::ShowMessage("third".into()),
+        Effect::Fail("first".into()),
+        Effect::Fail("second".into()),
+        Effect::Fail("third".into()),
     ]);
 
     assert_eq!(ran.answer, Err("first".to_owned()));
@@ -253,7 +253,7 @@ fn a_second_message_of_a_settings_action_is_dropped_with_a_warning() {
     assert_eq!(dropped.len(), 1, "{dropped:#?}");
     assert_eq!(dropped[0].level, Level::Warn);
     assert!(
-        dropped[0].message.contains("show-message")
+        dropped[0].message.contains("fail")
             && dropped[0].message.contains("2 in all")
             && dropped[0].message.contains("a settings action"),
         "{}",
@@ -325,7 +325,7 @@ fn a_settings_action_that_opens_settings_does_nothing_and_says_nothing() {
     // it still counts.
     let ran = running_clear_with(vec![
         Effect::OpenSettings,
-        Effect::ShowMessage("no network".into()),
+        Effect::Fail("no network".into()),
     ]);
     assert_eq!(ran.answer, Err("no network".to_owned()));
 }

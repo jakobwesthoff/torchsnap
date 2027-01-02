@@ -78,7 +78,7 @@ impl Entry {
     /// The standing of a call from this entry point, which decides the
     /// effects the host honours. A task message (`Entry::Task`) is the
     /// widest of the background entries: the host honours `dismiss` and
-    /// `show-message` when the task descends from a user event that is
+    /// `fail` when the task descends from a user event that is
     /// still recent, so the SDK lets them through.
     fn standing(self) -> Standing {
         match self {
@@ -258,7 +258,7 @@ fn warn_dropped(entry: Entry, effect: &Effect) {
     let (name, entry) = (effect.name(), entry.name());
     match effect {
         // The record is the only place left for what the message said.
-        Effect::ShowMessage(text) => crate::warn!(
+        Effect::Fail(text) => crate::warn!(
             effect = name, entry = entry, text = text.as_str();
             "Dropped the {name} effect at the {entry} entry point: nothing there can act on it. \
              It said: {text}"

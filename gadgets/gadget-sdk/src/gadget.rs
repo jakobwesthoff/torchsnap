@@ -77,16 +77,16 @@ pub trait Gadget: Sized + 'static {
     /// Everything gadget-wide that is not a query, see [`GadgetEvent`].
     ///
     /// The effects of the answer are honoured for an action on a result
-    /// (`GadgetEvent::Msg`) and for a shortcut. `Cmd::show_message(text)` is
+    /// (`GadgetEvent::Msg`) and for a shortcut. `Cmd::fail(text)` is
     /// the failure of either: the launcher shows that of an action in its
     /// footer, and that of a shortcut goes to the log, as no launcher is open.
     /// A setting change and the message of a timer can ask for `rerun_query`,
     /// `report_problem` and `clear_problem` only. The message of a task can
-    /// also `dismiss` and `show_message` while the user action that started
+    /// also `dismiss` and `fail` while the user action that started
     /// the task is recent.
     ///
     /// A settings page `action` item (`GadgetEvent::SettingsAction`) takes
-    /// five effects. `Cmd::show_message(text)` is the action's failure: the
+    /// five effects. `Cmd::fail(text)` is the action's failure: the
     /// page shows the text as the item's error. A blank text gives the
     /// error "The settings action failed", and when the answer holds
     /// several messages the first counts. `Cmd::rerun_query()`,

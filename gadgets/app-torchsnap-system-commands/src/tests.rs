@@ -240,7 +240,7 @@ fn a_failed_action_says_why_and_keeps_the_launcher() {
 
     assert_eq!(
         ended.effects(),
-        [Effect::ShowMessage(
+        [Effect::Fail(
             "Empty Trash failed: the Finder refused".to_owned()
         )]
     );
@@ -278,7 +278,7 @@ fn a_failed_dark_mode_change_says_why() {
 
     assert_eq!(
         ended.effects(),
-        [Effect::ShowMessage(
+        [Effect::Fail(
             "Toggle Dark / Light Mode failed: not allowed".to_owned()
         )]
     );

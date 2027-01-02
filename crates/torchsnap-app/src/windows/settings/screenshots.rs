@@ -780,7 +780,7 @@ fn settings_gadget_view_item(appearance: WindowAppearance, message: bool) -> Rgb
                 .settings_view_session("tools")
                 .expect("the page opened the view");
             let effects = if message {
-                vec![torchsnap_gadget_ui::Effect::ShowMessage(
+                vec![torchsnap_gadget_ui::Effect::Fail(
                     "Compacted 42 notes".to_owned(),
                 )]
             } else {
@@ -933,7 +933,7 @@ fn settings_install_review(appearance: WindowAppearance) -> RgbaImage {
                 version = "1.0.0"
                 wasm = "gadget.wasm"
                 icon = "heroicons:beaker"
-                api = "0.19"
+                api = "0.20"
                 [[permissions.command]]
                 binary = "git"
                 argv = [{ kind = "enum", values = ["status", "log"] }]

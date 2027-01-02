@@ -42,7 +42,7 @@ pub(super) fn action_caption(button: Option<&str>) -> &str {
 pub(super) struct ActionState {
     pub(super) running: bool,
     pub(super) error: Option<String>,
-    /// What the item's view last showed with `show-message`, until it has
+    /// What the item's view last showed with `fail`, until it has
     /// faded.
     pub(super) message: Option<Message>,
     pub(super) task: Option<Task<()>>,

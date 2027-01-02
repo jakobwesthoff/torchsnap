@@ -16,9 +16,9 @@ use crate::ports::launcher::ViewMessage;
 /// from filling the log.
 pub fn drop_messages(gadget: &GadgetId, effects: &mut Vec<Effect>, why: &str) {
     let mut messages = effects
-        .extract_if(.., |effect| matches!(effect, Effect::ShowMessage(_)))
+        .extract_if(.., |effect| matches!(effect, Effect::Fail(_)))
         .filter_map(|effect| match effect {
-            Effect::ShowMessage(text) => Some(text),
+            Effect::Fail(text) => Some(text),
             _ => None,
         });
     let Some(first) = messages.next() else {

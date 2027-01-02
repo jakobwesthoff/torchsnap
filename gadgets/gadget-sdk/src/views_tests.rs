@@ -86,7 +86,7 @@ impl Gadget for Notes {
         match message {
             NotesMsg::Add(text) => {
                 self.notes.push(text);
-                Cmd::show_message("added")
+                Cmd::fail("added")
             }
             NotesMsg::Wait => Cmd::task("wait", async {
                 let _ = time::sleep(Duration::from_secs(1)).await;
@@ -157,7 +157,7 @@ impl View for ListView {
             Event::Msg(ListMsg::Add(text)) => {
                 self.notes.push(text.clone());
                 Cmd::batch([
-                    Cmd::show_message("view first"),
+                    Cmd::fail("view first"),
                     crate::to_gadget::<Notes, ListMsg>(NotesMsg::Add(text)),
                 ])
             }
@@ -168,7 +168,7 @@ impl View for ListView {
                 Cmd::none()
             }
             Event::Msg(ListMsg::Close) => Cmd::close_view(),
-            Event::Msg(ListMsg::Show(text)) => Cmd::show_message(text),
+            Event::Msg(ListMsg::Show(text)) => Cmd::fail(text),
             Event::Msg(ListMsg::RunOk(key)) => Cmd::run(key, async { Ok(()) }),
             Event::Msg(ListMsg::RunFails(key)) => {
                 Cmd::run(key, async { Err("the work failed".into()) })
@@ -429,7 +429,7 @@ fn to_gadget_runs_the_gadget_update_after_the_view_in_the_same_call() {
         .effects
         .iter()
         .map(|effect| match effect {
-            WitEffect::ShowMessage(text) => text.as_str(),
+            WitEffect::Fail(text) => text.as_str(),
             other => panic!("only messages, got {other:?}"),
         })
         .collect();
@@ -668,7 +668,7 @@ fn the_effects_of_several_events_come_back_in_their_order() {
         .effects
         .iter()
         .map(|effect| match effect {
-            WitEffect::ShowMessage(text) => text.as_str(),
+            WitEffect::Fail(text) => text.as_str(),
             WitEffect::CloseView => "close-view",
             other => panic!("unexpected {other:?}"),
         })

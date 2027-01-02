@@ -13,7 +13,7 @@ fn every_effect() -> Vec<Effect> {
         Effect::CloseView,
         Effect::OpenView(ViewRequest::named("calendar")),
         Effect::OpenSettings,
-        Effect::ShowMessage("done".into()),
+        Effect::Fail("done".into()),
         Effect::SetQuery("q".into()),
         Effect::Select("row".into()),
         Effect::RerunQuery,
@@ -45,7 +45,7 @@ fn without_a_stamp_only_the_gadget_wide_effects_count() {
             "close-view",
             "open-view",
             "open-settings",
-            "show-message",
+            "fail",
             "set-query",
             "select",
             "extension"
@@ -54,13 +54,13 @@ fn without_a_stamp_only_the_gadget_wide_effects_count() {
 }
 
 #[test]
-fn with_a_stamp_dismiss_and_show_message_count_too() {
+fn with_a_stamp_dismiss_and_fail_count_too() {
     let judged = judge_background(true, every_effect());
     assert_eq!(
         judged.honoured,
         vec![
             Effect::Dismiss,
-            Effect::ShowMessage("done".into()),
+            Effect::Fail("done".into()),
             Effect::RerunQuery,
             Effect::ReportProblem("lost".into()),
             Effect::ClearProblem,
@@ -112,7 +112,7 @@ fn every_view_effect() -> Vec<Effect> {
         Effect::CloseView,
         Effect::OpenView(ViewRequest::named("entry")),
         Effect::OpenSettings,
-        Effect::ShowMessage("m".into()),
+        Effect::Fail("m".into()),
         Effect::SetQuery("q".into()),
         Effect::Select("k".into()),
         Effect::RerunQuery,
@@ -133,20 +133,17 @@ fn each_call_kind_honours_its_row_of_the_effects_matrix() {
         "close-view",
         "open-view",
         "open-settings",
-        "show-message",
+        "fail",
         "set-query",
         "select",
     ];
     assert_eq!(ui(kind(UpdateEntry::OpenUser, true, true)), all_ui);
     assert_eq!(
         ui(kind(UpdateEntry::OpenUser, false, false)),
-        ["show-message"],
+        ["fail"],
         "an open without the user's stamp is held to a rebuild's row"
     );
-    assert_eq!(
-        ui(kind(UpdateEntry::Rebuild, false, false)),
-        ["show-message"]
-    );
+    assert_eq!(ui(kind(UpdateEntry::Rebuild, false, false)), ["fail"]);
     assert_eq!(ui(kind(UpdateEntry::Update, true, true)), all_ui);
     assert_eq!(
         ui(kind(UpdateEntry::Update, true, false)),
@@ -154,7 +151,7 @@ fn each_call_kind_honours_its_row_of_the_effects_matrix() {
             "dismiss",
             "close-view",
             "open-view",
-            "show-message",
+            "fail",
             "set-query",
             "select"
         ],
@@ -162,7 +159,7 @@ fn each_call_kind_honours_its_row_of_the_effects_matrix() {
     );
     assert_eq!(
         ui(kind(UpdateEntry::Update, false, false)),
-        ["close-view", "show-message"]
+        ["close-view", "fail"]
     );
 }
 
@@ -263,7 +260,7 @@ fn a_call_kind_names_itself_for_the_console() {
 }
 
 #[test]
-fn a_settings_view_may_show_a_message_and_report_for_its_gadget_and_nothing_else() {
+fn a_settings_view_may_fail_and_report_for_its_gadget_and_nothing_else() {
     for (entry, stamped, answers_input) in [
         (UpdateEntry::OpenUser, true, true),
         (UpdateEntry::Update, true, true),
@@ -276,7 +273,7 @@ fn a_settings_view_may_show_a_message_and_report_for_its_gadget_and_nothing_else
             ..kind(entry, stamped, answers_input)
         };
         let judged = judge_view_effects(settings, every_view_effect());
-        assert_eq!(names(&judged.ui), ["show-message"], "{}", settings.name());
+        assert_eq!(names(&judged.ui), ["fail"], "{}", settings.name());
         assert_eq!(
             names(&judged.gadget),
             ["rerun-query", "report-problem", "clear-problem"]
@@ -306,7 +303,7 @@ fn a_result_action_and_a_shortcut_honour_their_rows_of_the_table() {
             Effect::Dismiss,
             Effect::OpenView(ViewRequest::named("calendar")),
             Effect::OpenSettings,
-            Effect::ShowMessage("done".into()),
+            Effect::Fail("done".into()),
             Effect::RerunQuery,
             Effect::ReportProblem("lost".into()),
             Effect::ClearProblem,
@@ -318,7 +315,7 @@ fn a_result_action_and_a_shortcut_honour_their_rows_of_the_table() {
         vec![
             Effect::OpenView(ViewRequest::named("calendar")),
             Effect::OpenSettings,
-            Effect::ShowMessage("done".into()),
+            Effect::Fail("done".into()),
             Effect::RerunQuery,
             Effect::ReportProblem("lost".into()),
             Effect::ClearProblem,
@@ -332,8 +329,8 @@ fn dropped_messages_write_one_warn_with_the_first_text_and_no_secret_of_a_url() 
     let judged = judge(
         Standing::Background,
         vec![
-            Effect::ShowMessage("No answer from https://host.test/a?key=s3cret".into()),
-            Effect::ShowMessage("again".into()),
+            Effect::Fail("No answer from https://host.test/a?key=s3cret".into()),
+            Effect::Fail("again".into()),
         ],
     );
 
@@ -353,11 +350,11 @@ fn dropped_messages_write_one_warn_with_the_first_text_and_no_secret_of_a_url() 
         records,
         [(
             Level::Warn,
-            "Dropped the show-message effect of a background call, 2 in all: they have no \
+            "Dropped the fail effect of a background call, 2 in all: they have no \
              meaning there. It said: No answer from https://host.test/a"
                 .to_owned(),
             vec![
-                ("effect".to_owned(), Value::Text("show-message".to_owned())),
+                ("effect".to_owned(), Value::Text("fail".to_owned())),
                 ("count".to_owned(), Value::Int(2)),
                 (
                     "text".to_owned(),

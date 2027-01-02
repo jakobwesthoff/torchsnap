@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The gadget API is 0.20. Gadgets built for 0.19 no longer load until they are
+  rebuilt with this SDK.
+- For gadget authors: `Cmd::show_message(text)` is now `Cmd::fail(text)`, and the
+  effect `show-message` is `fail`. The launcher and the settings page show the
+  text as an error. An action that worked returns no text.
 - The messages in the developer console and the log file say what came of a
   call, such as "Handled a clipboard copy" for a gadget that took in what you
   copied. Names, counts and reasons also stand as fields of their records.

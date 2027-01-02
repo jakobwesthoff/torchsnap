@@ -5,7 +5,7 @@ description = "Test-only fixture that starts a sleep, a timer and an HTTP fetch 
 version = "0.0.0"
 wasm = "sdk_requests_gadget.wasm"
 icon = "heroicons:clock"
-api = "0.19"
+api = "0.20"
 
 [permissions]
 clipboard = true

@@ -2495,7 +2495,7 @@ fn unseen_messages(run: impl FnOnce()) -> Vec<String> {
 }
 
 fn message(text: &str) -> torchsnap_gadget_services::host_api::commands::types::Effect {
-    torchsnap_gadget_services::host_api::commands::types::Effect::ShowMessage(text.into())
+    torchsnap_gadget_services::host_api::commands::types::Effect::Fail(text.into())
 }
 
 #[gpui::test]
@@ -2634,9 +2634,7 @@ fn effects_for_a_hidden_launcher_do_nothing(cx: &mut TestAppContext) {
         Some(stamp),
         vec![
             torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss,
-            torchsnap_gadget_services::host_api::commands::types::Effect::ShowMessage(
-                "done".into(),
-            ),
+            torchsnap_gadget_services::host_api::commands::types::Effect::Fail("done".into()),
         ],
         cx,
     );
@@ -2657,9 +2655,7 @@ fn a_launcher_shown_again_ignores_the_stamp_taken_before_it_was_hidden(cx: &mut 
         Some(stamp),
         vec![
             torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss,
-            torchsnap_gadget_services::host_api::commands::types::Effect::ShowMessage(
-                "late".into(),
-            ),
+            torchsnap_gadget_services::host_api::commands::types::Effect::Fail("late".into()),
         ],
         cx,
     );
@@ -2728,7 +2724,7 @@ fn a_message_shows_in_the_footer_under_the_name_of_its_gadget(cx: &mut TestAppCo
     apply_background(
         Some(stamp),
         vec![
-            torchsnap_gadget_services::host_api::commands::types::Effect::ShowMessage(
+            torchsnap_gadget_services::host_api::commands::types::Effect::Fail(
                 "lookup failed".into(),
             ),
         ],
@@ -2745,13 +2741,8 @@ fn a_message_without_a_live_stamp_never_reaches_the_footer(cx: &mut TestAppConte
     let counter = interactions(cx);
     let stale = counter.bump();
     counter.bump();
-    let message = || {
-        vec![
-            torchsnap_gadget_services::host_api::commands::types::Effect::ShowMessage(
-                "late".into(),
-            ),
-        ]
-    };
+    let message =
+        || vec![torchsnap_gadget_services::host_api::commands::types::Effect::Fail("late".into())];
 
     apply_background(None, message(), cx);
     apply_background(Some(stale), message(), cx);
@@ -2768,7 +2759,7 @@ fn a_message_of_a_gadget_the_launcher_does_not_know_shows_under_its_id(cx: &mut 
     apply_background(
         Some(stamp),
         vec![
-            torchsnap_gadget_services::host_api::commands::types::Effect::ShowMessage(
+            torchsnap_gadget_services::host_api::commands::types::Effect::Fail(
                 "lookup failed".into(),
             ),
         ],

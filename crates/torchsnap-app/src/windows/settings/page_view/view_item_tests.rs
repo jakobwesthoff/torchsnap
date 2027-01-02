@@ -550,7 +550,7 @@ fn a_message_effect_shows_under_the_item(cx: &mut TestAppContext) {
             1,
             Some(tools()),
             None,
-            vec![torchsnap_gadget_ui::Effect::ShowMessage("Cleared 3".into())],
+            vec![torchsnap_gadget_ui::Effect::Fail("Cleared 3".into())],
         ),
     );
     assert!(rig.has("action-message-0-0"));
@@ -569,7 +569,7 @@ fn rig_with_a_message(reduce_motion: bool, cx: &mut TestAppContext) -> Rig {
             1,
             Some(tools()),
             None,
-            vec![torchsnap_gadget_ui::Effect::ShowMessage("Cleared 3".into())],
+            vec![torchsnap_gadget_ui::Effect::Fail("Cleared 3".into())],
         ),
     );
     assert!(rig.has("action-message-0-0"));
@@ -610,7 +610,7 @@ fn the_message_of_a_view_item_stands_in_the_sections_inset(cx: &mut TestAppConte
             1,
             Some(tools()),
             None,
-            vec![torchsnap_gadget_ui::Effect::ShowMessage("Cleared 3".into())],
+            vec![torchsnap_gadget_ui::Effect::Fail("Cleared 3".into())],
         ),
     );
     let note = rig
@@ -701,7 +701,7 @@ fn warned_of(rig: &mut Rig, session: SessionId, message: ViewMessage) -> Vec<Str
 fn saying(session: SessionId, texts: &[&str]) -> ViewMessage {
     let effects = texts
         .iter()
-        .map(|text| torchsnap_gadget_ui::Effect::ShowMessage((*text).into()))
+        .map(|text| torchsnap_gadget_ui::Effect::Fail((*text).into()))
         .collect();
     update_with(session, 2, None, None, effects)
 }

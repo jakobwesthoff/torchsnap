@@ -1432,7 +1432,7 @@ impl Launcher {
                 return;
             }
             match effect {
-                Effect::ShowMessage(text) => {
+                Effect::Fail(text) => {
                     let name = gadget_effects::gadget_name(gadget, cx);
                     self.show_footer(FooterLine::from_gadget(&name, &text), cx);
                 }

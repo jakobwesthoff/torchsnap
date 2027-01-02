@@ -31,7 +31,7 @@ fn an_effect_dropped_for_want_of_a_stamp_is_named_in_the_console() {
     sink.apply(
         &gid("stamper"),
         None,
-        vec![Effect::Dismiss, Effect::ShowMessage("lone".into())],
+        vec![Effect::Dismiss, Effect::Fail("lone".into())],
     );
 
     let dropped: Vec<String> = collector
@@ -42,10 +42,7 @@ fn an_effect_dropped_for_want_of_a_stamp_is_named_in_the_console() {
         .collect();
     assert_eq!(dropped.len(), 2, "{dropped:?}");
     assert!(dropped[0].contains("the dismiss effect"), "{dropped:?}");
-    assert!(
-        dropped[1].contains("the show-message effect"),
-        "{dropped:?}"
-    );
+    assert!(dropped[1].contains("the fail effect"), "{dropped:?}");
 }
 
 /// Run the primary action of an entry of a gadget that answers
@@ -74,12 +71,16 @@ fn execute_with(
         .execute(&address("gadget-a", "e1"), Slot::Primary, None)
         .map_err(|error| format!("{error:#}"));
     // The collector's first record announces the console itself, and the
-    // records of the run say nothing about the effects.
+    // two records of a run say nothing about the effects.
     let records = collector
         .records()
         .into_iter()
         .skip(1)
-        .filter(|record| record.target != "gadget.execute")
+        .filter(|record| {
+            let message = &record.message;
+            !message.starts_with("Ran the entry ")
+                && !message.starts_with("Could not run the entry ")
+        })
         .collect();
     (fixture.services.calls(), answer, records)
 }
@@ -138,11 +139,11 @@ fn opens(name: &str) -> Result<ActionAnswer, String> {
 fn a_result_action_answers_with_its_view_or_its_message_as_the_failure() {
     for (effects, expected) in [
         (vec![open_view("history")], opens("history")),
-        (vec![Effect::ShowMessage("done".into())], Err("done".into())),
+        (vec![Effect::Fail("done".into())], Err("done".into())),
         // A refresh is no answer to the launcher, so the footer is left
         // for the message.
         (
-            vec![Effect::ShowMessage("x".into()), Effect::RerunQuery],
+            vec![Effect::Fail("x".into()), Effect::RerunQuery],
             Err("x".into()),
         ),
     ] {
@@ -156,7 +157,7 @@ fn a_result_action_answers_with_its_view_or_its_message_as_the_failure() {
 
 #[test]
 fn a_blank_message_of_a_result_action_still_gives_its_failure_a_text() {
-    let (_, answer, _) = execute_with(outcome_of(vec![Effect::ShowMessage(" \n".into())]));
+    let (_, answer, _) = execute_with(outcome_of(vec![Effect::Fail(" \n".into())]));
 
     assert_eq!(answer, Err("The gadget did not say why".into()));
 }
@@ -170,7 +171,7 @@ fn the_message_of_a_failed_call_is_known_as_the_gadgets_own_words() {
         .finish(
             &gid("gadget-a"),
             UserCall::Shortcut("open"),
-            Ok(outcome_of(vec![Effect::ShowMessage("no network".into())])),
+            Ok(outcome_of(vec![Effect::Fail("no network".into())])),
         )
         .expect_err("a message is the failure");
 
@@ -180,19 +181,19 @@ fn the_message_of_a_failed_call_is_known_as_the_gadgets_own_words() {
 
 #[test]
 fn many_messages_of_a_result_action_answer_with_the_first_and_one_record() {
-    let mut effects = vec![Effect::ShowMessage("first".into())];
-    effects.extend(std::iter::repeat_n(Effect::ShowMessage("more".into()), 999));
+    let mut effects = vec![Effect::Fail("first".into())];
+    effects.extend(std::iter::repeat_n(Effect::Fail("more".into()), 999));
 
     let (_, answer, records) = execute_with(outcome_of(effects));
 
     assert_eq!(answer, Err("first".into()));
-    assert_one_drop_warn(&records, "show-message", "result");
+    assert_one_drop_warn(&records, "fail", "result");
     assert!(records[0].message.contains("999"), "{}", records[0].message);
 }
 
 #[test]
 fn a_message_beside_a_dismiss_or_a_view_is_dropped_with_one_record() {
-    let message = || Effect::ShowMessage("lost".into());
+    let message = || Effect::Fail("lost".into());
     for (effects, expected) in [
         (vec![message(), Effect::Dismiss], Ok(ActionAnswer::Dismiss)),
         (vec![Effect::Dismiss, message()], Ok(ActionAnswer::Dismiss)),
@@ -206,13 +207,13 @@ fn a_message_beside_a_dismiss_or_a_view_is_dropped_with_one_record() {
         let (_, answer, records) = execute_with(outcome_of(effects.clone()));
 
         assert_eq!(answer, expected, "{effects:?}");
-        assert_one_drop_warn(&records, "show-message", "result");
+        assert_one_drop_warn(&records, "fail", "result");
     }
 }
 
 #[test]
 fn the_record_of_dropped_messages_holds_the_first_text_nobody_saw() {
-    let message = |text: &str| Effect::ShowMessage(text.into());
+    let message = |text: &str| Effect::Fail(text.into());
     let secret = "No answer from https://host.test/a?key=s3cret";
     for (effects, count) in [
         (vec![message(secret), Effect::Dismiss, message("later")], 2),
@@ -222,7 +223,7 @@ fn the_record_of_dropped_messages_holds_the_first_text_nobody_saw() {
     ] {
         let (_, _, records) = execute_with(outcome_of(effects.clone()));
 
-        assert_one_drop_warn(&records, "show-message", "result");
+        assert_one_drop_warn(&records, "fail", "result");
         let text = &records[0].message;
         assert!(text.contains(&format!("{count} in all")), "{text}");
         assert!(
@@ -269,7 +270,7 @@ fn a_view_request_wins_over_a_dismiss_in_either_order() {
 fn every_effect_the_launcher_cannot_show_is_logged_even_after_a_view_request() {
     let (_, answer, records) = execute_with(outcome_of(vec![
         open_view("history"),
-        Effect::ShowMessage("done".into()),
+        Effect::Fail("done".into()),
         Effect::Extension {
             kind: "x".into(),
             args: Vec::new(),
@@ -279,12 +280,12 @@ fn every_effect_the_launcher_cannot_show_is_logged_even_after_a_view_request() {
     assert_eq!(answer, opens("history"));
     assert_eq!(records.len(), 2, "{records:#?}");
     assert!(records[0].message.contains("extension"), "{records:#?}");
-    assert!(records[1].message.contains("show-message"), "{records:#?}");
+    assert!(records[1].message.contains("fail"), "{records:#?}");
 }
 
 #[test]
 fn many_effects_the_launcher_cannot_show_write_one_warn_per_kind_with_the_count() {
-    let mut effects = vec![Effect::ShowMessage("first".into())];
+    let mut effects = vec![Effect::Fail("first".into())];
     effects.extend(std::iter::repeat_n(
         Effect::Extension {
             kind: "x".into(),
@@ -292,7 +293,7 @@ fn many_effects_the_launcher_cannot_show_write_one_warn_per_kind_with_the_count(
         },
         1_000,
     ));
-    effects.extend(std::iter::repeat_n(Effect::ShowMessage("more".into()), 3));
+    effects.extend(std::iter::repeat_n(Effect::Fail("more".into()), 3));
 
     let (_, answer, records) = execute_with(outcome_of(effects));
 
@@ -303,7 +304,7 @@ fn many_effects_the_launcher_cannot_show_write_one_warn_per_kind_with_the_count(
         "{records:#?}"
     );
     assert!(
-        records[1].message.contains('3') && records[1].message.contains("show-message"),
+        records[1].message.contains('3') && records[1].message.contains("fail"),
         "{records:#?}"
     );
 }
@@ -655,7 +656,7 @@ fn a_stamp_older_than_its_lifetime_reaches_the_host_as_none() {
             torchsnap_gadget_services::host_api::user_stamp::UserStamp::TTL
                 + std::time::Duration::from_secs(1),
         )),
-        vec![Effect::Dismiss, Effect::ShowMessage("late".into())],
+        vec![Effect::Dismiss, Effect::Fail("late".into())],
     );
 
     assert!(
@@ -664,7 +665,7 @@ fn a_stamp_older_than_its_lifetime_reaches_the_host_as_none() {
             .calls()
             .iter()
             .any(|call| call.starts_with("apply_gadget_effects")),
-        "an expired stamp honours neither dismiss nor show-message: {:?}",
+        "an expired stamp honours neither dismiss nor fail: {:?}",
         fixture.services.calls()
     );
 }
@@ -682,7 +683,7 @@ fn an_expired_stamp_still_lets_the_other_effects_through() {
                 + std::time::Duration::from_secs(1),
         )),
         vec![
-            Effect::ShowMessage("late".into()),
+            Effect::Fail("late".into()),
             Effect::OpenSettings,
             Effect::Dismiss,
         ],
@@ -699,11 +700,7 @@ fn a_message_without_any_stamp_is_dropped_like_a_dismiss() {
     let (mut fixture, _seen, sink) = stamp_fixture();
     let sink = started_sink(&mut fixture, &sink);
 
-    sink.apply(
-        &gid("stamper"),
-        None,
-        vec![Effect::ShowMessage("lone".into())],
-    );
+    sink.apply(&gid("stamper"), None, vec![Effect::Fail("lone".into())]);
 
     assert!(
         !fixture

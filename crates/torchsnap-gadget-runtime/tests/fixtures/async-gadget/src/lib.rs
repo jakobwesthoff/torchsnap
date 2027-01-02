@@ -194,7 +194,7 @@ impl Gadget for AsyncGadget {
             GadgetEvent::SettingsAction(item) => {
                 self.log.push(format!("settings action {item}"));
                 match item.as_str() {
-                    "fails" => Cmd::show_message("the action failed"),
+                    "fails" => Cmd::fail("the action failed"),
                     _ => Cmd::none(),
                 }
             }

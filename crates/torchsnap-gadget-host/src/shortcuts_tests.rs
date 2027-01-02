@@ -668,7 +668,7 @@ mod through_a_host {
 
     #[test]
     fn a_shortcut_that_fails_writes_one_warning_with_its_id_and_the_reason() {
-        let said = outcome_of(vec![Effect::ShowMessage("no network".into())]);
+        let said = outcome_of(vec![Effect::Fail("no network".into())]);
         for (on_press, reason) in [(Some(said), "no network"), (None, "no answer configured")] {
             let records = failures_of_pressing(on_press);
 

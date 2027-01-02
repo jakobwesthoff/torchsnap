@@ -172,7 +172,7 @@ fn copy_as_text(text: &[u8]) {
 }
 
 /// A test's probe. The host's tests send `<method>\n<payload>` as an
-/// action and read `Ok` as one `show-message` effect and `Err` as the
+/// action and read `Ok` as one `fail` effect and `Err` as the
 /// update's error.
 fn probe(method: String, payload: String) -> Result<String, String> {
     if method == "loop" {
@@ -229,7 +229,7 @@ fn execute(command: String) -> Result<Vec<Effect>, String> {
         // are still almost three times that under any load.
         std::thread::sleep(std::time::Duration::from_millis(300));
         return Ok(vec![
-            Effect::ShowMessage("done".to_owned()),
+            Effect::Fail("done".to_owned()),
             Effect::RerunQuery,
             Effect::OpenSettings,
         ]);
@@ -245,7 +245,7 @@ impl GadgetEventsGuest for BoundsGadget {
         for event in events {
             match event {
                 GadgetEvent::Action(command) => match command.split_once('\n') {
-                    Some((method, payload)) => effects.push(Effect::ShowMessage(probe(
+                    Some((method, payload)) => effects.push(Effect::Fail(probe(
                         method.to_owned(),
                         payload.to_owned(),
                     )?)),

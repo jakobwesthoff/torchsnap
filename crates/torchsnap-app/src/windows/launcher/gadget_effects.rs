@@ -19,7 +19,7 @@ use crate::services::unseen_messages;
 /// thread. Nothing happens while the launcher is hidden: the user has
 /// moved on, and a line shown now would greet the next show.
 ///
-/// A `dismiss` and a `show-message` need the stamp of the latest
+/// A `dismiss` and a `fail` need the stamp of the latest
 /// interaction. Any key the user pressed since the gadget's request
 /// started has moved the count, and the launcher then belongs to what
 /// they are doing now.
@@ -45,7 +45,7 @@ pub fn apply(
     for effect in effects {
         match effect {
             Effect::Dismiss if current => lifecycle::dismiss(cx),
-            Effect::ShowMessage(text) => show_message(gadget_id, text, cx),
+            Effect::Fail(text) => show_failure(gadget_id, text, cx),
             Effect::Dismiss => {
                 log::debug!(
                     gadget:% = gadget_id, effect = effect.name(); "Dropped the {} effect: the user did something since",
@@ -74,11 +74,11 @@ pub(super) fn gadget_name(gadget_id: &GadgetId, cx: &App) -> String {
 }
 
 /// The footer line of the launcher, headed by the gadget's name.
-fn show_message(gadget_id: &GadgetId, text: String, cx: &mut App) {
+fn show_failure(gadget_id: &GadgetId, text: String, cx: &mut App) {
     let name = gadget_name(gadget_id, cx);
     let Some(window) = lifecycle::launcher_window(cx) else {
-        // A dismiss before the message in the same call took the window.
-        let mut unseen = vec![Effect::ShowMessage(text)];
+        // A dismiss before the failure in the same call took the window.
+        let mut unseen = vec![Effect::Fail(text)];
         unseen_messages::drop_messages(gadget_id, &mut unseen, "the launcher is hidden");
         return;
     };

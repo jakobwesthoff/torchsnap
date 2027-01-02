@@ -170,7 +170,7 @@ impl From<torchsnap::gadget::ui_types::Effect> for torchsnap_gadget_ui::Effect {
                 Self::OpenView(view)
             }
             Wit::OpenSettings => Self::OpenSettings,
-            Wit::ShowMessage(text) => Self::ShowMessage(text),
+            Wit::Fail(text) => Self::Fail(text),
             Wit::SetQuery(text) => Self::SetQuery(text),
             Wit::Select(target) => Self::Select(torchsnap_gadget_ui::SelectTarget {
                 stop_key_path: target.stop_key_path,

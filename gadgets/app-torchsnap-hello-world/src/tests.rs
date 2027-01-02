@@ -254,7 +254,7 @@ fn a_failing_clipboard_shows_the_error_as_the_host_shows_a_failed_action() {
         GadgetEvent::Msg(Command::CopyName("brave-otter".into())),
     );
     match cmd.effects().as_slice() {
-        [Effect::ShowMessage(text)] => {
+        [Effect::Fail(text)] => {
             assert!(text.starts_with("copy to clipboard: "), "{text}")
         }
         other => panic!("expected the failure message, got {other:?}"),

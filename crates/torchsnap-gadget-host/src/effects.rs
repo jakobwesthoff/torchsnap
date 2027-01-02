@@ -195,7 +195,7 @@ impl EffectHandler {
             };
             match effect {
                 Effect::OpenView(request) if view.is_none() => view = Some(request),
-                Effect::ShowMessage(text) => messages.push(text),
+                Effect::Fail(text) => messages.push(text),
                 Effect::Dismiss => closes = true,
                 // The user is in Settings already.
                 Effect::OpenSettings if matches!(call, UserCall::SettingsAction(_)) => {}
@@ -217,7 +217,7 @@ impl EffectHandler {
             messages.next()
         };
         for unseen in messages {
-            surplus.add(&Effect::ShowMessage(unseen));
+            surplus.add(&Effect::Fail(unseen));
         }
         surplus.record(&console, call.name(), ONE_ANSWER);
 
@@ -247,7 +247,7 @@ impl GadgetEffectSink for EffectHandler {
         let mut for_launcher = Vec::new();
         for effect in effects {
             match self.gadget_wide(gadget_id, effect) {
-                Some(effect @ (Effect::Dismiss | Effect::ShowMessage(_))) if stamp.is_none() => {
+                Some(effect @ (Effect::Dismiss | Effect::Fail(_))) if stamp.is_none() => {
                     torchsnap_base::record!(
                         self.console.for_gadget(gadget_id.as_str()),
                         Debug,

@@ -587,7 +587,7 @@ fn old_and_new(db: &SqlHandle) -> String {
 
 fn message(cmd: &Cmd<HistoryMsg>) -> String {
     match &cmd.effects()[..] {
-        [Effect::ShowMessage(text)] => text.clone(),
+        [Effect::Fail(text)] => text.clone(),
         other => panic!("one message, got {other:?}"),
     }
 }

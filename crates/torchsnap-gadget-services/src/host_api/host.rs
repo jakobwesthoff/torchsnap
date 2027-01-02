@@ -289,7 +289,7 @@ pub trait ShellServices: Send + Sync + 'static {
     fn interaction_stamp(&self) -> Option<UserStamp>;
 
     /// Effects a gadget's background call asked for and the core let
-    /// through: `dismiss`, `show-message`. `stamp` is the interaction the
+    /// through: `dismiss`, `fail`. `stamp` is the interaction the
     /// call descends from, `None` once it is older than
     /// [`UserStamp::TTL`] or when there never was one. The host acts
     /// on an effect only while the launcher is on screen, and on a

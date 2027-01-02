@@ -49,7 +49,7 @@ pub struct Dropped(Vec<DroppedKind>);
 struct DroppedKind {
     name: &'static str,
     count: usize,
-    /// What the first `show-message` said. The record is the only place left
+    /// What the first `fail` said. The record is the only place left
     /// for it.
     text: Option<String>,
 }
@@ -67,7 +67,7 @@ impl Dropped {
                 name,
                 count: 1,
                 text: match effect {
-                    Effect::ShowMessage(text) => Some(text.clone()),
+                    Effect::Fail(text) => Some(text.clone()),
                     _ => None,
                 },
             }),
@@ -79,7 +79,7 @@ impl Dropped {
     pub(crate) fn messages_of(effects: &[Effect]) -> Self {
         let mut dropped = Self::default();
         for effect in effects {
-            if matches!(effect, Effect::ShowMessage(_)) {
+            if matches!(effect, Effect::Fail(_)) {
                 dropped.add(effect);
             }
         }
@@ -95,7 +95,7 @@ impl Dropped {
         self.0.iter().map(|kind| kind.name)
     }
 
-    /// What the first dropped `show-message` said, as a record may hold it.
+    /// What the first dropped `fail` said, as a record may hold it.
     pub(crate) fn text(&self) -> Option<String> {
         self.0
             .iter()
@@ -132,7 +132,7 @@ impl Dropped {
 
 /// Judges the effects of a background call. `stamped` is whether the call
 /// descends from a user event that is still recent: then a `dismiss` or a
-/// `show-message` is the answer to what the user just did. Without it only
+/// `fail` is the answer to what the user just did. Without it only
 /// the effects that concern the gadget itself count.
 pub(crate) fn judge_background(stamped: bool, effects: Vec<Effect>) -> Judged {
     let standing = if stamped {

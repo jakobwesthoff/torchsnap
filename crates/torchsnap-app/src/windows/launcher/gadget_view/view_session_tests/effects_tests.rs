@@ -329,7 +329,7 @@ fn the_effects_after_one_that_replaced_the_view_are_dropped(cx: &mut TestAppCont
             1,
             1,
             None,
-            vec![Effect::CloseView, Effect::ShowMessage("late".into())],
+            vec![Effect::CloseView, Effect::Fail("late".into())],
             Origin::Gadget,
         ),
     );
@@ -355,7 +355,7 @@ fn a_message_shows_unless_its_interaction_is_old(cx: &mut TestAppContext) {
             1,
             1,
             None,
-            vec![Effect::ShowMessage("ticked".into())],
+            vec![Effect::Fail("ticked".into())],
             Origin::Gadget,
         ),
     );
@@ -370,7 +370,7 @@ fn a_message_shows_unless_its_interaction_is_old(cx: &mut TestAppContext) {
             1,
             1,
             None,
-            vec![Effect::ShowMessage("old".into())],
+            vec![Effect::Fail("old".into())],
             Origin::User(stale),
         ),
     );
@@ -384,7 +384,7 @@ fn a_message_shows_unless_its_interaction_is_old(cx: &mut TestAppContext) {
             1,
             1,
             None,
-            vec![Effect::ShowMessage("saved".into())],
+            vec![Effect::Fail("saved".into())],
             Origin::User(stamp),
         ),
     );
@@ -638,8 +638,8 @@ fn what_a_view_says_after_it_closed_is_recorded(cx: &mut TestAppContext) {
     assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
 
     let saying = vec![
-        Effect::ShowMessage("No answer from https://host.test/a?key=s3cret".into()),
-        Effect::ShowMessage("again".into()),
+        Effect::Fail("No answer from https://host.test/a?key=s3cret".into()),
+        Effect::Fail("again".into()),
     ];
     assert_eq!(
         warned_of(&port, view_update(1, 2, None, saying, Origin::Gadget), cx),
@@ -673,7 +673,7 @@ fn a_message_of_a_view_from_an_older_interaction_is_recorded(cx: &mut TestAppCon
         1,
         1,
         None,
-        vec![Effect::ShowMessage("old".into())],
+        vec![Effect::Fail("old".into())],
         Origin::User(stale),
     );
 
@@ -694,7 +694,7 @@ fn a_message_behind_the_close_of_its_view_is_recorded(cx: &mut TestAppContext) {
         1,
         1,
         None,
-        vec![Effect::CloseView, Effect::ShowMessage("late".into())],
+        vec![Effect::CloseView, Effect::Fail("late".into())],
         Origin::Gadget,
     );
 

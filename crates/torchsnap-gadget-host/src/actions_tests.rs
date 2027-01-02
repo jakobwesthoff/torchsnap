@@ -182,7 +182,7 @@ fn executing(
 #[test]
 fn a_failed_action_is_not_recorded_as_run() {
     let gadget = MockGadget::new("gadget-a")
-        .with_execute_response(outcome_of(vec![Effect::ShowMessage("no network".into())]));
+        .with_execute_response(outcome_of(vec![Effect::Fail("no network".into())]));
 
     let (_, records) = executing(gadget, "e1", Slot::Primary);
 
@@ -208,7 +208,7 @@ fn failures(
 #[test]
 fn a_failed_action_writes_one_warning_with_the_entry_the_slot_and_the_reason() {
     let call = Collector::new(true).log().op("gadget.update");
-    let mut outcome = outcome_of(vec![Effect::ShowMessage("no network".into())]);
+    let mut outcome = outcome_of(vec![Effect::Fail("no network".into())]);
     outcome.op = call.id();
     let gadget = MockGadget::new("gadget-a").with_execute_response(outcome);
 
@@ -360,10 +360,9 @@ fn the_record_of_a_use_not_recorded_leaves_out_the_query_of_the_entry() {
 
 #[test]
 fn the_record_of_a_failed_action_leaves_out_the_queries_of_the_entry_and_the_reason() {
-    let gadget =
-        MockGadget::new("gadget-a").with_execute_response(outcome_of(vec![Effect::ShowMessage(
-            format!("open URL: {KEY_WITH_TOKEN}"),
-        )]));
+    let gadget = MockGadget::new("gadget-a").with_execute_response(outcome_of(vec![Effect::Fail(
+        format!("open URL: {KEY_WITH_TOKEN}"),
+    )]));
 
     let (_, records) = executing(gadget, KEY_WITH_TOKEN, Slot::Primary);
 

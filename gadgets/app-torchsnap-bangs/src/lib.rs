@@ -120,7 +120,7 @@ impl Gadget for BangsGadget {
         match event {
             GadgetEvent::Msg(Command::OpenUrl(url)) => match opener::open_url(&url) {
                 Ok(()) => Cmd::dismiss(),
-                Err(e) => Cmd::show_message(format!("open URL: {e}")),
+                Err(e) => Cmd::fail(format!("open URL: {e}")),
             },
             GadgetEvent::Msg(Command::FaviconReady) => Cmd::rerun_query(),
             GadgetEvent::Msg(Command::Refreshed(Ok(()))) => Cmd::clear_problem(),
@@ -135,7 +135,7 @@ impl Gadget for BangsGadget {
                 clipboard::WriteMarks::default(),
             ) {
                 Ok(()) => Cmd::dismiss(),
-                Err(e) => Cmd::show_message(format!("copy URL to clipboard: {e}")),
+                Err(e) => Cmd::fail(format!("copy URL to clipboard: {e}")),
             },
             GadgetEvent::SettingsAction(action) => match action.as_str() {
                 "refresh" => Cmd::task(REFRESH_TASK, async {
@@ -143,7 +143,7 @@ impl Gadget for BangsGadget {
                 }),
                 other => {
                     warn!(action = other; "Ignored a settings action the gadget does not declare: {other}");
-                    Cmd::show_message(format!("unknown settings action: {other}"))
+                    Cmd::fail(format!("unknown settings action: {other}"))
                 }
             },
             _ => Cmd::none(),

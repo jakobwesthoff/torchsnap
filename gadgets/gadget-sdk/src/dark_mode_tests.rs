@@ -38,7 +38,7 @@ impl Gadget for Switcher {
                 Cmd::task("toggle", async move { done(toggle().await) })
             }
             GadgetEvent::Msg(Msg::Done(None)) => Cmd::dismiss(),
-            GadgetEvent::Msg(Msg::Done(Some(why))) => Cmd::show_message(why),
+            GadgetEvent::Msg(Msg::Done(Some(why))) => Cmd::fail(why),
             _ => Cmd::none(),
         }
     }
@@ -89,7 +89,7 @@ fn a_toggle_without_a_readable_dark_mode_changes_nothing() {
 
     assert_eq!(
         refused.effects(),
-        [Effect::ShowMessage(
+        [Effect::Fail(
             "request not started: dark mode cannot be read on this computer".to_owned()
         )]
     );
@@ -110,8 +110,5 @@ fn a_failed_change_reports_what_the_system_said() {
         Err(DarkModeError::Failed("refused".to_owned())),
     );
 
-    assert_eq!(
-        failed.effects(),
-        [Effect::ShowMessage("refused".to_owned())]
-    );
+    assert_eq!(failed.effects(), [Effect::Fail("refused".to_owned())]);
 }

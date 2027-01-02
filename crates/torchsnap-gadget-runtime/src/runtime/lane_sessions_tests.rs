@@ -774,7 +774,7 @@ fn update_saying(session: u64, failed: Option<&str>, messages: &[&str]) -> ViewM
         covered: 0,
         effects: messages
             .iter()
-            .map(|text| Effect::ShowMessage((*text).to_owned()))
+            .map(|text| Effect::Fail((*text).to_owned()))
             .chain([Effect::CloseView])
             .collect(),
         stamp: None,
@@ -794,7 +794,7 @@ fn lines(message: &ViewMessage) -> (Option<String>, Vec<String>, usize) {
     let shown = effects
         .iter()
         .filter_map(|effect| match effect {
-            Effect::ShowMessage(text) => Some(text.clone()),
+            Effect::Fail(text) => Some(text.clone()),
             _ => None,
         })
         .collect();

@@ -40,7 +40,7 @@ impl Gadget for Runner {
                 Msg::Done(run(action).await.err().map(|error| error.to_string()))
             }),
             GadgetEvent::Msg(Msg::Done(None)) => Cmd::dismiss(),
-            GadgetEvent::Msg(Msg::Done(Some(why))) => Cmd::show_message(why),
+            GadgetEvent::Msg(Msg::Done(Some(why))) => Cmd::fail(why),
             _ => Cmd::none(),
         }
     }
@@ -86,7 +86,7 @@ fn a_run_waits_for_the_system_and_reports_what_it_said() {
     );
     assert_eq!(
         failed.effects(),
-        [crate::Effect::ShowMessage("refused".to_owned())]
+        [crate::Effect::Fail("refused".to_owned())]
     );
 }
 
@@ -102,7 +102,7 @@ fn a_run_the_computer_does_not_offer_is_rejected() {
 
     assert_eq!(
         refused.effects(),
-        [crate::Effect::ShowMessage(
+        [crate::Effect::Fail(
             "request not started: this computer does not offer eject-disc".to_owned()
         )]
     );

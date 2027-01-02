@@ -826,7 +826,7 @@ impl WasmGadgetInstance {
 
     /// Ask a test fixture to run one of its probes: `method` and `payload`
     /// travel as the action `<method>\n<payload>` in an `update` call, and
-    /// the fixture answers `Ok` as one `show-message` effect and `Err` as
+    /// the fixture answers `Ok` as one `fail` effect and `Err` as
     /// the update's error arm. The action carries a fresh stamp, as a user's
     /// does. The outer `Result` is for traps.
     #[cfg(test)]
@@ -844,8 +844,8 @@ impl WasmGadgetInstance {
         Ok(self
             .update(&[action])?
             .map(|update| match update.effects.as_slice() {
-                [Effect::ShowMessage(reply)] => reply.clone(),
-                other => panic!("the probe `{method}` answered {other:?}, not one show-message"),
+                [Effect::Fail(reply)] => reply.clone(),
+                other => panic!("the probe `{method}` answered {other:?}, not one fail"),
             }))
     }
 

@@ -1019,7 +1019,7 @@ fn a_manifest_command_rule_reaches_the_review_text_with_cwd_env_and_open_argumen
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
-            api = "0.19"
+            api = "0.20"
 
             [[permissions.command]]
             binary = "git"

@@ -51,14 +51,14 @@ fn try_sleep() -> String {
 /// What the settings action `item` answers.
 fn settings_action_effects(item: &str) -> Vec<Effect> {
     match item {
-        "blank" => vec![Effect::ShowMessage("  ".to_owned())],
+        "blank" => vec![Effect::Fail("  ".to_owned())],
         "clear-problem" => vec![Effect::ClearProblem],
         "dismiss" => vec![Effect::Dismiss],
         "problem" => vec![Effect::ReportProblem("it broke".to_owned())],
         "refresh" => vec![Effect::RerunQuery],
         "two-messages" => vec![
-            Effect::ShowMessage("first failure".to_owned()),
-            Effect::ShowMessage("second failure".to_owned()),
+            Effect::Fail("first failure".to_owned()),
+            Effect::Fail("second failure".to_owned()),
         ],
         _ => Vec::new(),
     }

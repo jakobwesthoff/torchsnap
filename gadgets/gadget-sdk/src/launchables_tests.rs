@@ -50,7 +50,7 @@ impl Gadget for Lister {
             GadgetEvent::Msg(Msg::Dismiss) => Cmd::dismiss(),
             GadgetEvent::Msg(Msg::Open(kind, id)) => match open(kind, &id) {
                 Ok(()) => Cmd::dismiss(),
-                Err(why) => Cmd::show_message(why.to_string()),
+                Err(why) => Cmd::fail(why.to_string()),
             },
             _ => Cmd::none(),
         }
@@ -157,7 +157,7 @@ fn an_open_fails_once_the_test_switched_the_opener_to_fail() {
 
     assert!(matches!(
         failed.effects()[..],
-        [Effect::ShowMessage(ref why)] if why.contains("switched")
+        [Effect::Fail(ref why)] if why.contains("switched")
     ));
     assert!(Fakes::current().opened().is_empty());
 }

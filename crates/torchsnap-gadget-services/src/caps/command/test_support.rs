@@ -204,7 +204,7 @@ pub(super) fn cap_from_rule(
             version = "0.1.0"
             wasm = "w.wasm"
             icon = "heroicons:beaker"
-            api = "0.19"
+            api = "0.20"
             [[permissions.command]]
             binary = "/bin/pwd"
             {body}

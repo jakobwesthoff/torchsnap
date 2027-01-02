@@ -188,7 +188,7 @@ fn an_open_or_a_reveal_that_fails_says_why() {
     ] {
         let ran = run(&mut gadget, message);
 
-        let [Effect::ShowMessage(why)] = &ran.effects()[..] else {
+        let [Effect::Fail(why)] = &ran.effects()[..] else {
             panic!("one message: {:?}", ran.effects());
         };
         assert!(why.starts_with(start), "{why}");

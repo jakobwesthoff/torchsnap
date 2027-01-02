@@ -92,7 +92,7 @@ impl Gadget for Picker {
                 drop(filesystem::pick_file(&["txt"]).await);
                 Msg::Say
             }),
-            Msg::Say => Cmd::show_message("picked"),
+            Msg::Say => Cmd::fail("picked"),
         }
     }
 }
@@ -294,7 +294,7 @@ fn a_refusal_the_test_injects_reaches_the_task_and_opens_no_panel() {
 /// The host counts the user's recent action as over once a panel was open.
 #[test]
 #[should_panic(
-    expected = "the gadget asked for the `show-message` effect at the task message without a stamp entry point"
+    expected = "the gadget asked for the `fail` effect at the task message without a stamp entry point"
 )]
 fn a_message_after_a_pick_fails_the_test_as_the_host_drops_it() {
     let mut gadget = picking();

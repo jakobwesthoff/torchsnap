@@ -193,7 +193,7 @@ fn validate_imports<'a>(
 /// interface name. Returns `None` for a name that has no `package/interface`
 /// shape.
 ///
-/// Handles both versioned (`torchsnap:host/sql-storage@0.19.0`) and
+/// Handles both versioned (`torchsnap:host/sql-storage@0.20.0`) and
 /// unversioned (`torchsnap:host/sql-storage`) forms.
 fn split_import(import: &str) -> Option<(&str, &str)> {
     let (package, rest) = import.split_once('/')?;

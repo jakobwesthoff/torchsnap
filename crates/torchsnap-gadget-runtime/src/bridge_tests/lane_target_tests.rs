@@ -292,7 +292,7 @@ fn a_late_answer_records_what_a_dropped_message_said() {
     rig.target.settle_late(
         &events,
         None,
-        Ok(update_of(vec![Wit::ShowMessage(
+        Ok(update_of(vec![Wit::Fail(
             "No answer from https://host.test/a?key=s3cret".into(),
         )])),
         std::time::Duration::from_secs(5),
@@ -303,7 +303,7 @@ fn a_late_answer_records_what_a_dropped_message_said() {
         [(
             Level::Warn,
             "A shortcut answered after 5.0 s, when its caller had stopped waiting; \
-             applied: none; dropped: show-message; the dropped message said: \
+             applied: none; dropped: fail; the dropped message said: \
              No answer from https://host.test/a"
                 .to_owned()
         )]
@@ -374,7 +374,7 @@ fn a_message_of_a_gadget_torn_down_meanwhile_is_recorded_with_its_text() {
     let message = || {
         update_of(vec![
             Wit::Dismiss,
-            Wit::ShowMessage("No answer from https://host.test/a?key=s3cret".into()),
+            Wit::Fail("No answer from https://host.test/a?key=s3cret".into()),
         ])
     };
     let warned = |rig: &TargetRig| rig.records("gadget.effect");
@@ -382,7 +382,7 @@ fn a_message_of_a_gadget_torn_down_meanwhile_is_recorded_with_its_text() {
         [(
             Level::Warn,
             format!(
-                "Dropped the show-message effect of {call}, 1 in all: the gadget was torn \
+                "Dropped the fail effect of {call}, 1 in all: the gadget was torn \
                  down before its effects were applied. It said: No answer from https://host.test/a"
             ),
         )]

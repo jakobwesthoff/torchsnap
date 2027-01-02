@@ -1598,7 +1598,7 @@ fn a_result_of_a_session_closed_meanwhile_is_discarded_but_its_wake_runs() {
 /// The message of a view closed while its call ran, which the lane drops.
 fn message_of_a_closed_view() -> ViewDrops {
     let mut dropped = Dropped::default();
-    dropped.add(&torchsnap_gadget_ui::Effect::ShowMessage("lost".into()));
+    dropped.add(&torchsnap_gadget_ui::Effect::Fail("lost".into()));
     ViewDrops {
         call: "call",
         why: "the view was closed while it ran",
@@ -1611,7 +1611,7 @@ fn answer_with_a_message() -> SessionOutcome {
     SessionOutcome {
         reply: Ok(SessionReply {
             tree: TreeReply::Same,
-            effects: vec![Effect::Dismiss, Effect::ShowMessage("lost".into())],
+            effects: vec![Effect::Dismiss, Effect::Fail("lost".into())],
             subscriptions: Vec::new(),
             ..SessionReply::default()
         }),
@@ -2561,7 +2561,7 @@ fn a_rebuild_keeps_its_message_and_hands_gadget_wide_effects_to_the_target() {
             effects: vec![
                 Effect::Dismiss,
                 Effect::RerunQuery,
-                Effect::ShowMessage("hi".into()),
+                Effect::Fail("hi".into()),
             ],
             subscriptions: Vec::new(),
             ..SessionReply::default()
@@ -2600,8 +2600,8 @@ fn a_held_back_footer_line_of_a_view_is_recorded() {
         reply: Ok(SessionReply {
             tree: TreeReply::Same,
             effects: vec![
-                Effect::ShowMessage("saved".into()),
-                Effect::ShowMessage("and again".into()),
+                Effect::Fail("saved".into()),
+                Effect::Fail("and again".into()),
             ],
             subscriptions: Vec::new(),
             ..SessionReply::default()
@@ -2638,9 +2638,9 @@ fn the_footer_lines_held_since_the_last_record_are_named_when_the_view_closes() 
         reply: Ok(SessionReply {
             tree: TreeReply::Same,
             effects: vec![
-                Effect::ShowMessage("one".into()),
-                Effect::ShowMessage("two".into()),
-                Effect::ShowMessage("three".into()),
+                Effect::Fail("one".into()),
+                Effect::Fail("two".into()),
+                Effect::Fail("three".into()),
             ],
             subscriptions: Vec::new(),
             ..SessionReply::default()
@@ -2679,9 +2679,9 @@ fn the_footer_lines_held_since_the_last_record_are_named_when_the_gadget_goes() 
         reply: Ok(SessionReply {
             tree: TreeReply::Same,
             effects: vec![
-                Effect::ShowMessage("one".into()),
-                Effect::ShowMessage("two".into()),
-                Effect::ShowMessage("three".into()),
+                Effect::Fail("one".into()),
+                Effect::Fail("two".into()),
+                Effect::Fail("three".into()),
             ],
             subscriptions: Vec::new(),
             ..SessionReply::default()
@@ -2718,7 +2718,7 @@ fn an_open_without_the_users_stamp_may_ask_only_what_a_rebuild_may() {
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Ok(SessionReply {
             tree: TreeReply::Same,
-            effects: vec![Effect::Dismiss, Effect::ShowMessage("hi".into())],
+            effects: vec![Effect::Dismiss, Effect::Fail("hi".into())],
             ..SessionReply::default()
         }),
         wake_gadget: false,
@@ -2732,7 +2732,7 @@ fn an_open_without_the_users_stamp_may_ask_only_what_a_rebuild_may() {
     let Ok(ViewMessage::Update { effects, .. }) = messages.try_recv() else {
         panic!("an update");
     };
-    assert_eq!(effects, [Effect::ShowMessage("hi".into())]);
+    assert_eq!(effects, [Effect::Fail("hi".into())]);
     assert_eq!(
         *rig.fake.view_drops.lock().unwrap(),
         [(SessionId(1), None, one_dismiss("open without a user event"))]

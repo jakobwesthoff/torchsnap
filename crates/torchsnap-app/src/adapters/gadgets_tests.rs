@@ -26,7 +26,7 @@ fn manifest(id: &str, name: &str) -> Manifest {
             version = "1.2.0"
             wasm = "{id}.wasm"
             icon = "heroicons:calculator"
-            api = "0.19"
+            api = "0.20"
             "#
     ))
     .expect("the manifest parses")
@@ -90,7 +90,7 @@ fn gadget_dir(icon: &str, files: &[(&str, &[u8])]) -> tempfile::TempDir {
                 version = "1.0.0"
                 wasm = "pictured.wasm"
                 icon = "{icon}"
-                api = "0.19"
+                api = "0.20"
                 "#
         ),
     )
@@ -142,7 +142,7 @@ fn an_icon_entry_that_declares_an_absurd_size_is_read_without_panicking() {
             version = "1.0.0"
             wasm = "pictured.wasm"
             icon = "icon.png"
-            api = "0.19"
+            api = "0.20"
         "#;
     let (_dir, path) = write_archive_declaring(manifest, "icon.png", b"picture", u64::MAX);
     let source = ArchiveSource::open(&path).expect("the archive opens");
@@ -305,10 +305,10 @@ impl Gadget for ProbeGadget {
     }
 }
 
-/// An answer whose `show-message` is the failure `text`.
+/// An answer whose `fail` is the failure `text`.
 fn saying(text: String) -> ActionOutcome {
     ActionOutcome {
-        effects: vec![torchsnap_gadget_ui::Effect::ShowMessage(text)],
+        effects: vec![torchsnap_gadget_ui::Effect::Fail(text)],
         ..ActionOutcome::none()
     }
 }

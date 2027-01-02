@@ -467,7 +467,7 @@ fn a_failing_clipboard_shows_the_error_and_records_nothing() {
     Fakes::current().fail_clipboard(true);
     let cmd = testing::update(&mut gadget, copy("2+2", "4"));
     match cmd.effects().as_slice() {
-        [Effect::ShowMessage(text)] => {
+        [Effect::Fail(text)] => {
             assert!(text.starts_with("copy to clipboard: "), "{text}")
         }
         other => panic!("expected the failure message, got {other:?}"),
@@ -573,7 +573,7 @@ fn a_clear_that_fails_returns_its_reason_as_a_message_and_logs_no_error() {
         GadgetEvent::SettingsAction("clear-history".into()),
     );
     match cmd.effects().as_slice() {
-        [Effect::ShowMessage(text)] => assert!(text.starts_with("delete: "), "{text}"),
+        [Effect::Fail(text)] => assert!(text.starts_with("delete: "), "{text}"),
         other => panic!("expected the failure message, got {other:?}"),
     }
     assert!(errors().is_empty());
@@ -588,7 +588,7 @@ fn an_action_the_calculator_does_not_declare_says_so() {
     );
     assert_eq!(
         cmd.effects(),
-        [Effect::ShowMessage(
+        [Effect::Fail(
             "unknown settings action: settings_nope".into()
         )]
     );

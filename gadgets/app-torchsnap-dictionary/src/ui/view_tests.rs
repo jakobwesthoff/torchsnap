@@ -367,7 +367,7 @@ fn a_failing_clipboard_shows_a_message() {
     testing::Fakes::current().fail_clipboard(true);
     let key = session.item_keys()[0].clone();
     let cmd = session.run_slot(&key, Slot::Primary);
-    assert!(matches!(cmd.effects().as_slice(), [Effect::ShowMessage(_)]));
+    assert!(matches!(cmd.effects().as_slice(), [Effect::Fail(_)]));
 }
 
 #[test]

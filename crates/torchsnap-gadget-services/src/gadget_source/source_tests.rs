@@ -41,7 +41,7 @@ const MINIMAL_MANIFEST: &str = r#"
         version = "0.1.0"
         wasm = "gadget.wasm"
         icon = "heroicons:beaker"
-        api = "0.19"
+        api = "0.20"
     "#;
 
 #[test]

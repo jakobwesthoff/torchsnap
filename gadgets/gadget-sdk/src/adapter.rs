@@ -104,7 +104,7 @@ pub fn gadget_events_update<G: Gadget>(
                 Ok(Some((entry, event))) => {
                     if alone && is_direct(entry) && !effects.is_empty() {
                         // The host judges everything a direct event answers
-                        // with as that event's own: a held `show-message`
+                        // with as that event's own: a held `fail`
                         // would be an action's failure, a held `dismiss`
                         // would close the launcher under the action's stamp.
                         // The held effects wait for a call that has no such

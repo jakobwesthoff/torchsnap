@@ -144,7 +144,7 @@ impl Gadget for Net {
                 let _ = time::sleep(Duration::from_secs(1)).await;
                 Msg::Report("woke".to_owned())
             }),
-            Msg::Report(text) => Cmd::show_message(text),
+            Msg::Report(text) => Cmd::fail(text),
             Msg::Problem(text) => Cmd::report_problem(text),
             Msg::Solved => Cmd::clear_problem(),
             Msg::NapThenSolve => Cmd::task("solve", async {
@@ -186,7 +186,7 @@ fn shown(cmd: &Cmd<Msg>) -> Vec<String> {
     cmd.effects()
         .iter()
         .filter_map(|effect| match effect {
-            Effect::ShowMessage(text) | Effect::ReportProblem(text) => Some(text.clone()),
+            Effect::Fail(text) | Effect::ReportProblem(text) => Some(text.clone()),
             _ => None,
         })
         .collect()
@@ -441,9 +441,9 @@ fn a_gadget_that_never_stops_waking_itself_fails_the_test() {
 
 #[test]
 #[should_panic(
-    expected = "the gadget asked for the `show-message` effect at the task message without a stamp entry point"
+    expected = "the gadget asked for the `fail` effect at the task message without a stamp entry point"
 )]
-fn a_message_a_sleep_ends_cannot_show_a_message_because_the_host_drops_it() {
+fn a_message_a_sleep_ends_cannot_fail_because_the_host_drops_it() {
     let mut gadget = started();
     send(&mut gadget, Msg::NapThenSay);
 
@@ -451,7 +451,7 @@ fn a_message_a_sleep_ends_cannot_show_a_message_because_the_host_drops_it() {
 }
 
 #[test]
-fn a_task_of_a_settings_action_may_show_a_message() {
+fn a_task_of_a_settings_action_may_fail() {
     let mut gadget = started();
 
     let cmd = update(&mut gadget, GadgetEvent::SettingsAction("go".to_owned()));

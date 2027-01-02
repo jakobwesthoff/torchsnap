@@ -498,7 +498,7 @@ fn an_action_bangs_does_not_declare_says_so() {
     let cmd = settings_action(&mut gadget, "settings_nope");
     assert_eq!(
         cmd.effects(),
-        [Effect::ShowMessage(
+        [Effect::Fail(
             "unknown settings action: settings_nope".into()
         )]
     );
@@ -539,7 +539,7 @@ fn a_failing_opener_or_clipboard_shows_the_error_and_writes_no_record_of_its_own
         GadgetEvent::Msg(Command::CopyUrl("https://b.test".into())),
     );
     match (opened.effects().as_slice(), copied.effects().as_slice()) {
-        ([Effect::ShowMessage(open)], [Effect::ShowMessage(copy)]) => {
+        ([Effect::Fail(open)], [Effect::Fail(copy)]) => {
             assert!(open.starts_with("open URL: "), "{open}");
             assert!(copy.starts_with("copy URL to clipboard: "), "{copy}");
         }

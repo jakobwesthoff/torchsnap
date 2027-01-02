@@ -597,7 +597,7 @@ fn a_failing_clipboard_shows_the_error_and_writes_no_error_record() {
     Fakes::current().fail_clipboard(true);
     let cmd = session.run_slot("🦀", Slot::Primary);
     match cmd.effects().as_slice() {
-        [Effect::ShowMessage(text)] => {
+        [Effect::Fail(text)] => {
             assert!(text.starts_with("write emoji to clipboard: "), "{text}")
         }
         other => panic!("expected the failure message, got {other:?}"),

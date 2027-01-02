@@ -21,10 +21,10 @@ fn a_selection_and_an_inherited_answer_may_not_open_settings() {
 }
 
 #[test]
-fn a_background_call_may_only_show_a_message_or_go_back() {
+fn a_background_call_may_only_fail_or_go_back() {
     let standing = Cause::Background.standing();
     assert_eq!(standing, Standing::ViewUnstampedUpdate);
-    assert!(Effect::ShowMessage("m".into()).honoured_in(standing));
+    assert!(Effect::Fail("m".into()).honoured_in(standing));
     assert!(Effect::CloseView.honoured_in(standing));
     assert!(!Effect::OpenSettings.honoured_in(standing));
     assert!(!Effect::Dismiss.honoured_in(standing));

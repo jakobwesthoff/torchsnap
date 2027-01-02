@@ -35,4 +35,4 @@ Modes:
 
 A setting change, a shortcut press and a settings action are each logged
 as `setting <key>=<json>`, `shortcut <id>` and `settings action <item>`. The settings action `fails`
-answers a `show-message` effect with the text `the action failed`.
+answers a `fail` effect with the text `the action failed`.

@@ -85,7 +85,7 @@ fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
             query: None,
         }),
         Wit::OpenSettings,
-        Wit::ShowMessage("done".into()),
+        Wit::Fail("done".into()),
         Wit::SetQuery("q".into()),
         Wit::Select(torchsnap::gadget::ui_types::SelectTarget {
             stop_key_path: None,
@@ -114,7 +114,7 @@ fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
             Effect::OpenView(ModelRequest::named("history").argument("42").query("abc")),
             Effect::OpenView(ModelRequest::named("plain")),
             Effect::OpenSettings,
-            Effect::ShowMessage("done".into()),
+            Effect::Fail("done".into()),
             Effect::SetQuery("q".into()),
             Effect::Select("k".into()),
             Effect::Select(torchsnap_gadget_ui::SelectTarget::in_stop("pane/rows", "k")),
@@ -252,7 +252,7 @@ fn an_unknown_extension_is_dropped_alone_beside_the_effects_it_came_with() {
 
     let collector = torchsnap_base::console::Collector::new(true);
     let answer = vec![
-        Wit::ShowMessage("copied".into()),
+        Wit::Fail("copied".into()),
         Wit::Dismiss,
         extension("notify"),
     ];
@@ -261,7 +261,7 @@ fn an_unknown_extension_is_dropped_alone_beside_the_effects_it_came_with() {
 
     assert_eq!(
         outcome.effects,
-        [Effect::ShowMessage("copied".into()), Effect::Dismiss]
+        [Effect::Fail("copied".into()), Effect::Dismiss]
     );
     let records = extension_records(&collector);
     assert_eq!(records.len(), 1, "{records:#?}");
@@ -351,14 +351,14 @@ fn an_answer_without_an_extension_keeps_its_effects_in_order_and_writes_no_recor
     use torchsnap_gadget_ui::Effect;
 
     let collector = torchsnap_base::console::Collector::new(true);
-    let answer = vec![Wit::Dismiss, Wit::RerunQuery, Wit::ShowMessage("m".into())];
+    let answer = vec![Wit::Dismiss, Wit::RerunQuery, Wit::Fail("m".into())];
     let outcome = outcome_of(answer, &collector.log(), None);
     assert_eq!(
         outcome.effects,
         [
             Effect::Dismiss,
             Effect::RerunQuery,
-            Effect::ShowMessage("m".into())
+            Effect::Fail("m".into())
         ]
     );
     assert!(extension_records(&collector).is_empty());

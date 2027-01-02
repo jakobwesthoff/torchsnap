@@ -46,13 +46,13 @@ impl Gadget for Pair {
         match event {
             GadgetEvent::Msg(_) => Cmd::batch([
                 Cmd::from_effects(vec![
-                    torchsnap_gadget_ui::Effect::ShowMessage("first".into()),
+                    torchsnap_gadget_ui::Effect::Fail("first".into()),
                     torchsnap_gadget_ui::Effect::Extension {
                         kind: "later".into(),
                         args: Vec::new(),
                     },
                 ]),
-                Cmd::show_message("kept"),
+                Cmd::fail("kept"),
             ]),
             _ => Cmd::none(),
         }
@@ -66,8 +66,8 @@ fn the_harness_drops_an_extension_alone_as_the_host_does_and_says_so() {
     assert_eq!(
         cmd.effects(),
         [
-            torchsnap_gadget_ui::Effect::ShowMessage("first".into()),
-            torchsnap_gadget_ui::Effect::ShowMessage("kept".into()),
+            torchsnap_gadget_ui::Effect::Fail("first".into()),
+            torchsnap_gadget_ui::Effect::Fail("kept".into()),
         ]
     );
     let warned: Vec<String> = testing::Fakes::current()

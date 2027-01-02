@@ -22,11 +22,11 @@ Read on 2026-11-20 (`6a1320a5`) and again on 2026-12-05:
   `starting_a_session_dismisses_at_once_and_runs_the_script_in_a_task`).
   zerotier does the same for a membership change
   (`gadgets/app-torchsnap-zerotier/src/lib.rs`, `change_membership`, with `Cmd::task` for the work).
-- A background call's `dismiss` and `show-message` reach the launcher
+- A background call's `dismiss` and `fail` reach the launcher
   through `crates/torchsnap-app/src/windows/launcher/gadget_effects.rs`
   (`apply`), only while the launcher is visible and only with the stamp
   of the latest interaction (`InteractionCounter`,
-  `crates/torchsnap-app/src/services/interaction.rs`). A `show-message` there
+  `crates/torchsnap-app/src/services/interaction.rs`). A `fail` there
   already shows in the footer with the gadget's name. Once the action
   has dismissed, the effects of the finished task are dropped.
 - A stamp lends itself to the requests it caused for
@@ -52,7 +52,7 @@ meanwhile, the launcher stays open, the work still finishes, and a
 failure shows in the footer line. It needs host state for "a stamped
 gadget-scope request is running", which the host does not keep, and a rule
 for typing meanwhile: a key moves the stamp counter, so `gadget_effects`
-drops the task's later `dismiss` and `show-message`. The gadgets would
+drops the task's later `dismiss` and `fail`. The gadgets would
 then stop returning `dismiss` from the action and return it from the
 task instead.
 

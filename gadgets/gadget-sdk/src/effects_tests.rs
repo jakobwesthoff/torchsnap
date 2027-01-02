@@ -13,7 +13,7 @@ fn every_effect_keeps_its_case_and_content() {
         Cmd::close_view(),
         Cmd::open_view(ViewRequest::named("history").argument("7").query("q")),
         Cmd::open_settings(),
-        Cmd::show_message("done"),
+        Cmd::fail("done"),
         Cmd::set_query("abc"),
         Cmd::select("row-1"),
         Cmd::extension(
@@ -35,7 +35,7 @@ fn every_effect_keeps_its_case_and_content() {
                 && r.query.as_deref() == Some("q")
     ));
     assert!(matches!(encoded[3], wit::Effect::OpenSettings));
-    assert!(matches!(&encoded[4], wit::Effect::ShowMessage(t) if t == "done"));
+    assert!(matches!(&encoded[4], wit::Effect::Fail(t) if t == "done"));
     assert!(matches!(&encoded[5], wit::Effect::SetQuery(t) if t == "abc"));
     assert!(matches!(
         &encoded[6],

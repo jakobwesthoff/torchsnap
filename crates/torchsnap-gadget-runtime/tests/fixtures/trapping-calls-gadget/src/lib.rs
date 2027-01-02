@@ -70,7 +70,7 @@ impl QueryGuest for TrappingCallsPlugin {
 }
 
 /// A test's probe. The host's tests send `<method>\n<payload>` as an
-/// action and read `Ok` as one `show-message` effect and `Err` as the
+/// action and read `Ok` as one `fail` effect and `Err` as the
 /// update's error.
 fn probe(method: String, _payload: String) -> Result<String, String> {
     trap_on(&method, "probe");
@@ -102,7 +102,7 @@ impl GadgetEventsGuest for TrappingCallsPlugin {
         for event in events {
             match event {
                 GadgetEvent::Action(command) => match command.split_once('\n') {
-                    Some((method, payload)) => effects.push(Effect::ShowMessage(probe(
+                    Some((method, payload)) => effects.push(Effect::Fail(probe(
                         method.to_owned(),
                         payload.to_owned(),
                     )?)),

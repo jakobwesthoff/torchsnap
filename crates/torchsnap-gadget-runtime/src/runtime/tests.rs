@@ -782,7 +782,7 @@ description = "fixture for runtime unit tests"
 version = "0.0.0"
 wasm = "gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.19"
+api = "0.20"
 "#,
     )
     .expect("write manifest");
@@ -818,7 +818,7 @@ description = "fixture for runtime unit tests"
 version = "0.0.0"
 wasm = "gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.19"
+api = "0.20"
 "#;
     let (dir, path) = torchsnap_gadget_services::gadget_source::test_helpers::write_archive(
         manifest,
@@ -1099,7 +1099,7 @@ fn assets_fixture_source()
 }
 
 #[test]
-fn a_probe_answers_ok_as_one_show_message_and_err_as_the_err_arm() {
+fn a_probe_answers_ok_as_one_fail_and_err_as_the_err_arm() {
     let (_runtime, instance) = compile_assets_fixture();
     instance.enable().expect("enable");
 

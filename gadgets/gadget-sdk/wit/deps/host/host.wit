@@ -9,7 +9,7 @@
 /// without its grant is refused at load. `logging`, `platform`, `assets`,
 /// `requests`, `settings`, `frecency`, `blobs` and `images` are open to every
 /// gadget.
-package torchsnap:host@0.19.0;
+package torchsnap:host@0.20.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {

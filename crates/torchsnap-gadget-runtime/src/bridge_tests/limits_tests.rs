@@ -723,10 +723,7 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
         .expect("the late answer is carried out");
     assert_eq!(gadget, "bounds-gadget");
     assert_eq!(late_stamp, Some(stamp));
-    assert_eq!(
-        effects,
-        [Effect::ShowMessage("done".into()), Effect::RerunQuery]
-    );
+    assert_eq!(effects, [Effect::Fail("done".into()), Effect::RerunQuery]);
     let lane_warnings: Vec<String> = collector
         .records()
         .into_iter()
@@ -739,7 +736,7 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
         lane_warnings
             .iter()
             .any(|message| message.starts_with("An action answered after")
-                && message.ends_with("applied: show-message, rerun-query; dropped: open-settings")),
+                && message.ends_with("applied: fail, rerun-query; dropped: open-settings")),
         "{lane_warnings:?}"
     );
     // The line belongs to the operation of the call that answered late.

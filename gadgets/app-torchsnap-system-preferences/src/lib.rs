@@ -81,9 +81,7 @@ impl Gadget for SystemSettings {
             GadgetEvent::Msg(Msg::Open(id)) => {
                 match launchables::open(LaunchableKind::SettingsPane, &id) {
                     Ok(()) => Cmd::dismiss(),
-                    Err(why) => {
-                        Cmd::show_message(format!("Opening the settings page failed: {why}"))
-                    }
+                    Err(why) => Cmd::fail(format!("Opening the settings page failed: {why}")),
                 }
             }
             GadgetEvent::SettingsAction(action) if action == RESCAN_ACTION && !self.listing => {

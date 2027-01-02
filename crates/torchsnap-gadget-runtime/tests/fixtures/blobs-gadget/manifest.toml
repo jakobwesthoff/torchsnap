@@ -5,7 +5,7 @@ description = "Test-only fixture that makes, reads, keeps and drops blobs"
 version = "0.0.0"
 wasm = "blobs_gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.19"
+api = "0.20"
 
 [permissions]
 inline-view = true

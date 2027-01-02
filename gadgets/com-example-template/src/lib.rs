@@ -124,7 +124,7 @@ impl Gadget for TemplateGadget {
         match event {
             // An action the user ran on one of the gadget's rows.
             // `Cmd::dismiss()` hides the launcher; a failed action
-            // answers with `Cmd::show_message(text)`, which the
+            // answers with `Cmd::fail(text)`, which the
             // launcher shows as the action's error.
             GadgetEvent::Msg(Command::Demo) => {
                 info!("Ran the demo entry");
@@ -135,7 +135,7 @@ impl Gadget for TemplateGadget {
                 let db = sql_storage::connection();
                 match db.execute("INSERT INTO enable_log DEFAULT VALUES", &[]) {
                     Ok(_) => Cmd::none(),
-                    Err(e) => Cmd::show_message(format!("add a row: {e}")),
+                    Err(e) => Cmd::fail(format!("add a row: {e}")),
                 }
             }
 
@@ -184,13 +184,13 @@ impl Gadget for TemplateGadget {
 
             // An `action` item of the settings page runs here, with the
             // item's `id` from `manifest.toml`. Return
-            // `Cmd::none()` when it worked, or `Cmd::show_message(text)`
+            // `Cmd::none()` when it worked, or `Cmd::fail(text)`
             // when it failed: the page shows the text as the item's
             // error. This manifest declares no `action` item, so every
             // id is unknown.
             GadgetEvent::SettingsAction(action) => {
                 warn!(action = action.as_str(); "Ignored a settings action the template does not declare: {action}");
-                Cmd::show_message(format!("unknown settings action: {action}"))
+                Cmd::fail(format!("unknown settings action: {action}"))
             }
 
             _ => Cmd::none(),
@@ -330,8 +330,8 @@ fn echo_entry(query: &str) -> Scored<Command> {
 // launcher: `open` builds the model, `update` takes the messages
 // of its buttons and `view` draws them. On the settings page the
 // view has no query and no selection to follow, only the buttons
-// the user presses, and the host honours `Cmd::show_message`
-// from it (shown under the item) and the effects for the whole
+// the user presses, and the host honours `Cmd::fail` from it
+// (an error under the item) and the effects for the whole
 // gadget. A list, a grid, a scrolling area and a modal overlay
 // do not fit a page, and the host refuses a tree that holds one.
 // =========================================================
@@ -369,7 +369,7 @@ impl View for ToolsView {
             Event::Msg(ToolsMsg::AddRow) => Self::to_gadget(Command::AddRow),
             Event::Msg(ToolsMsg::Greet) => {
                 self.greeted = true;
-                Cmd::show_message("Hello from the view")
+                Cmd::none()
             }
             _ => Cmd::none(),
         }
@@ -384,11 +384,18 @@ impl View for ToolsView {
             ))
         };
         let greet = if self.greeted { "Greet again" } else { "Greet" };
+        let mut children = vec![
+            button("add-row", "Add a row", ToolsMsg::AddRow),
+            button("greet", greet, ToolsMsg::Greet),
+        ];
+        if self.greeted {
+            children.push(ui::Primitive::from(ui::primitives::TextProps {
+                text: ui::Block::sanitized("Hello from the view"),
+                ..ui::primitives::TextProps::default()
+            }));
+        }
         ui::Primitive::from(ui::primitives::DivProps {
-            children: vec![
-                button("add-row", "Add a row", ToolsMsg::AddRow),
-                button("greet", greet, ToolsMsg::Greet),
-            ],
+            children,
             ..ui::primitives::DivProps::default()
         })
     }

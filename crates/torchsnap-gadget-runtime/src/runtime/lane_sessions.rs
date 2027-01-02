@@ -1349,12 +1349,12 @@ fn subscribe(
 }
 
 /// Holds back the footer lines of a session's update: the text of a
-/// failed call and each `show-message`. A session earns one line per
+/// failed call and each `fail`. A session earns one line per
 /// note window, so a view that fails or talks on every keystroke does not
 /// make the launcher's footer flicker; the lines it lets through are
 /// cleaned and cut like any gadget text.
 ///
-/// A `show-message` it holds back is reported: the returned record text,
+/// A `fail` it holds back is reported: the returned record text,
 /// at most one per session per note window, so a view that sets a line on
 /// every keystroke is named once per window and not once per key. The lines
 /// held after a record are counted into the next one. A held-back failure
@@ -1381,7 +1381,7 @@ pub(super) fn limit_lines(
     let mut record = None;
     let mut held_now = Vec::new();
     effects.retain_mut(|effect| match effect {
-        Effect::ShowMessage(text) => match notes.note(&key, text) {
+        Effect::Fail(text) => match notes.note(&key, text) {
             Some(note) => {
                 *text = note.text;
                 true

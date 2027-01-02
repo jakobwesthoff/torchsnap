@@ -10,10 +10,10 @@ use torchsnap_gadget_ui::{Cmd, Effect, Never};
 
 #[test]
 fn core_builds_values_of_the_model_crate() {
-    let cmd = Cmd::<Never>::batch([Cmd::dismiss(), Cmd::show_message("done")]);
+    let cmd = Cmd::<Never>::batch([Cmd::dismiss(), Cmd::fail("done")]);
     assert_eq!(
         cmd.effects(),
-        [Effect::Dismiss, Effect::ShowMessage("done".into())]
+        [Effect::Dismiss, Effect::Fail("done".into())]
     );
     assert_eq!(torchsnap_ui_kit::text::clean_text("a\u{202e}b"), "ab");
 }

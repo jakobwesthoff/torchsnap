@@ -595,7 +595,7 @@ fn the_calculator_answers_an_unknown_settings_action_with_an_error() {
         let outcome = ask_action(bridge, "refresh").expect("the call itself works");
         assert_eq!(
             outcome.effects,
-            [torchsnap_gadget_ui::Effect::ShowMessage(
+            [torchsnap_gadget_ui::Effect::Fail(
                 "unknown settings action: refresh".to_owned()
             )],
             "the gadget reports the refusal as a message"
@@ -1286,9 +1286,7 @@ fn awake_enables_without_a_keep_awake_backend_and_says_so_when_asked_to_start() 
         .expect("the start command runs");
         assert_eq!(
             outcome.effects,
-            [Effect::ShowMessage(
-                "keep-awake backend not available".to_owned()
-            )]
+            [Effect::Fail("keep-awake backend not available".to_owned())]
         );
     });
 }
@@ -1762,7 +1760,7 @@ fn each_row_of_the_commands_gadget_runs_its_command() {
             let refused =
                 Gadget::execute(bridge, &action.command, None).expect("the gadget answers");
             assert!(
-                matches!(&refused.effects[..], [Effect::ShowMessage(why)]
+                matches!(&refused.effects[..], [Effect::Fail(why)]
                     if why.starts_with("not permitted: ")),
                 "{:?}",
                 refused.effects

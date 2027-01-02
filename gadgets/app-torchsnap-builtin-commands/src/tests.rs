@@ -118,7 +118,7 @@ fn a_command_that_fails_says_why_and_keeps_the_launcher() {
     let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::Quit));
     assert_eq!(
         cmd.effects(),
-        [Effect::ShowMessage(
+        [Effect::Fail(
             "the test switched the app commands to fail".to_owned()
         )]
     );

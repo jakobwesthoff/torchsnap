@@ -56,7 +56,7 @@ impl QueryGuest for OpenerHttpPlugin {
 }
 
 /// A test's probe. The host's tests send `<method>\n<payload>` as an
-/// action and read `Ok` as one `show-message` effect and `Err` as the
+/// action and read `Ok` as one `fail` effect and `Err` as the
 /// update's error.
 ///
 /// Dispatch table for test commands:
@@ -96,7 +96,7 @@ impl GadgetEventsGuest for OpenerHttpPlugin {
         for event in events {
             match event {
                 GadgetEvent::Action(command) => match command.split_once('\n') {
-                    Some((method, payload)) => effects.push(Effect::ShowMessage(probe(
+                    Some((method, payload)) => effects.push(Effect::Fail(probe(
                         method.to_owned(),
                         payload.to_owned(),
                     )?)),

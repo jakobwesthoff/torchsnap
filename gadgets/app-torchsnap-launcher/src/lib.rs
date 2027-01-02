@@ -96,12 +96,12 @@ impl Gadget for AppLauncher {
             GadgetEvent::Msg(Msg::Open(id)) => {
                 match launchables::open(LaunchableKind::Application, &id) {
                     Ok(()) => Cmd::dismiss(),
-                    Err(why) => Cmd::show_message(format!("Opening the application failed: {why}")),
+                    Err(why) => Cmd::fail(format!("Opening the application failed: {why}")),
                 }
             }
             GadgetEvent::Msg(Msg::Reveal(path)) => match opener::reveal_path(&path) {
                 Ok(()) => Cmd::dismiss(),
-                Err(why) => Cmd::show_message(format!("Revealing the application failed: {why}")),
+                Err(why) => Cmd::fail(format!("Revealing the application failed: {why}")),
             },
             GadgetEvent::SettingsAction(action) if action == RESCAN_ACTION && !self.listing => {
                 self.list()

@@ -464,7 +464,7 @@ impl AwakeGadget {
 }
 
 fn backend_missing() -> Cmd<Op> {
-    Cmd::show_message("keep-awake backend not available")
+    Cmd::fail("keep-awake backend not available")
 }
 
 /// The task that reads the session's status from `backend`.

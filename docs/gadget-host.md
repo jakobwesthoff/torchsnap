@@ -543,7 +543,7 @@ The command then goes to the gadget's `execute`. The gadget
 gets it as an `action` event on its lane, in a call of its own. The
 gadget answers with effects, such as `open-view`, and the host carries out
 its own share of them, such as opening Settings. The launcher gets one
-answer: keep open, dismiss or open a view. A `show-message` is the action's
+answer: keep open, dismiss or open a view. A `fail` is the action's
 failure, and the launcher gets it as an error with the gadget's text, as it
 does when the call itself failed.
 
@@ -746,7 +746,7 @@ shortcut among the active gadgets and hands it to `dispatch_shortcut`.
 
 No launcher is open when a shortcut runs, so nobody waits for its answer. When
 the gadget asks for a view, the host shows the launcher on it. A failure,
-which is an error of the call or a `show-message` of the gadget, goes to the
+which is an error of the call or a `fail` of the gadget, goes to the
 log.
 
 ## Settings page calls
@@ -767,7 +767,7 @@ before Settings sees it.
 A settings action reaches a gadget as a `settings-action` event on its
 lane, in a call of its own that carries the stamp of the click. Its effects
 end in `EffectHandler::finish`, as those of a row's action do. The first
-`show-message` is the action's failure, and the page shows the gadget's text
+`fail` is the action's failure, and the page shows the gadget's text
 alone. When the call itself failed, the page says "The gadget did not answer"
 and adds the cause.
 

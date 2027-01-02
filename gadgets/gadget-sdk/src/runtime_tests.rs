@@ -97,8 +97,8 @@ impl Gadget for Counter {
                 Cmd::none()
             }
             GadgetEvent::Msg(Msg::Dismiss) => Cmd::dismiss(),
-            GadgetEvent::Msg(Msg::Show(text)) => Cmd::show_message(text),
-            GadgetEvent::Msg(Msg::Both) => Cmd::batch([Cmd::dismiss(), Cmd::show_message("both")]),
+            GadgetEvent::Msg(Msg::Show(text)) => Cmd::fail(text),
+            GadgetEvent::Msg(Msg::Both) => Cmd::batch([Cmd::dismiss(), Cmd::fail("both")]),
             GadgetEvent::Msg(Msg::Reenter) => {
                 let inner = query::<Counter>(&QueryRequest::new("x"));
                 self.seen.push(format!("reenter:{:?}", inner.err()));
@@ -119,8 +119,8 @@ impl Gadget for Counter {
                 match id.as_str() {
                     "dismiss" => Cmd::dismiss(),
                     "open-settings" => Cmd::open_settings(),
-                    "fail" => Cmd::show_message("no network"),
-                    "both" => Cmd::batch([Cmd::open_settings(), Cmd::show_message("both")]),
+                    "fail" => Cmd::fail("no network"),
+                    "both" => Cmd::batch([Cmd::open_settings(), Cmd::fail("both")]),
                     _ => Cmd::none(),
                 }
             }
@@ -128,18 +128,16 @@ impl Gadget for Counter {
                 self.seen.push(format!("setting:{key}={value}"));
                 match key.as_str() {
                     "dismiss" => Cmd::dismiss(),
-                    "fail" => Cmd::show_message("the key is not valid"),
+                    "fail" => Cmd::fail("the key is not valid"),
                     _ => Cmd::none(),
                 }
             }
             GadgetEvent::SettingsAction(id) => {
                 self.seen.push(format!("settings-action:{id}"));
                 match id.as_str() {
-                    "settings_fail" => Cmd::show_message("clear failed"),
-                    "settings_blank" => Cmd::show_message("  "),
-                    "settings_twice" => {
-                        Cmd::batch([Cmd::show_message("first"), Cmd::show_message("second")])
-                    }
+                    "settings_fail" => Cmd::fail("clear failed"),
+                    "settings_blank" => Cmd::fail("  "),
+                    "settings_twice" => Cmd::batch([Cmd::fail("first"), Cmd::fail("second")]),
                     "settings_dismiss" => Cmd::dismiss(),
                     "settings_close" => Cmd::close_view(),
                     "settings_open_view" => {
@@ -149,9 +147,9 @@ impl Gadget for Counter {
                     "settings_set_query" => Cmd::set_query("q"),
                     "settings_select" => Cmd::select("k"),
                     "settings_extension" => Cmd::extension("x", Vec::new()),
-                    "settings_both" => Cmd::batch([Cmd::dismiss(), Cmd::show_message("both")]),
+                    "settings_both" => Cmd::batch([Cmd::dismiss(), Cmd::fail("both")]),
                     "settings_message_and_settings" => {
-                        Cmd::batch([Cmd::show_message("both"), Cmd::open_settings()])
+                        Cmd::batch([Cmd::fail("both"), Cmd::open_settings()])
                     }
                     "settings_reenter" => {
                         let inner = adapter::gadget_events_stats::<Counter>(
@@ -578,7 +576,7 @@ fn the_warn_of_a_dropped_message_says_what_the_message_said() {
     assert_eq!(
         warnings(),
         [
-            "Dropped the show-message effect at the setting change entry point: nothing there \
+            "Dropped the fail effect at the setting change entry point: nothing there \
              can act on it. It said: the key is not valid"
         ]
     );
@@ -620,7 +618,7 @@ fn the_host_honours_what_the_table_says_per_entry_point() {
         Effect::CloseView,
         Effect::OpenView(ViewRequest::named("v")),
         Effect::OpenSettings,
-        Effect::ShowMessage("m".into()),
+        Effect::Fail("m".into()),
         Effect::SetQuery("q".into()),
         Effect::Select("k".into()),
         Effect::Extension {
@@ -834,7 +832,7 @@ fn shown_messages(update: &wit_events::GadgetUpdate) -> Vec<&str> {
         .effects
         .iter()
         .filter_map(|effect| match effect {
-            WitEffect::ShowMessage(text) => Some(text.as_str()),
+            WitEffect::Fail(text) => Some(text.as_str()),
             _ => None,
         })
         .collect()
@@ -953,7 +951,7 @@ fn the_host_honours_a_message_and_open_settings_from_a_settings_action() {
         Effect::CloseView,
         Effect::OpenView(torchsnap_gadget_ui::ViewRequest::named("v")),
         Effect::OpenSettings,
-        Effect::ShowMessage("m".into()),
+        Effect::Fail("m".into()),
         Effect::SetQuery("q".into()),
         Effect::Select("k".into()),
         Effect::Extension {
@@ -1049,7 +1047,7 @@ fn the_harness_delivers_a_settings_action_and_hands_back_its_message() {
         &mut counter,
         GadgetEvent::SettingsAction("settings_fail".into()),
     );
-    assert_eq!(cmd.effects(), [Effect::ShowMessage("clear failed".into())]);
+    assert_eq!(cmd.effects(), [Effect::Fail("clear failed".into())]);
     let cmd = testing::update(
         &mut counter,
         GadgetEvent::SettingsAction("settings_plain".into()),
@@ -1156,7 +1154,7 @@ fn the_harness_fails_a_test_when_a_catalog_action_cannot_be_decoded_again() {
 }
 
 #[test]
-#[should_panic(expected = "show_message")]
+#[should_panic(expected = "fail")]
 fn the_harness_fails_a_test_when_an_action_shows_a_message_next_to_another_effect() {
     fakes_fresh();
     let mut gadget = testing::start::<Counter>().expect("starts");
@@ -1164,7 +1162,7 @@ fn the_harness_fails_a_test_when_an_action_shows_a_message_next_to_another_effec
 }
 
 #[test]
-#[should_panic(expected = "show_message")]
+#[should_panic(expected = "fail")]
 fn the_harness_fails_a_test_when_a_shortcut_shows_a_message_next_to_another_effect() {
     fakes_fresh();
     let mut gadget = testing::start::<Counter>().expect("starts");
@@ -1176,7 +1174,7 @@ fn the_harness_lets_a_shortcut_show_a_message_alone() {
     fakes_fresh();
     let mut gadget = testing::start::<Counter>().expect("starts");
     let cmd = testing::update(&mut gadget, GadgetEvent::Shortcut("fail".into()));
-    assert_eq!(cmd.effects(), [Effect::ShowMessage("no network".into())]);
+    assert_eq!(cmd.effects(), [Effect::Fail("no network".into())]);
 }
 
 #[test]
@@ -1184,7 +1182,7 @@ fn the_harness_lets_an_action_show_a_message_alone() {
     fakes_fresh();
     let mut gadget = testing::start::<Counter>().expect("starts");
     let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Show("boom".into())));
-    assert_eq!(cmd.effects(), [Effect::ShowMessage("boom".into())]);
+    assert_eq!(cmd.effects(), [Effect::Fail("boom".into())]);
 }
 
 #[test]
@@ -1346,7 +1344,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
         Effect::CloseView,
         Effect::OpenView(ViewRequest::named("v")),
         Effect::OpenSettings,
-        Effect::ShowMessage("m".into()),
+        Effect::Fail("m".into()),
         Effect::SetQuery("q".into()),
         Effect::Select("k".into()),
         Effect::RerunQuery,
@@ -1368,7 +1366,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
             "dismiss",
             "open-view",
             "open-settings",
-            "show-message",
+            "fail",
             "rerun-query",
             "report-problem",
             "clear-problem"
@@ -1379,7 +1377,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
         [
             "open-view",
             "open-settings",
-            "show-message",
+            "fail",
             "rerun-query",
             "report-problem",
             "clear-problem"
@@ -1389,7 +1387,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
         honoured_by(Entry::SettingsAction),
         [
             "open-settings",
-            "show-message",
+            "fail",
             "rerun-query",
             "report-problem",
             "clear-problem"
@@ -1399,7 +1397,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
         honoured_by(Entry::Task),
         [
             "dismiss",
-            "show-message",
+            "fail",
             "rerun-query",
             "report-problem",
             "clear-problem"

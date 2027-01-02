@@ -120,7 +120,7 @@ impl Gadget for Probe {
             GadgetEvent::Msg(Msg::Chain(n)) => Cmd::task("chain", async move { Msg::Chain(n - 1) }),
             GadgetEvent::Msg(Msg::Cancel(key)) => Cmd::cancel(key),
             GadgetEvent::Msg(Msg::Dismiss) => Cmd::dismiss(),
-            GadgetEvent::Msg(Msg::Show(text)) => Cmd::show_message(text),
+            GadgetEvent::Msg(Msg::Show(text)) => Cmd::fail(text),
             GadgetEvent::Msg(Msg::Refresh) => Cmd::rerun_query(),
             GadgetEvent::Msg(Msg::Problem(text)) => Cmd::report_problem(text),
             GadgetEvent::Msg(Msg::Ticking(on)) => {
@@ -151,23 +151,18 @@ impl Gadget for Probe {
                 );
                 Msg::Fetched(1)
             }),
-            GadgetEvent::Msg(Msg::Pair) => Cmd::batch([
-                Cmd::extension("later", Vec::new()),
-                Cmd::show_message("kept"),
-            ]),
+            GadgetEvent::Msg(Msg::Pair) => {
+                Cmd::batch([Cmd::extension("later", Vec::new()), Cmd::fail("kept")])
+            }
             GadgetEvent::Msg(Msg::Settings) => Cmd::none(),
             GadgetEvent::SettingsAction(item) if item == "quiet" => Cmd::none(),
             GadgetEvent::SettingsAction(item) => {
                 note(format!("settings action {item}"));
-                Cmd::batch([
-                    Cmd::show_message("first"),
-                    Cmd::show_message("second"),
-                    Cmd::dismiss(),
-                ])
+                Cmd::batch([Cmd::fail("first"), Cmd::fail("second"), Cmd::dismiss()])
             }
             GadgetEvent::SettingChanged { key, .. } => {
                 note(format!("setting {key}"));
-                Cmd::batch([Cmd::rerun_query(), Cmd::show_message("not here")])
+                Cmd::batch([Cmd::rerun_query(), Cmd::fail("not here")])
             }
             _ => Cmd::none(),
         }
@@ -228,7 +223,7 @@ fn effect_names(update: &GadgetUpdate) -> Vec<&'static str> {
         .iter()
         .map(|effect| match effect {
             WitEffect::Dismiss => "dismiss",
-            WitEffect::ShowMessage(_) => "show-message",
+            WitEffect::Fail(_) => "fail",
             WitEffect::RerunQuery => "rerun-query",
             WitEffect::ReportProblem(_) => "report-problem",
             WitEffect::ClearProblem => "clear-problem",
@@ -434,7 +429,7 @@ fn effects_of_all_events_come_back_in_order_and_only_the_honoured_ones() {
     ]);
 
     // The setting handler asked for rerun-query (kept) and
-    // show-message (dropped: a setting change has no one to show it to).
+    // fail (dropped: a setting change has no one to show it to).
     assert_eq!(
         effect_names(&result),
         ["rerun-query", "rerun-query", "report-problem"]
@@ -453,14 +448,14 @@ fn a_settings_action_hands_the_host_every_message_and_drops_a_dismiss() {
             .effects
             .iter()
             .filter_map(|effect| match effect {
-                WitEffect::ShowMessage(text) => Some(text.as_str()),
+                WitEffect::Fail(text) => Some(text.as_str()),
                 _ => None,
             })
             .collect::<Vec<_>>(),
         ["first", "second"]
     );
     // `Dismiss` has no meaning in the settings window: dropped by the gate.
-    assert_eq!(effect_names(&result), ["show-message", "show-message"]);
+    assert_eq!(effect_names(&result), ["fail", "fail"]);
 }
 
 #[test]
@@ -635,9 +630,7 @@ fn a_lone_event_that_finds_no_gadget_leaves_the_held_effects_for_the_next_update
 #[test]
 fn held_effects_do_not_become_the_effects_of_a_lone_settings_action() {
     let _gadget = fresh();
-    runtime::hold(vec![torchsnap_gadget_ui::Effect::ShowMessage(
-        "held".into(),
-    )]);
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::Fail("held".into())]);
 
     let answer = update(vec![Wit::SettingsAction("quiet".into())]);
 
@@ -646,7 +639,7 @@ fn held_effects_do_not_become_the_effects_of_a_lone_settings_action() {
         "the held message would show as the failure of the action: {:?}",
         effect_names(&answer)
     );
-    assert_eq!(effect_names(&update(Vec::new())), ["show-message"]);
+    assert_eq!(effect_names(&update(Vec::new())), ["fail"]);
 }
 
 #[test]
@@ -698,7 +691,7 @@ fn an_unknown_extension_travels_beside_the_effects_of_its_command_in_order() {
     let update = update(vec![action(&Msg::Pair)]);
     assert!(matches!(
         update.effects.as_slice(),
-        [WitEffect::Extension(extension), WitEffect::ShowMessage(text)]
+        [WitEffect::Extension(extension), WitEffect::Fail(text)]
             if extension.kind == "later" && text == "kept"
     ));
 }
@@ -710,7 +703,7 @@ fn the_effects_of_a_two_event_batch_follow_each_other() {
         action(&Msg::Show("a".into())),
         action(&Msg::Show("b".into())),
     ]);
-    assert_eq!(effect_names(&update), ["show-message", "show-message"]);
+    assert_eq!(effect_names(&update), ["fail", "fail"]);
 }
 
 #[test]

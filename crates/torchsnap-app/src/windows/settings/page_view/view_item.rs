@@ -253,14 +253,14 @@ impl PageView {
                 }
                 let first = effects
                     .iter()
-                    .position(|effect| matches!(effect, Effect::ShowMessage(_)))
+                    .position(|effect| matches!(effect, Effect::Fail(_)))
                     .map(|at| effects.remove(at));
                 unseen_messages::drop_messages(
                     gadget,
                     &mut effects,
                     "the page shows the first message of a call",
                 );
-                if let Some(Effect::ShowMessage(text)) = first {
+                if let Some(Effect::Fail(text)) = first {
                     self.actions.entry(pos).or_default().message = Some(Message {
                         text,
                         fading: false,

@@ -228,7 +228,7 @@ impl Gadget for SystemCommandsGadget {
             Msg::Ended {
                 command,
                 failure: Some(why),
-            } => Cmd::show_message(format!("{} failed: {why}", entry_of(command).title)),
+            } => Cmd::fail(format!("{} failed: {why}", entry_of(command).title)),
         }
     }
 

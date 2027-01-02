@@ -281,7 +281,7 @@ pub trait Gadget: Send + Sync {
 
     /// Runs the action item `item` of the gadget's settings page, for the
     /// click `stamp` stands for. A gadget whose page has such items answers
-    /// them here, and a `show-message` is the action's failure.
+    /// them here, and a `fail` is the action's failure.
     fn settings_action(
         &self,
         item: &str,

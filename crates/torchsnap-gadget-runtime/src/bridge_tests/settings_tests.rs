@@ -75,7 +75,7 @@ fn a_settings_action_that_shows_a_message_answers_with_it() {
 
     assert_eq!(
         outcome.effects,
-        [Effect::ShowMessage("the action failed".to_owned())]
+        [Effect::Fail("the action failed".to_owned())]
     );
 }
 
@@ -102,7 +102,7 @@ fn a_setting_change_reaches_the_gadget_as_an_event_of_its_lane() {
 
 #[test]
 fn a_settings_action_hands_all_its_effects_to_the_host_under_its_call() {
-    let message = |text: &str| Effect::ShowMessage(text.to_owned());
+    let message = |text: &str| Effect::Fail(text.to_owned());
     for (item, effects) in [
         (
             "problem",

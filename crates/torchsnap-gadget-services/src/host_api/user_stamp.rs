@@ -19,7 +19,7 @@ pub struct UserStamp {
 impl UserStamp {
     /// How long an interaction lends its stamp to the requests it caused:
     /// the longest a gadget's command may run, so any request's result can
-    /// still `show-message` or `dismiss`. The launcher acts on those only
+    /// still `fail` or `dismiss`. The launcher acts on those only
     /// while it is shown and no later interaction happened, which keeps a
     /// late one from reaching a launcher the user went on in. An open or a
     /// clipboard write reaches the user wherever they are by then, so those

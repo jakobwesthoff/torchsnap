@@ -630,5 +630,5 @@ fn a_retry_without_an_earlier_import_opens_the_file_panel() {
 fn an_action_the_gadget_does_not_declare_shows_a_message() {
     let mut gadget = started();
     let cmd = testing::update(&mut gadget, GadgetEvent::SettingsAction("nope".to_owned()));
-    assert!(matches!(cmd.effects().as_slice(), [Effect::ShowMessage(_)]));
+    assert!(matches!(cmd.effects().as_slice(), [Effect::Fail(_)]));
 }

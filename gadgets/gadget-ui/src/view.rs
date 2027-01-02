@@ -52,7 +52,7 @@ pub trait View: Sized + 'static {
 
     /// Build the model. Runs again when the view stack goes back to this
     /// view, so it must be cheap; that rebuild carries no user stamp and
-    /// the host drops every effect from it but `show_message`. `Err` opens
+    /// the host drops every effect from it but `fail`. `Err` opens
     /// nothing, and the host shows the text with the gadget's name.
     fn open(
         context: &Self::Context,

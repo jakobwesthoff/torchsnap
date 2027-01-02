@@ -779,7 +779,7 @@ pub fn answer_metadata<G: Gadget>(
 /// The user answers the file panel `pick` names: they chose a file,
 /// cancelled (`Ok(None)`), or the host failed the pick. As in the host, the
 /// answer no longer counts as following a user action, so a `dismiss` or a
-/// `show-message` after it fails the test.
+/// `fail` after it fails the test.
 pub fn answer_pick<G: Gadget>(
     gadget: &mut TestGadget<G>,
     pick: impl RequestPick,
@@ -810,7 +810,7 @@ pub fn answer_dark_mode<G: Gadget>(
 /// The host listed what `pick` (`"application"`, `"settings-pane"` or its
 /// position) asked for, or reported a failure. As in the host, the list
 /// does not count as following a user action, so a `dismiss` or a
-/// `show-message` after it fails the test.
+/// `fail` after it fails the test.
 pub fn answer_launchables<G: Gadget>(
     gadget: &mut TestGadget<G>,
     pick: impl RequestPick,
@@ -1005,7 +1005,7 @@ pub(super) fn fail_on_drops(dropped: &[Dropped]) {
     }
 }
 
-/// The `show_message` of a result action, a shortcut or a settings action is
+/// The `fail` of a result action, a shortcut or a settings action is
 /// its failure, and a failed action carries no other effect. A message next
 /// to another effect loses one of the two on the host, so the test fails
 /// instead of passing on an effect the user never gets.
@@ -1013,18 +1013,18 @@ fn fail_on_a_message_beside_effects(effects: &[torchsnap_gadget_ui::Effect]) {
     use torchsnap_gadget_ui::Effect;
     let has_message = effects
         .iter()
-        .any(|effect| matches!(effect, Effect::ShowMessage(_)));
+        .any(|effect| matches!(effect, Effect::Fail(_)));
     if !has_message {
         return;
     }
     let others: Vec<&str> = effects
         .iter()
-        .filter(|effect| !matches!(effect, Effect::ShowMessage(_)))
+        .filter(|effect| !matches!(effect, Effect::Fail(_)))
         .map(Effect::name)
         .collect();
     assert!(
         others.is_empty(),
-        "the action returned a show_message next to the {} effect: the host shows the message \
+        "the action returned a fail next to the {} effect: the host shows the message \
          as the action's failure and drops every other effect, so return the message alone",
         others.join(", ")
     );

@@ -120,11 +120,7 @@ fn a_failed_action_shows_its_message() {
 
     assert_eq!(run_row(&running.host, &entry), ActionAnswer::KeepOpen);
 
-    assert!(
-        heard(&running, "show-message"),
-        "{:?}",
-        running.services.calls()
-    );
+    assert!(heard(&running, "fail"), "{:?}", running.services.calls());
     running.host.disable_all();
 }
 

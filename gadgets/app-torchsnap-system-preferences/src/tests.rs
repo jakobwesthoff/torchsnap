@@ -130,7 +130,7 @@ fn a_page_that_does_not_open_says_why() {
 
     let ran = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Open("a1".to_owned())));
 
-    let [Effect::ShowMessage(why)] = &ran.effects()[..] else {
+    let [Effect::Fail(why)] = &ran.effects()[..] else {
         panic!("one message: {:?}", ran.effects());
     };
     assert!(

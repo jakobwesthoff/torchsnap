@@ -294,7 +294,7 @@ impl View for Page {
             }),
             PageMsg::Dismiss => Cmd::dismiss(),
             PageMsg::OpenSettings => Cmd::open_settings(),
-            PageMsg::Say => Cmd::show_message("fetched"),
+            PageMsg::Say => Cmd::fail("fetched"),
             PageMsg::Chain(0) => Cmd::none(),
             PageMsg::Chain(links) => Cmd::task("chain", async move { PageMsg::Chained(links - 1) }),
             PageMsg::Chained(left) => {
