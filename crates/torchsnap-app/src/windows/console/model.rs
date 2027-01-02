@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use crate::tokens::GADGET_DOT_COUNT;
+use crate::windows::tokens::GADGET_DOT_COUNT;
 use futures::StreamExt as _;
 use gpui::{Context, Entity, EventEmitter, Subscription, Task};
 use torchsnap_base::console::{Batch, Level, OpId, Record, Row, Source, ThreadKey, View};

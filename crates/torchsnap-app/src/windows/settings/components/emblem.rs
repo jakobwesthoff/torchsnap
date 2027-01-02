@@ -29,7 +29,7 @@ use torchsnap_ui::theme::{self, Theme};
 use torchsnap_ui_kit::tokens::TextSize;
 
 use crate::services::opener_jobs::OpenerJobs;
-use crate::tokens::AppColors;
+use crate::windows::tokens::AppColors;
 
 /// What the emblem opens.
 pub const WEBSITE: &str = "https://torchsnap.app/";

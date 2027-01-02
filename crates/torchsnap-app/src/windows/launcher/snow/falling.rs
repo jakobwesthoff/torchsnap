@@ -12,7 +12,7 @@ use gpui::{
 };
 
 use super::noise::Noise;
-use crate::tokens::AppColors;
+use crate::windows::tokens::AppColors;
 
 const FLAKES: i32 = 90;
 /// Every so many flakes one falls in front of the figure.

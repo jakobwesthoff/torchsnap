@@ -47,7 +47,7 @@ use crate::ports::console::ConsolePort;
 use crate::shell::chrome::window_chrome;
 use crate::shell::registry;
 use crate::shell::spec::WindowId;
-use crate::tokens::AppColors;
+use crate::windows::tokens::AppColors;
 
 /// The height a row has before it is measured. Rows run from one line to
 /// a few, and the list's scroll range is made of this value for every

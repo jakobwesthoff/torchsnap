@@ -29,7 +29,7 @@ use torchsnap_ui::theme::{self, Colors, IconStep, Metrics};
 use torchsnap_ui_kit::components::ButtonKind;
 use torchsnap_ui_kit::tokens::{Color, TextSize};
 
-use crate::tokens::AppColors;
+use crate::windows::tokens::AppColors;
 
 use crate::windows::console::model::{ConsoleModel, Details};
 

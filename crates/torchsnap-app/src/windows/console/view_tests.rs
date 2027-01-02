@@ -1584,7 +1584,7 @@ fn each_level_pill_is_drawn_in_its_levels_colour(cx: &mut TestAppContext) {
     let (handle, visual) = window(cx);
     visual.run_until_parked();
 
-    let colors = visual.update(|_, cx| crate::tokens::AppColors::of(cx));
+    let colors = visual.update(|_, cx| crate::windows::tokens::AppColors::of(cx));
     let shown = |visual: &mut VisualTestContext, level: Level| {
         handle
             .read_with(visual, |window, cx| {

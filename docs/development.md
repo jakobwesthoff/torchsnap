@@ -547,7 +547,7 @@ The colour scan fails on `rgb(`, `hsla(` and the like, and on struct
 literals of `Hsla` and `Rgba`, in the app, ui and platform crates.
 Colours come from the theme, also in tests. The exceptions are the
 theme itself under `crates/torchsnap-ui/src/theme/` and the app's
-`src/tokens.rs`, which holds the few colours only the app uses.
+`src/windows/tokens.rs`, which holds the few colours only the app uses.
 
 The rustdoc step fails on any warning, such as a broken doc link or
 text in angle brackets that rustdoc reads as an HTML tag. Write such
