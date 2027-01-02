@@ -17,8 +17,8 @@ crate also registers shortcuts with the system, so `objc2-app-kit` on
 macOS and `x11rb` on Linux reach the core crates with it.
 
 Core parses, compares and hands on the value, and makes no system call
-through it. Three reviews compared the ways to remove the dependency. The
-smallest one needs a further method between core and the app. It would
+through it. The smallest way to remove the dependency needs a further method
+between core and the app. It would
 change nothing for the user, and the app links `global-hotkey` in any
 case. On macOS the core crates would still get `security-framework` and
 `core-foundation` through `reqwest`.

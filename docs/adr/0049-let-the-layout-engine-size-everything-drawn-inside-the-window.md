@@ -19,9 +19,8 @@ width of the whole split, so the facts were estimated in one column and
 the room came out 50 points short. The tests passed a room of their own
 and did not see it.
 
-A review of `torchsnap-app` and `torchsnap-ui` found 18 places where a
-view element gets a size from arithmetic where the layout engine can
-produce it: a room handed down and capped by (the gadget detail, the
+In `torchsnap-app` and `torchsnap-ui`, 18 places give a view element a size
+from arithmetic where the layout engine can produce it: a room handed down and capped by (the gadget detail, the
 split's upper part, images, scroll areas, the code block), a card height
 summed from constants and passed down as a fixed height, and two small
 offsets.

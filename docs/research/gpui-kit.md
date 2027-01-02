@@ -12,12 +12,11 @@ field can't move as things are, because the Kit's text field lacks two things it
 needs. Section 8 lists what would change this verdict. Read it first when the
 question comes up again.
 
-Researched on 2026-12-31, Torchsnap `5a4f3c52c` against GPUI Kit 1.2.0. Three
-reviewers answered the same questions independently and without knowing what we
-had decided before, and all three came to this verdict. Statements marked
-_(estimate)_ come from reading the code, as nobody ported a component to this
-version. _(not tried)_ marks what follows from the code but was never run. Paths
-that start with `kit:` are in the Kit's repository [1], below `crates/`.
+Researched on 2026-12-31, Torchsnap `5a4f3c52c` against GPUI Kit 1.2.0.
+Statements marked _(estimate)_ come from reading the code, as nobody ported a
+component to this version. _(not tried)_ marks what follows from the code but
+was never run. Paths that start with `kit:` are in the Kit's repository [1],
+below `crates/`.
 
 ## 1. What GPUI Kit is
 
@@ -113,13 +112,13 @@ moves.
 | Styled components with their look | 1,200 to 3,100 | 3 to 7 % |
 | The text field on top, once it can move | about 1,100 more | 2 % |
 
-The reviewers' estimates differ mainly in how much of a component is look. One
-of them goes up to 4,700 lines for moving everything, including the text field
-and the Markdown view. The table leaves those two out, as they can't move as
-they are, and the author of that estimate expects its lower end. The number of
-test lines that could go is even less certain. The reviewers expect between
-1,500 and 6,500 of about 29,700 lines, as most tests describe what a user gets,
-and a wrapper around a Kit component has to keep the same promises.
+The ranges are wide mainly because it is a judgement how much of a component is
+look. The table leaves out the text field and the Markdown view, as they can't
+move as they are. The highest estimate for moving everything, those two
+included, is 4,700 lines, and its lower end is the likelier. The number of test
+lines that could go is even less certain: between 1,500 and 6,500 of about
+29,700 lines, as most tests describe what a user gets, and a wrapper around a
+Kit component has to keep the same promises.
 
 Fewer lines of ours don't mean less code to understand. When something breaks,
 we have to read the code that does the work, whoever wrote it:
@@ -146,7 +145,7 @@ or in addition:
 | Typing the first letters of an entry in an open select | Nice to have and small to build |
 | Tables, charts, a code editor, a date picker | No use for them today |
 
-The reviewers found nothing that Torchsnap needs today and only the Kit has.
+Nothing that Torchsnap needs today is only in the Kit.
 
 ## 5. What it would cost
 
@@ -220,8 +219,8 @@ still at 0.x, so each of its releases can mean work on our 17,000 lines that the
 Kit's team would otherwise do for its part.
 
 We still stay, for two reasons. The part this argument is about, the search
-field, is the one that can't move. And neither the reviewers nor our todos name
-a bug in the editing of our field that the Kit has already solved.
+field, is the one that can't move. And our todos name no bug in the editing of
+our field that the Kit has already solved.
 
 ## 8. When to look at this again
 
@@ -253,8 +252,8 @@ components to version 0.8.1 as a trial, and on the 24th we reviewed version
 
 The trial also moved the search input to the Kit. Our part shrank from 1,109 to
 about 240 lines, but keys had to be bound again, pasting needed a hook, and the
-placeholder's colour could not be matched. The review does not mention the two
-gaps of section 2.
+placeholder's colour could not be matched. ADR 33 names neither of the two gaps
+of section 2.
 
 The decision in ADR 33 stays as it is.
 

@@ -916,7 +916,7 @@ released copy.
 Before 1.0 a new minor is a hard cut (ADR 0026): across it the check asks
 for no entries in `accepted-breaks.toml`.
 
-## Planned after the conversion
+## Planned
 
 - `input` (text field) and `slider` as primitives. Their state lives in
   the host; the gadget gets the value as an event. An `input` takes focus

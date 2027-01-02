@@ -8,8 +8,7 @@ WASM gadget, and which host API it would need.
 
 Researched 2026-10-03 against Torchsnap `82df0c9` on macOS 27.0 (arm64).
 Statements marked _(unverified)_ come from one source that could not be
-checked further. The user's decisions on the open questions are in
-section 9.
+checked further. The decisions on the open questions are in section 9.
 
 ---
 
@@ -384,7 +383,7 @@ list lid, power button and Start menu. For logind's `sleep` inhibitor in
 | C11 | Closed-lid mode | `pmset disablesleep`, admin rights or a sudoers rule, a persisted marker and launch-time recovery | macOS only | No; needs a privileged host path |
 
 C1 to C5 and C8 cover what the gadget does with Amphetamine today. C6 is
-the jiggle the user asked to keep in mind. C7, C9, C10 and C11 exist in
+the jiggle. C7, C9, C10 and C11 exist in
 other tools (Amphetamine Triggers and Enhancer; Vorssaint's automatic
 sessions, screen-lock pause, battery limit and closed-lid mode;
 KeepingYouAwake battery and Low Power Mode monitors; GNOME Caffeine
@@ -421,7 +420,8 @@ does not block them later.
   (ADR 0056; the cron schedules with their one-minute minimum, ADR 0016,
   are gone), and a gadget cannot push to the UI on its own.
 - App quit runs `GadgetHost::disable_all()` from `RunEvent::Exit`.
-- The strategy document's decision log (2026-04-05) keeps gadgets native
+- The decision log of `docs/strategy/Selfcontained-Gadget-System.md` (at
+  `82df0c9`, row of 2026-04-05) keeps gadgets native
   when they need "deep platform APIs or host operations", and plans to
   remove the native gadget system once the rest is converted.
 - Platform code follows ADR 0002: a trait per concern under
@@ -443,9 +443,9 @@ it the handle, which the host releases (C3).
 
 Under B a session ends when the gadget is disabled, updated or
 reinstalled, and when Torchsnap quits or restarts. Today the Amphetamine
-session survives all of these, because Amphetamine owns it. The user
-accepted ending with Torchsnap for the first version (2026-10-03); the
-gadget's UI or documentation has to say so.
+session survives all of these, because Amphetamine owns it. Ending with
+Torchsnap is accepted for the first version (2026-10-03); the gadget's UI or
+documentation has to say so.
 
 Other gadgets can use the same interface (for example to keep the Mac
 awake during a long operation). On macOS each holder gets its own
@@ -463,7 +463,7 @@ Assessment: B fits the stated constraints. The mechanism (C1 to C4, C6)
 is a deep platform API and lives in the host, which matches the strategy
 log; the launcher behavior (C8) stays in the gadget, which matches the
 plan to retire native gadgets. Option C would move C8-adjacent decisions
-into the host. The user chose option B on 2026-10-03.
+into the host. Option B was chosen on 2026-10-03.
 
 ### 7.3 Host layering for option B
 
@@ -497,8 +497,8 @@ platform/            PowerManagement trait (ADR 0002)
   the store drop all release it without a new list), or the service tracks
   handle reps like `sql_handle_reps`.
 - Release on trap (proposal): when a guest call fails, the service
-  releases that gadget's locks, or the host disables the gadget (the
-  general fix in the todo linked in section 7.1 would cover this). A bounded
+  releases that gadget's locks, or the host turns the gadget off (which ADR
+  0012 has it do, section 7.1). A bounded
   OS timeout on macOS is a second safety net, with the same sleep caveat.
   Without one of these, a trapped gadget's infinite lock stays held with no
   launcher entry to end it until the gadget is disabled or Torchsnap quits
@@ -611,7 +611,7 @@ The Amphetamine backend is removed (section 9).
 
 ## 9. Decisions and open questions
 
-Decided by the user on 2026-10-03:
+Decided on 2026-10-03:
 
 | Question | Decision |
 |---|---|
@@ -629,7 +629,7 @@ Decided by the user on 2026-10-03:
 Still open:
 
 - Does an IOKit assertion timeout count time the Mac spends asleep? Needs
-  a test with a sleep cycle; the user agreed to run it.
+  a test with a sleep cycle.
 - Jiggle on Wayland: accept the portal dialog, or leave Wayland out?
   Decided when the Linux port starts.
 - Does `PreventSystemSleep` keep a MacBook awake with the lid closed on AC

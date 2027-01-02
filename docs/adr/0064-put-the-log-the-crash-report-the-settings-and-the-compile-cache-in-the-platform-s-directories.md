@@ -32,8 +32,7 @@ not follow it:
   gadget's WASM when missing.
 - `crash.log` and its marker `crash.seen` lay in the app data directory.
 
-The survey of what a first Linux release lacks found these on
-2026-12-10.
+These were found on 2026-12-10.
 
 ## Decision
 
