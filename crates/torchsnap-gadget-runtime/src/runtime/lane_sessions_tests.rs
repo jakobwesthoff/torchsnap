@@ -1936,3 +1936,42 @@ fn settings_sessions_count_against_the_cap_of_sessions() {
         "the cap holds for the launcher's view too"
     );
 }
+
+// ---- effects ----
+
+#[test]
+fn a_view_call_parts_its_effects_into_the_views_the_hosts_and_the_dropped() {
+    let mut sessions = one_open();
+    sessions.send(SessionId(1), tick("t"), None);
+    let work = sessions.take_work(SessionId(1)).expect("the update");
+    let outcome = SessionOutcome {
+        reply: Ok(SessionReply {
+            effects: vec![
+                Effect::ReportProblem("lost".into()),
+                Effect::CloseView,
+                Effect::Dismiss,
+                Effect::RerunQuery,
+                Effect::Fail("no disk".into()),
+                Effect::ClearProblem,
+            ],
+            ..SessionReply::default()
+        }),
+        ..ok()
+    };
+
+    let finished = sessions.finish(SessionId(1), &work, Ok(Some(outcome)), false);
+
+    let Some((_, ViewMessage::Update { effects, .. })) = finished.message else {
+        panic!("an update");
+    };
+    assert_eq!(effects, [Effect::CloseView, Effect::Fail("no disk".into())]);
+    assert_eq!(
+        finished.gadget_effects,
+        [
+            Effect::ReportProblem("lost".into()),
+            Effect::RerunQuery,
+            Effect::ClearProblem
+        ]
+    );
+    assert_eq!(finished.dropped_effects.dropped, [Effect::Dismiss]);
+}

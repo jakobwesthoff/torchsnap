@@ -7,8 +7,8 @@
 //
 // `GadgetLane` queues and merges events and knows nothing of
 // wasmtime. This module is its target over a real instance: it
-// feeds the events to `gadget-events.update`, and judges what a
-// call that nobody waits for answers. It also connects the
+// feeds the events to `gadget-events.update`, and sorts the
+// effects of a call that nobody waits for. It also connects the
 // instance's request table to the lane, so a finished request
 // becomes a `Completed` event.
 // =========================================================
@@ -19,14 +19,14 @@ use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::caps::ClipboardWatchCap;
 use torchsnap_gadget_services::host_api::gadget_status::HostNotes;
 
-use torchsnap_gadget_ui::Effect;
+use torchsnap_gadget_ui::{CallOrigin, Effect};
 
 use crate::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use crate::bindings::outcome_of;
 use crate::bindings::torchsnap::gadget::tree::Tree;
-use torchsnap_base::console::{Level, Log, OpId};
+use torchsnap_base::console::{Level, Log, OpId, urls_without_secrets};
 
-use super::judge::{Dropped, NO_MEANING, judge_background};
+use super::dropped_effects::{NO_MEANING, by_kind, failures_of, record_dropped};
 use super::runtime::WasmGadgetInstance;
 use super::runtime::clock::Clock;
 use super::runtime::instance::Traced;
@@ -281,6 +281,18 @@ impl GuestTarget {
 }
 
 impl GuestTarget {
+    /// The user interaction a background call descends from, while it is
+    /// recent, and with it the call's origin: a `dismiss` or a `fail` is then
+    /// the answer to what the user just did.
+    fn background_origin(&self, events: &[Queued]) -> (Option<UserStamp>, CallOrigin) {
+        let stamp = call_stamp(events).filter(|stamp| stamp.is_alive(self.clock.now()));
+        let origin = match stamp {
+            Some(_) => CallOrigin::StampedTask,
+            None => CallOrigin::Background,
+        };
+        (stamp, origin)
+    }
+
     /// Hands the effects of `call` to the gadget's slot. A gadget torn down
     /// meanwhile has none, and then the record is all that is left of a
     /// message.
@@ -292,7 +304,7 @@ impl GuestTarget {
         match self.links.upgrade() {
             Some(links) => links.honour(stamp, effects),
             None => {
-                Dropped::messages_of(&effects).record(console, call, TORN_DOWN);
+                record_dropped(console, call, TORN_DOWN, &failures_of(&effects));
                 self.debug(TORN_DOWN);
             }
         }
@@ -546,8 +558,8 @@ impl LaneTarget for GuestTarget {
         };
         self.apply_subscriptions(update, op);
         // An action, a shortcut or a settings action runs alone and its
-        // effects go back to the caller that waits for it, who judges them
-        // as the entry point they came from.
+        // effects go back to the caller that waits for it, who knows the
+        // entry point they came from.
         if let [only] = events
             && matches!(
                 only.event,
@@ -557,17 +569,19 @@ impl LaneTarget for GuestTarget {
             return;
         }
 
-        let stamp = call_stamp(events).filter(|stamp| stamp.is_alive(self.clock.now()));
-        let effects = outcome_of(update.effects.clone(), &self.console, op).effects;
-        let judged = judge_background(stamp.is_some(), effects);
-        judged
-            .dropped
-            .record(&console, "a background call", NO_MEANING);
-        self.hand_on(&console, "a background call", stamp, judged.honoured);
+        const CALL: &str = "a background call";
+        let (stamp, origin) = self.background_origin(events);
+        let (allowed, dropped): (Vec<_>, Vec<_>) =
+            outcome_of(update.effects.clone(), &self.console, op)
+                .effects
+                .into_iter()
+                .partition(|effect| effect.allowed_from(origin));
+        record_dropped(&console, CALL, NO_MEANING, &dropped);
+        self.hand_on(&console, CALL, stamp, allowed);
     }
 
     /// An action, shortcut or settings action whose caller stopped waiting
-    /// answered after all. Its effects are judged as a background call's
+    /// answered after all. Its effects count as a background call's
     /// under the call's stamp: a footer line or a dismiss still reaches a
     /// launcher the user has not touched since, the gadget-wide effects
     /// apply, and what has no meaning without the caller goes. One record
@@ -601,21 +615,28 @@ impl LaneTarget for GuestTarget {
                 return;
             }
         };
-        let stamp = call_stamp(events).filter(|stamp| stamp.is_alive(self.clock.now()));
-        let effects = outcome_of(update.effects, &self.console, op).effects;
-        let judged = judge_background(stamp.is_some(), effects);
-        let applied: Vec<&str> = judged.honoured.iter().map(Effect::name).collect();
-        let dropped: Vec<&str> = judged.dropped.names().collect();
+        let (stamp, origin) = self.background_origin(events);
+        let (allowed, dropped): (Vec<_>, Vec<_>) = outcome_of(update.effects, &self.console, op)
+            .effects
+            .into_iter()
+            .partition(|effect| effect.allowed_from(origin));
+        let said = match failures_of(&dropped).first() {
+            Some(Effect::Fail(text)) => {
+                format!("; the dropped message said: {}", urls_without_secrets(text))
+            }
+            _ => String::new(),
+        };
+        let applied: Vec<&str> = allowed.iter().map(Effect::name).collect();
+        let dropped: Vec<&str> = by_kind(&dropped)
+            .into_iter()
+            .map(|(first, _)| first.name())
+            .collect();
         let list = |names: &[&str]| {
             if names.is_empty() {
                 "none".to_owned()
             } else {
                 names.join(", ")
             }
-        };
-        let said = match judged.dropped.text() {
-            Some(text) => format!("; the dropped message said: {text}"),
-            None => String::new(),
         };
         torchsnap_base::record!(
             console,
@@ -626,7 +647,7 @@ impl LaneTarget for GuestTarget {
             list(&applied),
             list(&dropped)
         );
-        self.hand_on(&console, "a late answer", stamp, judged.honoured);
+        self.hand_on(&console, "a late answer", stamp, allowed);
     }
 
     fn deliver(&self, id: RequestId) -> bool {
@@ -695,7 +716,7 @@ impl LaneTarget for GuestTarget {
             .with_op(op)
             .with_thread(session_thread(session));
         let ViewDrops { call, why, dropped } = drops;
-        dropped.record(&console, &format!("a view's {call}"), why);
+        record_dropped(&console, &format!("a view's {call}"), why, dropped);
     }
 
     fn warn(&self, message: &str) {

@@ -124,7 +124,7 @@ fn a_settings_action_hands_all_its_effects_to_the_host_under_its_call() {
 
         assert_eq!(outcome.effects, effects, "{item}");
         assert!(outcome.op.is_some(), "{item}");
-        // The host judges the answer of a call the user started, so nothing
+        // The host ends a call the user started, so nothing
         // of it is carried out or dropped here.
         assert!(receiver.try_recv().is_err(), "{item}");
         assert_eq!(effect_warnings(&collector), Vec::<String>::new(), "{item}");

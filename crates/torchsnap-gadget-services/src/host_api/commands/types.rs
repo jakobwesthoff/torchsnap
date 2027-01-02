@@ -28,8 +28,8 @@ use crate::host_api::entry_icon::EntryIcon;
 pub use torchsnap_gadget_ui::{Effect, ViewRequest};
 
 /// What a gadget's `execute` and `handle_shortcut` return: the
-/// effects on the gadget's own UI, which the host judges by the entry
-/// point they came from.
+/// effects on the gadget's own UI. Which of them the host carries out
+/// depends on the entry point they came from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActionOutcome {
     pub effects: Vec<Effect>,

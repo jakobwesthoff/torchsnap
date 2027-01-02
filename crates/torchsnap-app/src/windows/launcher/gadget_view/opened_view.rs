@@ -1436,7 +1436,7 @@ impl Launcher {
                     let name = gadget_effects::gadget_name(gadget, cx);
                     self.show_footer(FooterLine::from_gadget(&name, &text), cx);
                 }
-                // The host judged `close` by the call alone; what it does
+                // The host allowed `close` by the call alone; what it does
                 // here decides whether it needs the user's latest stamp.
                 Effect::CloseView => self.close_asked(current, window, cx),
                 Effect::SetQuery(text) if current => self.set_view_query(&text, window, cx),

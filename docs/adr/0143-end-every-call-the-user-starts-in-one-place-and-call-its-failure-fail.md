@@ -44,10 +44,10 @@ caller, and the model ran them on a `BlockingPool`.
 ### One end for the calls of the user
 
 `EffectHandler::finish` in `torchsnap-gadget-host` ends every call the user
-started. It judges the effects by the table `Effect::allowed_from`, carries out
-what the host does itself, such as opening Settings, and answers with an
-`ActionAnswer`: keep open, dismiss, open a view, or nothing ran, because the
-entry is gone or its slot is empty.
+started. It asks the table `Effect::allowed_from` which effects the call may ask
+for, carries out what the host does itself, such as opening Settings, and
+answers with an `ActionAnswer`: keep open, dismiss, open a view, or nothing ran,
+because the entry is gone or its slot is empty.
 
 - **A failure is the `Err`.** That holds for a call that failed and for a
   gadget that answered with `fail`. `ActionAnswer` has no case for it.
@@ -57,7 +57,7 @@ entry is gone or its slot is empty.
   a job of the pool that was lost, the caller records.
 - A shortcut honours `fail`. No launcher is open then, so the text goes to the
   log.
-- The host judges the effects of a settings action too, in place of the bridge
+- The host reads the effects of a settings action too, in place of the bridge
   to the gadget.
 
 A text of `fail` that reaches a window after the user can no longer see it is

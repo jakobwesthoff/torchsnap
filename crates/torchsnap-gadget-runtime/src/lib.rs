@@ -19,11 +19,11 @@
 
 pub(crate) mod bindings;
 pub mod bridge;
+pub mod dropped_effects;
 pub mod gadget_notes;
 pub(crate) mod guest_lane;
 pub use torchsnap_base::recurring::RuntimeTimers;
 pub mod interface_gate;
-pub mod judge;
 pub mod manifest;
 pub mod published_catalog;
 pub mod runtime;
@@ -31,6 +31,7 @@ pub(crate) mod session_types;
 pub(crate) mod start_probe;
 pub(crate) mod subscription_set;
 pub(crate) mod ui_tree;
+pub(crate) mod view_call;
 pub(crate) mod view_images;
 pub(crate) mod view_markdown;
 

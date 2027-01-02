@@ -13,9 +13,9 @@
 //! ones once the gadget starts again.
 //!
 //! The tree the session sends is drawn by the renderer the launcher uses,
-//! through the same owner and keyboard (`crate::components::gadget_view`). The host judged the
+//! through the same owner and keyboard (`crate::components::gadget_view`). The host checked the
 //! tree as a settings view, so it holds no list, grid, scrolling `div` or
-//! overlay, and judged the call's effects as a settings page's: a message is
+//! overlay, and let through only the effects of a settings page: a message is
 //! all the view can show.
 //!
 //! Tab walks the view's tab stops among the page's own controls, and the

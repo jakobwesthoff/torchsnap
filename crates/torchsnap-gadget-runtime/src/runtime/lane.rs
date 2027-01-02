@@ -12,9 +12,9 @@
 // one call at a time from a single drain thread, so the guest sees
 // its events in order and no caller waits on the store lock.
 //
-// Direct events (an action, a settings action, a shortcut) run alone in their own call. The host judges
-// the effects of a call by one entry class and one stamp, and a
-// guest cannot be trusted to judge a merged call for it. Ticks,
+// Direct events (an action, a settings action, a shortcut) run alone in their own call. The host asks
+// what a call may ask for by one origin and one stamp, and a
+// guest cannot be trusted to sort a merged call for it. Ticks,
 // setting changes, completions and clipboard changes between them batch.
 //
 // The lane also runs the gadget's view sessions (`lane_sessions.rs`),

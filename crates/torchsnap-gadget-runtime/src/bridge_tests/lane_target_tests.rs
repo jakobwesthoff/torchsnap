@@ -6,7 +6,7 @@
 
 use super::super::*;
 use super::support::*;
-use crate::judge::NO_MEANING;
+use crate::dropped_effects::NO_MEANING;
 use crate::runtime::lane::{Event, LaneTarget, Queued, ViewDrops};
 use torchsnap_base::console::testing::collecting_console;
 use torchsnap_gadget_manifest::test_support::gid;
@@ -15,6 +15,7 @@ use torchsnap_gadget_services::clipboard_watch::ClipboardWatchService;
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipboardChange, ContentOrigin};
 use torchsnap_gadget_services::host_api::host::SystemServices;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_ui::Effect;
 
 // =========================================================
@@ -34,8 +35,8 @@ fn update_of(effects: Vec<crate::bindings::torchsnap::gadget::ui_types::Effect>)
     }
 }
 
-fn fresh_stamp() -> torchsnap_gadget_services::host_api::user_stamp::UserStamp {
-    torchsnap_gadget_services::host_api::user_stamp::UserStamp {
+fn fresh_stamp() -> UserStamp {
+    UserStamp {
         value: 1,
         user_event_at: std::time::Instant::now(),
     }
@@ -173,9 +174,50 @@ fn the_effects_of_a_background_call_with_no_meaning_there_are_counted_and_the_re
     assert_eq!(rig.honoured(), vec![(None, vec![Effect::RerunQuery])]);
 }
 
+/// One of each effect a gadget can answer with.
+fn one_of_each() -> GuestUpdate {
+    use crate::bindings::torchsnap::gadget::ui_types::{Effect as Wit, SelectTarget, ViewRequest};
+    update_of(vec![
+        Wit::Dismiss,
+        Wit::CloseView,
+        Wit::OpenView(ViewRequest {
+            view: "list".into(),
+            argument: None,
+            query: None,
+        }),
+        Wit::OpenSettings,
+        Wit::Fail("No disk".into()),
+        Wit::SetQuery("q".into()),
+        Wit::Select(SelectTarget {
+            stop_key_path: None,
+            key: "row".into(),
+        }),
+        Wit::RerunQuery,
+        Wit::ReportProblem("lost".into()),
+        Wit::ClearProblem,
+    ])
+}
+
+fn gadget_wide() -> Vec<Effect> {
+    vec![
+        Effect::RerunQuery,
+        Effect::ReportProblem("lost".into()),
+        Effect::ClearProblem,
+    ]
+}
+
 #[test]
-fn a_background_call_under_a_live_stamp_may_dismiss() {
-    use crate::bindings::torchsnap::gadget::ui_types::Effect as Wit;
+fn a_background_call_without_a_stamp_may_ask_only_for_its_gadget() {
+    let rig = target_rig("minimal-gadget", true);
+
+    rig.target
+        .settle(&[setting_event()], None, &Ok(one_of_each()));
+
+    assert_eq!(rig.honoured(), vec![(None, gadget_wide())]);
+}
+
+#[test]
+fn a_background_call_under_a_live_stamp_may_also_dismiss_and_fail() {
     let rig = target_rig("minimal-gadget", true);
     let stamp = fresh_stamp();
     let events = [Queued {
@@ -183,11 +225,92 @@ fn a_background_call_under_a_live_stamp_may_dismiss() {
         stamp: Some(stamp),
     }];
 
-    rig.target
-        .settle(&events, None, &Ok(update_of(vec![Wit::Dismiss])));
+    rig.target.settle(&events, None, &Ok(one_of_each()));
 
-    assert_eq!(rig.honoured(), vec![(Some(stamp), vec![Effect::Dismiss])]);
-    assert!(rig.records("gadget.effect").is_empty());
+    let mut allowed = vec![Effect::Dismiss, Effect::Fail("No disk".into())];
+    allowed.extend(gadget_wide());
+    assert_eq!(rig.honoured(), vec![(Some(stamp), allowed)]);
+}
+
+/// The stamp of an interaction just past [`UserStamp::TTL`].
+fn expired_stamp() -> UserStamp {
+    let lifetime = UserStamp::TTL + std::time::Duration::from_secs(1);
+    UserStamp {
+        value: 1,
+        user_event_at: std::time::Instant::now()
+            .checked_sub(lifetime)
+            .expect("the clock has run for longer than a stamp lives"),
+    }
+}
+
+#[test]
+fn a_background_call_under_an_expired_stamp_may_neither_dismiss_nor_fail() {
+    use crate::bindings::torchsnap::gadget::ui_types::Effect as Wit;
+    let rig = target_rig("minimal-gadget", true);
+    let events = [Queued {
+        event: Event::Completed(3),
+        stamp: Some(expired_stamp()),
+    }];
+
+    rig.target.settle(
+        &events,
+        None,
+        &Ok(update_of(vec![
+            Wit::Dismiss,
+            Wit::Fail("No disk".into()),
+            Wit::RerunQuery,
+        ])),
+    );
+
+    assert_eq!(rig.honoured(), vec![(None, vec![Effect::RerunQuery])]);
+    let warn = |text: &str| (Level::Warn, text.to_owned());
+    assert_eq!(
+        rig.records("gadget.effect"),
+        [
+            warn(
+                "Dropped the dismiss effect of a background call, 1 in all: they have no \
+                 meaning there"
+            ),
+            warn(
+                "Dropped the fail effect of a background call, 1 in all: they have no \
+                 meaning there. It said: No disk"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_late_answer_under_an_expired_stamp_may_neither_dismiss_nor_fail() {
+    use crate::bindings::torchsnap::gadget::ui_types::Effect as Wit;
+    let rig = target_rig("minimal-gadget", true);
+    let events = [Queued {
+        event: Event::Action("go".into()),
+        stamp: Some(expired_stamp()),
+    }];
+
+    // More than one of a kind is named once.
+    rig.target.settle_late(
+        &events,
+        None,
+        Ok(update_of(vec![
+            Wit::Dismiss,
+            Wit::Fail("No disk".into()),
+            Wit::Dismiss,
+            Wit::RerunQuery,
+        ])),
+        std::time::Duration::from_secs(5),
+    );
+
+    assert_eq!(rig.honoured(), vec![(None, vec![Effect::RerunQuery])]);
+    assert_eq!(
+        rig.records("gadget.lane"),
+        [(
+            Level::Warn,
+            "An action answered after 5.0 s, when its caller had stopped waiting; \
+             applied: rerun-query; dropped: dismiss, fail; the dropped message said: No disk"
+                .to_owned()
+        )]
+    );
 }
 
 #[test]
@@ -720,13 +843,10 @@ fn the_dropped_effects_of_a_view_call_are_one_record_per_kind() {
     let rig = target_rig("minimal-gadget", true);
     let (call, op) = some_call(&rig);
     let session = torchsnap_gadget_services::host_api::views::SessionId(1);
-    let mut dropped = crate::judge::Dropped::default();
-    dropped.add(&Effect::Dismiss);
-    dropped.add(&Effect::Dismiss);
     let drops = ViewDrops {
         call: "rebuild",
         why: NO_MEANING,
-        dropped,
+        dropped: vec![Effect::Dismiss, Effect::Dismiss],
     };
 
     rig.target.view_effects_dropped(session, Some(op), &drops);

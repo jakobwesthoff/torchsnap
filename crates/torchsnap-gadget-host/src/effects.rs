@@ -8,7 +8,7 @@
 // Every effect the host acts on passes through here: those
 // of a call the user started, which ends in
 // `EffectHandler::finish` with one answer, and those the
-// runtime honoured for a background call or a view.
+// runtime let through for a background call or a view.
 // =========================================================
 
 use crate::GadgetHost;
@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use torchsnap_base::console::{Log, OpId, urls_without_secrets};
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
-use torchsnap_gadget_runtime::judge::{Dropped, Judged, NO_MEANING, judge};
+use torchsnap_gadget_runtime::dropped_effects::{NO_MEANING, record_dropped};
 use torchsnap_gadget_services::host_api::commands::types::{
     ActionAnswer, ActionOutcome, Effect, ResultSource,
 };
@@ -29,8 +29,7 @@ use torchsnap_ui_kit::Slot;
 
 use crate::search::RefreshHub;
 
-/// Why not every effect the table honours for a call of the user is carried
-/// out.
+/// Why not every effect a call of the user may ask for is carried out.
 const ONE_ANSWER: &str = "the answer is the first view or else the first message, and no \
      message when the launcher closes";
 
@@ -48,7 +47,7 @@ pub(crate) enum UserCall<'a> {
 }
 
 impl UserCall<'_> {
-    /// Which effects count in the answer.
+    /// Where the call comes from, which decides the effects it may ask for.
     fn origin(self) -> CallOrigin {
         match self {
             Self::Entry { .. } | Self::InlineView { .. } => CallOrigin::ResultAction,
@@ -184,12 +183,15 @@ impl EffectHandler {
         outcome: ActionOutcome,
     ) -> anyhow::Result<ActionAnswer> {
         let console = self.console_of(id, outcome.op);
-        let Judged { honoured, dropped } = judge(call.origin(), outcome.effects);
-        dropped.record(&console, call.name(), NO_MEANING);
+        let (allowed, dropped): (Vec<_>, Vec<_>) = outcome
+            .effects
+            .into_iter()
+            .partition(|effect| effect.allowed_from(call.origin()));
+        record_dropped(&console, call.name(), NO_MEANING, &dropped);
 
         let (mut view, mut messages, mut closes) = (None, Vec::new(), false);
-        let mut surplus = Dropped::default();
-        for effect in honoured {
+        let mut surplus = Vec::new();
+        for effect in allowed {
             let Some(effect) = self.gadget_wide(id, effect) else {
                 continue;
             };
@@ -205,7 +207,7 @@ impl EffectHandler {
                     self.shell.show_settings(Some(id));
                     closes = true;
                 }
-                other => surplus.add(&other),
+                other => surplus.push(other),
             }
         }
         let mut messages = messages.into_iter();
@@ -216,10 +218,8 @@ impl EffectHandler {
         } else {
             messages.next()
         };
-        for unseen in messages {
-            surplus.add(&Effect::Fail(unseen));
-        }
-        surplus.record(&console, call.name(), ONE_ANSWER);
+        surplus.extend(messages.map(Effect::Fail));
+        record_dropped(&console, call.name(), ONE_ANSWER, &surplus);
 
         // A view wins over a dismiss, which would hide it.
         match (view, message) {
@@ -234,8 +234,8 @@ impl EffectHandler {
     }
 }
 
-/// The effects of the gadgets' background calls and views, which the
-/// runtime has judged.
+/// The effects of the gadgets' background calls and views that the runtime
+/// let through.
 impl GadgetEffectSink for EffectHandler {
     /// A stamp that outlived [`UserStamp::TTL`] while the effects
     /// travelled is no stamp, and without a live stamp the launcher may

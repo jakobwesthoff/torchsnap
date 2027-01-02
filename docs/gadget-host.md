@@ -559,8 +559,10 @@ A message can also come too late for anybody to see it: the launcher is
 hidden, the user has typed on, or the view that sent it is closed. The code
 that drops the message then writes a warning with its text. In the app,
 `services/unseen_messages.rs` does that for the launcher and the settings
-pages. In the runtime and the host it is `Dropped` in `judge.rs`, which counts
-what one call lost and keeps the first text.
+pages. In the runtime and the host it is `record_dropped` in
+`dropped_effects.rs` of `torchsnap-gadget-runtime`, which writes one warning per
+kind of effect that one call lost, with the count and, for a `fail`, what the
+first one said.
 
 ### Opening, copying, app commands and system actions
 

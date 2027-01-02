@@ -27,9 +27,10 @@ use torchsnap_ui_kit::Slot;
 
 use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 
-use crate::judge::{Dropped, NO_MEANING, ViewCall, judge_view_effects};
+use crate::dropped_effects::{NO_MEANING, failures_of};
 use crate::session_types::{HostView, MAX_WOKEN, QueuedEvent, SessionOutcome, TreeReply, UiQueued};
 use crate::subscription_set::{Fire, SubscriptionSet};
+use crate::view_call::ViewCall;
 use torchsnap_base::console::urls_without_secrets;
 use torchsnap_base::recurring::RecurringWork;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
@@ -419,7 +420,7 @@ pub(crate) struct ViewDrops {
     /// The call's name for the record, such as "rebuild".
     pub call: &'static str,
     pub why: &'static str,
-    pub dropped: Dropped,
+    pub dropped: Vec<torchsnap_gadget_ui::Effect>,
 }
 
 impl ViewDrops {
@@ -427,8 +428,8 @@ impl ViewDrops {
     /// its answer goes without a record, and a call that failed wrote its own.
     fn of_a_closed_view(outcome: &SessionOutcome) -> Self {
         let dropped = match &outcome.reply {
-            Ok(reply) => Dropped::messages_of(&reply.effects),
-            Err(_) => Dropped::default(),
+            Ok(reply) => failures_of(&reply.effects),
+            Err(_) => Vec::new(),
         };
         Self {
             call: "call",
@@ -1038,7 +1039,7 @@ impl Sessions {
                         // An open, a rebuild included, answers whoever
                         // asked for the view; it is no change of the
                         // gadget's own.
-                        let (message, judged) = publish(
+                        let (message, effects) = publish(
                             id,
                             slot,
                             reply,
@@ -1055,8 +1056,8 @@ impl Sessions {
                             message: Some((slot.sink.clone(), message)),
                             wake,
                             wake_sessions,
-                            gadget_effects: judged.gadget,
-                            dropped_effects: judged.dropped,
+                            gadget_effects: effects.gadget,
+                            dropped_effects: effects.dropped,
                             warnings,
                         }
                     }
@@ -1111,7 +1112,7 @@ impl Sessions {
                 for key in &host.images_missing {
                     slot.images.missing.remove(key);
                 }
-                let (message, judged) = match outcome.reply {
+                let (message, effects) = match outcome.reply {
                     Ok(reply) => {
                         warnings = subscribe(&self.timers, id, slot, &reply);
                         for asked in &host.excerpts {
@@ -1159,8 +1160,8 @@ impl Sessions {
                     message: Some((slot.sink.clone(), message)),
                     wake,
                     wake_sessions,
-                    gadget_effects: judged.gadget,
-                    dropped_effects: judged.dropped,
+                    gadget_effects: effects.gadget,
+                    dropped_effects: effects.dropped,
                     warnings,
                 }
             }
@@ -1547,14 +1548,20 @@ fn publish(
         gadget_initiated,
     } = answered;
     let refused_tree = matches!(reply.tree, TreeReply::Refused(_));
-    let kind = ViewCall {
+    let call = ViewCall {
         surface: slot.surface,
         entry,
         stamped: stamp.is_some(),
         answers_input,
         refused: refused_tree,
     };
-    let judged = judge_view_effects(kind, reply.effects);
+    let (allowed, dropped): (Vec<_>, Vec<_>) = reply
+        .effects
+        .into_iter()
+        .partition(|effect| call.allows(effect));
+    let (gadget, effects) = allowed
+        .into_iter()
+        .partition(torchsnap_gadget_ui::Effect::is_gadget_wide);
     let images = reply.images;
     let (tree, refused) = match reply.tree {
         TreeReply::Same => {
@@ -1586,7 +1593,7 @@ fn publish(
         failed: None,
         subscribes_selection: slot.subscribed.selection,
         covered,
-        effects: judged.ui,
+        effects,
         stamp,
         entry,
         gadget_initiated,
@@ -1595,11 +1602,11 @@ fn publish(
     (
         message,
         ViewEffects {
-            gadget: judged.gadget,
+            gadget,
             dropped: ViewDrops {
-                call: kind.name(),
+                call: call.name(),
                 why: NO_MEANING,
-                dropped: judged.dropped,
+                dropped,
             },
         },
     )

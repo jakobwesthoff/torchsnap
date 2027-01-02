@@ -195,19 +195,23 @@ pub enum CallOrigin {
 }
 
 impl Effect {
+    /// Whether the effect concerns the gadget as a whole and not the UI its
+    /// call came from. The host carries these out itself.
+    pub fn is_gadget_wide(&self) -> bool {
+        matches!(
+            self,
+            Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem
+        )
+    }
+
     /// Whether a call from `origin` may ask for this effect. This is the
     /// one table of the matrix: whoever takes the effects of a call maps the
     /// call to a [`CallOrigin`] and asks here.
     ///
-    /// The effects that concern the gadget as a whole (`rerun-query`,
-    /// `report-problem`, `clear-problem`) pass from every call but a
-    /// search. An [`Effect::Extension`] never does: the host does not know
+    /// The gadget-wide effects pass from every call but a search. An [`Effect::Extension`] never does: the host does not know
     /// it. A case added later is dropped until this table names it.
     pub fn allowed_from(&self, origin: CallOrigin) -> bool {
-        let gadget_wide = matches!(
-            self,
-            Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem
-        );
+        let gadget_wide = self.is_gadget_wide();
         let message = matches!(self, Effect::Fail(_));
         // What a user event in a view may ask of the view's own UI, bar
         // opening Settings and the message every view call may show.

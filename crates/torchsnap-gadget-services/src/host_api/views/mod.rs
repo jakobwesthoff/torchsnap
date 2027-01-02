@@ -39,7 +39,7 @@ pub struct SessionId(pub u64);
 pub struct OpenView {
     pub view: String,
     /// Where the view is shown. A settings page's view opens beside the
-    /// launcher's, and its effects are judged by what a page can do.
+    /// launcher's, and it may ask only for the effects a page can show.
     pub surface: torchsnap_gadget_ui::Surface,
     pub argument: Option<String>,
     /// The launcher's text after the prefix.

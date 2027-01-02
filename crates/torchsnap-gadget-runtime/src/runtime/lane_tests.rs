@@ -9,7 +9,6 @@ use std::thread;
 use std::time::Instant;
 
 use super::*;
-use crate::judge::Dropped;
 use crate::runtime::clock::FakeClock;
 use crate::session_types::{QueuedEvent, SessionReply, TreeReply};
 use torchsnap_gadget_services::host_api::views::ViewMessage;
@@ -92,12 +91,10 @@ struct Fake {
 
 /// The drops of `call`, a view's call that asked for one `dismiss`.
 fn one_dismiss(call: &'static str) -> ViewDrops {
-    let mut dropped = Dropped::default();
-    dropped.add(&torchsnap_gadget_ui::Effect::Dismiss);
     ViewDrops {
         call,
-        why: crate::judge::NO_MEANING,
-        dropped,
+        why: crate::dropped_effects::NO_MEANING,
+        dropped: vec![torchsnap_gadget_ui::Effect::Dismiss],
     }
 }
 
@@ -1597,12 +1594,10 @@ fn a_result_of_a_session_closed_meanwhile_is_discarded_but_its_wake_runs() {
 
 /// The message of a view closed while its call ran, which the lane drops.
 fn message_of_a_closed_view() -> ViewDrops {
-    let mut dropped = Dropped::default();
-    dropped.add(&torchsnap_gadget_ui::Effect::Fail("lost".into()));
     ViewDrops {
         call: "call",
         why: "the view was closed while it ran",
-        dropped,
+        dropped: vec![torchsnap_gadget_ui::Effect::Fail("lost".into())],
     }
 }
 
