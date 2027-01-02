@@ -28,7 +28,7 @@ use crate::bridge::pump;
 use crate::models::settings::{SettingChanged, SettingsModel};
 use crate::ports::PortError;
 use crate::ports::activation::UserActivation;
-use crate::ports::gadgets::{GadgetDescription, GadgetsPort, StatsTree};
+use crate::ports::gadgets::{GadgetDescription, GadgetsPort, NO_ANSWER, StatsTree};
 use crate::services::decode_job::{DECODE_RETRY_DELAY, DECODE_TIMEOUT, Decoded, within};
 use crate::services::gadget_icon;
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteKind, NotRunning};
@@ -44,20 +44,6 @@ pub const SLOW_START: Duration = Duration::from_secs(1);
 /// How long a settings page message may take. The slowest known one is
 /// a list download in the bangs gadget.
 pub const MESSAGE_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// The answer of `call`, or an error once [`MESSAGE_TIMEOUT`] has passed.
-fn within_the_timeout<T: Send + 'static>(
-    call: future::BoxFuture<'static, Result<T, PortError>>,
-    cx: &App,
-) -> Task<Result<T, PortError>> {
-    let timeout = cx.background_executor().timer(MESSAGE_TIMEOUT);
-    cx.background_executor().spawn(async move {
-        match future::select(call, timeout).await {
-            future::Either::Left((answer, _)) => answer,
-            future::Either::Right(_) => Err(PortError::new("The gadget did not answer in time")),
-        }
-    })
-}
 
 /// Where one icon file stands.
 enum IconState {
@@ -123,7 +109,7 @@ impl GadgetsModel {
         )
     }
 
-    /// A model whose retries and icon reads run on `pool`; tests pass
+    /// A model whose gadget calls and icon reads run on `pool`; tests pass
     /// the test executor.
     pub fn with_pool(
         port: Arc<dyn GadgetsPort>,
@@ -134,7 +120,7 @@ impl GadgetsModel {
         Self::with_pools(port, settings, pool, pool, cx)
     }
 
-    /// A model whose retries run on `pool` and whose icon reads run on
+    /// A model whose gadget calls run on `pool` and whose icon reads run on
     /// `decode_pool`.
     pub fn with_pools(
         port: Arc<dyn GadgetsPort>,
@@ -189,14 +175,15 @@ impl GadgetsModel {
 
     /// The tree of the stats item `item` of the gadget's settings page.
     /// The gadget gets [`MESSAGE_TIMEOUT`] to answer. Dropping the task
-    /// abandons the call.
+    /// abandons the call; one no thread has taken yet never runs.
     pub fn stats(&self, id: &GadgetId, item: &str, cx: &App) -> Task<Result<StatsTree, PortError>> {
-        within_the_timeout(self.port.stats(id, item), cx)
+        let (id, item) = (id.clone(), item.to_owned());
+        self.ask_gadget(cx, move |port| port.stats(&id, &item))
     }
 
     /// Runs the action item `item` of the gadget's settings page. The
     /// gadget gets [`MESSAGE_TIMEOUT`] to answer. Dropping the task
-    /// abandons the call.
+    /// abandons the call; one no thread has taken yet never runs.
     pub fn settings_action(
         &self,
         id: &GadgetId,
@@ -204,7 +191,27 @@ impl GadgetsModel {
         activation: UserActivation,
         cx: &App,
     ) -> Task<Result<(), PortError>> {
-        within_the_timeout(self.port.settings_action(id, item, activation), cx)
+        let (id, item) = (id.clone(), item.to_owned());
+        self.ask_gadget(cx, move |port| port.settings_action(&id, &item, activation))
+    }
+
+    /// The answer of `call`, or an error once [`MESSAGE_TIMEOUT`] has passed.
+    fn ask_gadget<T: Send + 'static>(
+        &self,
+        cx: &App,
+        call: impl FnOnce(&dyn GadgetsPort) -> Result<T, PortError> + Send + 'static,
+    ) -> Task<Result<T, PortError>> {
+        let port = self.port.clone();
+        let answer = self.pool.run_port(cx, NO_ANSWER, move || call(&*port));
+        let timeout = cx.background_executor().timer(MESSAGE_TIMEOUT);
+        cx.background_executor().spawn(async move {
+            match future::select(std::pin::pin!(answer), timeout).await {
+                future::Either::Left((answer, _)) => answer,
+                future::Either::Right(_) => {
+                    Err(PortError::new("The gadget did not answer in time"))
+                }
+            }
+        })
     }
 
     /// The image file of the gadget's icon, decoded at `pixel_size`

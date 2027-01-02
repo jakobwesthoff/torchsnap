@@ -9,7 +9,12 @@ use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 use std::sync::LazyLock;
 
 use super::*;
+use crate::bridge::call::BlockingPool;
+use crate::models::gadgets::GadgetsModel;
+use crate::models::settings::SettingsModel;
+use crate::windows::settings::page_view::PageSource as _;
 use anyhow::Context as _;
+use gpui::{AppContext as _, Entity};
 
 fn manifest(id: &str, name: &str) -> Manifest {
     Manifest::parse(&format!(
@@ -207,14 +212,6 @@ fn a_gadget_call_that_failed_shows_its_sentence_and_the_whole_chain() {
     assert_eq!(
         answer_failure(error).to_string(),
         "The gadget did not answer: call the gadget: no such method"
-    );
-}
-
-#[test]
-fn a_gadget_call_that_was_lost_shows_its_sentence_and_the_error() {
-    assert_eq!(
-        lost_answer(std::io::Error::other("task cancelled")).to_string(),
-        "The gadget did not answer: task cancelled"
     );
 }
 
@@ -462,7 +459,9 @@ fn the_prefixes_of_a_gadget_come_from_the_host_and_an_unknown_gadget_has_none() 
 fn a_statistics_item_gives_its_rows() {
     let fixture = host_fixture();
 
-    let tree = futures::executor::block_on(fixture.port.stats(&gid("probe"), "totals"))
+    let tree = fixture
+        .port
+        .stats(&gid("probe"), "totals")
         .expect("the gadget answers");
 
     let mut texts = Vec::new();
@@ -478,7 +477,9 @@ fn a_statistics_item_gives_its_rows() {
 fn a_statistics_item_that_fails_shows_the_sentence_and_the_gadgets_error() {
     let fixture = host_fixture();
 
-    let error = futures::executor::block_on(fixture.port.stats(&gid("probe"), "fail"))
+    let error = fixture
+        .port
+        .stats(&gid("probe"), "fail")
         .expect_err("the gadget fails");
 
     assert_eq!(
@@ -491,25 +492,15 @@ fn a_statistics_item_that_fails_shows_the_sentence_and_the_gadgets_error() {
 fn a_statistics_item_of_a_gadget_the_host_lacks_is_a_failed_answer() {
     let fixture = host_fixture();
 
-    let error = futures::executor::block_on(fixture.port.stats(&gid("absent"), "totals"))
+    let error = fixture
+        .port
+        .stats(&gid("absent"), "totals")
         .expect_err("no gadget answers");
 
     assert_eq!(
         error.to_string(),
         "The gadget did not answer: unknown gadget source: absent"
     );
-}
-
-#[test]
-fn a_statistics_item_whose_gadget_panics_is_a_lost_answer() {
-    let fixture = host_fixture();
-
-    let error = futures::executor::block_on(fixture.port.stats(&gid("probe"), "panic"))
-        .expect_err("the job panicked");
-
-    let shown = error.to_string();
-    assert!(shown.starts_with("The gadget did not answer: "), "{shown}");
-    assert!(shown.contains("panic"), "{shown}");
 }
 
 /// The click on an action's button.
@@ -525,11 +516,9 @@ fn click() -> UserActivation {
 fn a_settings_action_that_shows_a_message_fails_with_it_alone() {
     let fixture = host_fixture();
 
-    let answer = futures::executor::block_on(fixture.port.settings_action(
-        &gid("probe"),
-        "clear",
-        click(),
-    ));
+    let answer = fixture
+        .port
+        .settings_action(&gid("probe"), "clear", click());
 
     assert_eq!(answer, Err(PortError::new("clear done")));
 }
@@ -539,8 +528,7 @@ fn a_settings_action_takes_the_stamp_of_its_click_to_the_gadget() {
     let fixture = host_fixture();
     let click = click();
 
-    let answer =
-        futures::executor::block_on(fixture.port.settings_action(&gid("probe"), "stamp", click));
+    let answer = fixture.port.settings_action(&gid("probe"), "stamp", click);
 
     assert_eq!(
         answer,
@@ -552,9 +540,10 @@ fn a_settings_action_takes_the_stamp_of_its_click_to_the_gadget() {
 fn a_settings_action_that_fails_shows_the_sentence_and_the_gadgets_error() {
     let fixture = host_fixture();
 
-    let error =
-        futures::executor::block_on(fixture.port.settings_action(&gid("probe"), "fail", click()))
-            .expect_err("the gadget fails");
+    let error = fixture
+        .port
+        .settings_action(&gid("probe"), "fail", click())
+        .expect_err("the gadget fails");
 
     assert_eq!(
         error.to_string(),
@@ -562,46 +551,58 @@ fn a_settings_action_that_fails_shows_the_sentence_and_the_gadgets_error() {
     );
 }
 
-#[test]
-fn a_settings_action_whose_gadget_panics_is_a_lost_answer() {
-    let fixture = host_fixture();
-
-    let error = futures::executor::block_on(fixture.port.settings_action(
-        &gid("probe"),
-        "panic",
-        click(),
-    ))
-    .expect_err("the job panicked");
-
-    let shown = error.to_string();
-    assert!(shown.starts_with("The gadget did not answer: "), "{shown}");
-    assert!(shown.contains("panic"), "{shown}");
-}
-
-/// What the page shows under the action `item` of a gadget of a real host.
-async fn error_on_the_page(item: &str, cx: &mut gpui::TestAppContext) -> Option<String> {
-    use crate::windows::settings::page_view::PageSource as _;
-    use gpui::AppContext as _;
-    // The call runs on a thread the test's executor does not know.
+/// The gadgets model over a real host that holds a [`ProbeGadget`], with
+/// its calls on core's threads.
+fn model_over_a_host(
+    cx: &mut gpui::TestAppContext,
+) -> (
+    Entity<GadgetsModel>,
+    Entity<SettingsModel>,
+    tempfile::TempDir,
+) {
+    // The calls run on threads the test's executor does not know.
     cx.executor().allow_parking();
     let HostFixture { port, _dir, .. } = host_fixture();
-    let running = cx.update(|cx| {
+    let (model, settings) = cx.update(|cx| {
         let settings = crate::test_support::settings::settings_model(
             crate::test_support::settings::FakeSettings::new([]),
             cx,
         );
         let model = cx.new(|cx| {
-            crate::models::gadgets::GadgetsModel::with_pool(
-                Arc::new(port),
-                settings.clone(),
-                crate::bridge::call::BlockingPool::TEST_EXECUTOR,
-                cx,
-            )
+            GadgetsModel::with_pool(Arc::new(port), settings.clone(), BlockingPool::Core, cx)
         });
-        crate::windows::settings::sources::gadget::GadgetSource::new(gid("probe"), settings, model)
-            .run(item, cx)
+        (model, settings)
     });
+    (model, settings, _dir)
+}
+
+/// What the page shows under the action `item` of a gadget of a real host.
+async fn error_on_the_page(item: &str, cx: &mut gpui::TestAppContext) -> Option<String> {
+    let (model, settings, _dir) = model_over_a_host(cx);
+    let source =
+        crate::windows::settings::sources::gadget::GadgetSource::new(gid("probe"), settings, model);
+    let running = cx.update(|cx| source.run(item, cx));
     running.await.err().map(|error| error.to_string())
+}
+
+#[gpui::test]
+async fn a_statistics_item_whose_gadget_panics_is_a_lost_answer(cx: &mut gpui::TestAppContext) {
+    let (model, _settings, _dir) = model_over_a_host(cx);
+
+    let answer = model.read_with(cx, |model, cx| model.stats(&gid("probe"), "panic", cx));
+
+    assert_eq!(
+        answer.await.expect_err("the job panicked").to_string(),
+        "The gadget did not answer: a background task failed"
+    );
+}
+
+#[gpui::test]
+async fn a_settings_action_whose_gadget_panics_is_a_lost_answer(cx: &mut gpui::TestAppContext) {
+    assert_eq!(
+        error_on_the_page("panic", cx).await.as_deref(),
+        Some("The gadget did not answer: a background task failed")
+    );
 }
 
 #[gpui::test]

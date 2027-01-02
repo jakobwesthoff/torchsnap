@@ -4,23 +4,35 @@
 
 use std::sync::Arc;
 
-use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{App, AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 use torchsnap_base::settings::page::{Item, Section as PageSection, SettingsPage};
 use torchsnap_platform::Platform;
 
 use super::*;
 use crate::app::app_state::{AppState, Models};
+use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::LauncherSession;
+use crate::models::settings::SettingsModel;
 use crate::ports::gadgets::GadgetDescription;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
-use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model};
+use crate::test_support::gadgets::{FakeGadgets, bundled, gadgets_model, gadgets_model_on};
+use crate::test_support::gate::Gate;
+use crate::test_support::pools::PrivatePool;
 use crate::test_support::settings::{FakeSettings, settings_model};
 
 /// The app state over fakes, with `app-torchsnap-calculator` declaring a page of
 /// one switch and a stats block, and `app-torchsnap-bangs` declaring none.
 fn app(cx: &mut TestAppContext) -> (Arc<FakeSettings>, Arc<FakeGadgets>) {
+    app_with(gadgets_model, cx)
+}
+
+/// [`app`] with the gadgets model that `model` builds over the fake.
+fn app_with(
+    model: impl FnOnce(Arc<FakeGadgets>, Entity<SettingsModel>, &mut App) -> Entity<GadgetsModel>,
+    cx: &mut TestAppContext,
+) -> (Arc<FakeSettings>, Arc<FakeGadgets>) {
     let page = SettingsPage {
         sections: vec![PageSection {
             title: None,
@@ -47,7 +59,7 @@ fn app(cx: &mut TestAppContext) -> (Arc<FakeSettings>, Arc<FakeGadgets>) {
     let store = FakeSettings::new([]);
     cx.update(|cx| {
         let settings = settings_model(store.clone(), cx);
-        let gadgets = gadgets_model(fake.clone(), settings.clone(), cx);
+        let gadgets = model(fake.clone(), settings.clone(), cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let mut state = AppState::new(Platform::unsupported());
         state.models = Some(Models {
@@ -132,12 +144,21 @@ fn a_gadget_without_a_page_keeps_the_placeholder(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("control-0-0").is_none());
 }
 
+/// The one thread of the pool is busy, so the load waits in the queue, and
+/// what leaving the page cancels never reaches the gadget.
 #[gpui::test]
 fn leaving_the_page_cancels_what_it_started(cx: &mut TestAppContext) {
-    let (_, gadgets) = app(cx);
-    let release = gadgets.hold_stats("app-torchsnap-calculator", "settings_stats");
+    let pool = PrivatePool::new(1);
+    let (gate, arrivals) = Gate::new();
+    let busy = gate.clone();
+    let _held = pool.pool().spawn(move || busy.pass()).expect("room for it");
+    arrivals.wait(1);
+    let (_, gadgets) = app_with(
+        |fake, settings, cx| gadgets_model_on(fake, settings, pool.blocking(), cx),
+        cx,
+    );
     let (handle, mut cx) = open_at(cx, "app-torchsnap-calculator");
-    assert!(!release.is_canceled(), "the stats load waits");
+    assert_eq!(pool.pool().pending(), 2, "the stats load waits");
 
     handle
         .update(&mut cx, |settings, _, cx| {
@@ -148,5 +169,17 @@ fn leaving_the_page_cancels_what_it_started(cx: &mut TestAppContext) {
     // Window state that no frame used is dropped when the frame ends.
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    assert!(release.is_canceled(), "the page's view went with the page");
+
+    assert_eq!(
+        pool.pool().pending(),
+        1,
+        "the page's view went with the page"
+    );
+    gate.open();
+    pool.wait_idle();
+    let calls = gadgets.calls();
+    assert!(
+        !calls.iter().any(|call| call.starts_with("stats")),
+        "{calls:?}"
+    );
 }

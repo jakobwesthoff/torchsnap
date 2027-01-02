@@ -517,10 +517,10 @@ async fn a_gadget_error_comes_back_as_the_error(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn a_call_without_an_answer_fails_after_ten_seconds(cx: &mut TestAppContext) {
-    let rig = rig(&[], cx);
-    let _held = rig
-        .gadgets
-        .hold_action("app-torchsnap-launcher", "settings_refresh");
+    cx.executor().allow_parking();
+    let rig = rig_on(BlockingPool::Core, BlockingPool::TEST_EXECUTOR, cx);
+    let (gate, arrivals) = Gate::new();
+    rig.gadgets.hold_answers(gate.clone());
     let task = rig.model.read_with(cx, |model, cx| {
         model.settings_action(
             &gid("app-torchsnap-launcher"),
@@ -529,32 +529,55 @@ async fn a_call_without_an_answer_fails_after_ten_seconds(cx: &mut TestAppContex
             cx,
         )
     });
+    arrivals.wait(1);
     cx.executor()
         .advance_clock(MESSAGE_TIMEOUT - Duration::from_millis(1));
     cx.run_until_parked();
     assert!(!task.is_ready(), "still waiting just before the limit");
 
     cx.executor().advance_clock(Duration::from_millis(1));
+    cx.run_until_parked();
+    assert!(task.is_ready(), "the limit is exactly ten seconds");
     assert_eq!(
         task.await,
         Err(PortError::new("The gadget did not answer in time"))
     );
+    gate.open();
 }
 
 #[gpui::test]
 async fn a_stats_call_without_an_answer_fails_after_ten_seconds(cx: &mut TestAppContext) {
-    let rig = rig(&[], cx);
-    let _held = rig
-        .gadgets
-        .hold_stats("app-torchsnap-launcher", "settings_stats");
+    cx.executor().allow_parking();
+    let rig = rig_on(BlockingPool::Core, BlockingPool::TEST_EXECUTOR, cx);
+    let (gate, arrivals) = Gate::new();
+    rig.gadgets.hold_answers(gate.clone());
     let task = rig.model.read_with(cx, |model, cx| {
         model.stats(&gid("app-torchsnap-launcher"), "settings_stats", cx)
     });
+    arrivals.wait(1);
     cx.executor().advance_clock(MESSAGE_TIMEOUT);
+    cx.run_until_parked();
+    assert!(task.is_ready(), "the limit has passed");
     assert_eq!(
         task.await,
         Err(PortError::new("The gadget did not answer in time"))
     );
+    gate.open();
+}
+
+#[gpui::test]
+async fn a_call_whose_job_is_lost_shows_its_sentence_and_the_error(cx: &mut TestAppContext) {
+    let rig = rig_on(BlockingPool::FAILING, BlockingPool::TEST_EXECUTOR, cx);
+    let id = gid("app-torchsnap-launcher");
+    let (stats, action) = rig.model.read_with(cx, |model, cx| {
+        (
+            model.stats(&id, "settings_stats", cx),
+            model.settings_action(&id, "settings_refresh", click(), cx),
+        )
+    });
+    let lost = "The gadget did not answer: a background task failed";
+    assert_eq!(stats.await.expect_err("the job is lost").to_string(), lost);
+    assert_eq!(action.await.expect_err("the job is lost").to_string(), lost);
 }
 
 #[gpui::test]

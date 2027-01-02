@@ -7,10 +7,9 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use futures::channel::{mpsc, oneshot};
-use futures::future::BoxFuture;
+use futures::StreamExt as _;
+use futures::channel::mpsc;
 use futures::stream::BoxStream;
-use futures::{FutureExt as _, StreamExt as _};
 use torchsnap_gadget_host::LoadFailure;
 use torchsnap_gadget_manifest::{GadgetIcon, GadgetId};
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
@@ -32,7 +31,7 @@ use torchsnap_gadget_services::host_api::gadget_contract::PrefixClaim;
 use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, HostNoteKind, NotRunning};
 use torchsnap_gadget_ui::Surface;
 
-use crate::ports::gadgets::{GadgetDescription, GadgetsPort, StatsTree};
+use crate::ports::gadgets::{GadgetDescription, GadgetsPort, NO_ANSWER, StatsTree};
 use crate::test_support::gate::Gate;
 use crate::test_support::ids::gid;
 use crate::test_support::settings::{FakeSettings, settings_model};
@@ -57,12 +56,15 @@ struct State {
     /// Where `icon_image` of one gadget waits, by gadget id, in place of
     /// `icon_gate`.
     icon_gates: BTreeMap<String, Arc<Gate>>,
+    /// Where `stats` and `settings_action` wait before they answer, when a
+    /// test holds them.
+    answer_gate: Option<Arc<Gate>>,
     /// Whether `icon_image` panics, as a decoder bug would.
     icon_reads_panic: bool,
     /// What `stats` answers per `<id> <item>`, first scripted first.
-    stats: BTreeMap<String, VecDeque<Reply<StatsTree>>>,
+    stats: BTreeMap<String, VecDeque<Result<StatsTree, PortError>>>,
     /// What `settings_action` answers per `<id> <item>`, first scripted first.
-    actions: BTreeMap<String, VecDeque<Reply<()>>>,
+    actions: BTreeMap<String, VecDeque<Result<(), PortError>>>,
     /// The number of the user's interaction each `settings_action` came with.
     action_stamps: Vec<u64>,
     status: BTreeMap<GadgetId, GadgetStatus>,
@@ -71,23 +73,6 @@ struct State {
     settings_view_refusal: Option<OpenRefused>,
     /// Whether no gadget runs, as while one starts.
     not_running: bool,
-}
-
-/// What a scripted call answers: at once, or when the test sends it.
-enum Reply<T> {
-    Ready(Result<T, PortError>),
-    Held(oneshot::Receiver<Result<T, PortError>>),
-}
-
-/// The answer of a scripted call, or `fallback` when none is left.
-async fn answered<T>(reply: Option<Reply<T>>, fallback: T) -> Result<T, PortError> {
-    match reply {
-        None => Ok(fallback),
-        Some(Reply::Ready(answer)) => answer,
-        Some(Reply::Held(receiver)) => receiver
-            .await
-            .unwrap_or_else(|_| Err(PortError::new("the sender went away"))),
-    }
 }
 
 #[derive(Default)]
@@ -340,22 +325,7 @@ impl FakeGadgets {
             .stats
             .entry(format!("{id} {item}"))
             .or_default()
-            .push_back(Reply::Ready(answer));
-    }
-
-    /// The next `stats` of `item` of `id` waits for the returned sender.
-    pub fn hold_stats(
-        &self,
-        id: &str,
-        item: &str,
-    ) -> oneshot::Sender<Result<StatsTree, PortError>> {
-        let (sender, receiver) = oneshot::channel();
-        self.lock()
-            .stats
-            .entry(format!("{id} {item}"))
-            .or_default()
-            .push_back(Reply::Held(receiver));
-        sender
+            .push_back(answer);
     }
 
     /// What the next `settings_action` of `item` of `id` answers; later
@@ -365,7 +335,7 @@ impl FakeGadgets {
             .actions
             .entry(format!("{id} {item}"))
             .or_default()
-            .push_back(Reply::Ready(answer));
+            .push_back(answer);
     }
 
     /// The number of the user's interaction each `settings_action` came
@@ -374,16 +344,10 @@ impl FakeGadgets {
         self.lock().action_stamps.clone()
     }
 
-    /// The next `settings_action` of `item` of `id` waits for the returned
-    /// sender.
-    pub fn hold_action(&self, id: &str, item: &str) -> oneshot::Sender<Result<(), PortError>> {
-        let (sender, receiver) = oneshot::channel();
-        self.lock()
-            .actions
-            .entry(format!("{id} {item}"))
-            .or_default()
-            .push_back(Reply::Held(receiver));
-        sender
+    /// Makes every `stats` and every `settings_action` wait at `gate` before
+    /// it answers.
+    pub fn hold_answers(&self, gate: Arc<Gate>) {
+        self.lock().answer_gate = Some(gate);
     }
 
     pub fn announce(&self) {
@@ -418,15 +382,26 @@ impl FakeGadgets {
     }
 }
 
-/// A gadgets model over `fake`, its retries on GPUI's test executor, for
+/// A gadgets model over `fake`, its calls on GPUI's test executor, for
 /// tests of views that read gadgets.
 pub fn gadgets_model(
     fake: Arc<FakeGadgets>,
     settings: Entity<SettingsModel>,
     cx: &mut App,
 ) -> Entity<GadgetsModel> {
+    gadgets_model_on(fake, settings, BlockingPool::TEST_EXECUTOR, cx)
+}
+
+/// A gadgets model over `fake`, its calls on `pool` and its icon reads on
+/// GPUI's test executor.
+pub fn gadgets_model_on(
+    fake: Arc<FakeGadgets>,
+    settings: Entity<SettingsModel>,
+    pool: BlockingPool,
+    cx: &mut App,
+) -> Entity<GadgetsModel> {
     let port: Arc<dyn GadgetsPort> = fake;
-    cx.new(|cx| GadgetsModel::with_pool(port, settings, BlockingPool::TEST_EXECUTOR, cx))
+    cx.new(|cx| GadgetsModel::with_pools(port, settings, pool, BlockingPool::TEST_EXECUTOR, cx))
 }
 
 /// Installs the app state with models over fakes whose gadget list is
@@ -579,24 +554,28 @@ impl GadgetsPort for FakeGadgets {
         icon
     }
 
-    fn stats(&self, id: &GadgetId, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>> {
-        let mut state = self.lock();
-        state.calls.push(format!("stats {id} {item}"));
-        let reply = if state.not_running {
-            Some(Reply::Ready(Err(PortError::new(
-                "The gadget did not answer",
-            ))))
-        } else {
-            state
-                .stats
-                .get_mut(&format!("{id} {item}"))
-                .and_then(VecDeque::pop_front)
+    fn stats(&self, id: &GadgetId, item: &str) -> Result<StatsTree, PortError> {
+        let (answer, gate) = {
+            let mut state = self.lock();
+            state.calls.push(format!("stats {id} {item}"));
+            let answer = if state.not_running {
+                Some(Err(PortError::new(NO_ANSWER)))
+            } else {
+                state
+                    .stats
+                    .get_mut(&format!("{id} {item}"))
+                    .and_then(VecDeque::pop_front)
+            };
+            (answer, state.answer_gate.clone())
         };
-        answered(
-            reply,
-            StatsTree::from(torchsnap_ui_kit::primitives::DivProps::default()),
-        )
-        .boxed()
+        if let Some(gate) = gate {
+            gate.pass();
+        }
+        answer.unwrap_or_else(|| {
+            Ok(StatsTree::from(
+                torchsnap_ui_kit::primitives::DivProps::default(),
+            ))
+        })
     }
 
     fn settings_action(
@@ -604,15 +583,21 @@ impl GadgetsPort for FakeGadgets {
         id: &GadgetId,
         item: &str,
         activation: UserActivation,
-    ) -> BoxFuture<'static, Result<(), PortError>> {
-        let mut state = self.lock();
-        state.calls.push(format!("settings_action {id} {item}"));
-        state.action_stamps.push(activation.stamp().value);
-        let reply = state
-            .actions
-            .get_mut(&format!("{id} {item}"))
-            .and_then(VecDeque::pop_front);
-        answered(reply, ()).boxed()
+    ) -> Result<(), PortError> {
+        let (answer, gate) = {
+            let mut state = self.lock();
+            state.calls.push(format!("settings_action {id} {item}"));
+            state.action_stamps.push(activation.stamp().value);
+            let answer = state
+                .actions
+                .get_mut(&format!("{id} {item}"))
+                .and_then(VecDeque::pop_front);
+            (answer, state.answer_gate.clone())
+        };
+        if let Some(gate) = gate {
+            gate.pass();
+        }
+        answer.unwrap_or(Ok(()))
     }
 
     fn open_settings_view(

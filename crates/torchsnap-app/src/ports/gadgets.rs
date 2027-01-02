@@ -11,7 +11,6 @@
 use std::collections::BTreeMap;
 use torchsnap_gadget_manifest::GadgetId;
 
-use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use torchsnap_gadget_host::LoadFailure;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
@@ -48,6 +47,9 @@ pub struct GadgetDescription {
     pub settings_page: Option<SettingsPage>,
 }
 
+/// The sentence for a call into a gadget that failed, above its reason.
+pub const NO_ANSWER: &str = "The gadget did not answer";
+
 pub trait GadgetsPort: Send + Sync + 'static {
     /// Every gadget Settings list, in the host's order.
     fn list(&self) -> Vec<GadgetDescription>;
@@ -81,18 +83,20 @@ pub trait GadgetsPort: Send + Sync + 'static {
     fn icon_image(&self, id: &GadgetId) -> Option<Vec<u8>>;
 
     /// The tree of the stats item `item` of a gadget's settings page, as
-    /// the host's check took it: display only.
-    fn stats(&self, id: &GadgetId, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>>;
+    /// the host's check took it: display only. Blocks while the gadget
+    /// answers.
+    fn stats(&self, id: &GadgetId, item: &str) -> Result<StatsTree, PortError>;
 
     /// Runs the action item `item` of a gadget's settings page for the
     /// user's click on its button. The error is what the page shows in red
-    /// under the item until the action runs again.
+    /// under the item until the action runs again. Blocks while the action
+    /// runs.
     fn settings_action(
         &self,
         id: &GadgetId,
         item: &str,
         activation: UserActivation,
-    ) -> BoxFuture<'static, Result<(), PortError>>;
+    ) -> Result<(), PortError>;
 
     /// Opens the gadget `id`'s view `view` for a view item of its settings
     /// page. Its messages go to `sink`. The gadget may hold one such
