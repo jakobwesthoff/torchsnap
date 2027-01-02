@@ -256,7 +256,7 @@ pub fn argv_glob(pattern: &str) -> Result<globset::Glob, globset::Error> {
 #[derive(Debug, Clone, Deserialize)]
 // `schema_tests` serializes each variant to compare its keys with the schema.
 #[cfg_attr(test, derive(serde::Serialize))]
-#[serde(tag = "kind", rename_all = "kebab-case")]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ArgvConstraint {
     Literal {
         value: String,
@@ -274,10 +274,24 @@ pub enum ArgvConstraint {
     PathUnder {
         root: String,
     },
+    #[serde(deserialize_with = "no_further_keys")]
     AnyString,
     Rest {
         constraint: Box<ArgvConstraint>,
     },
+}
+
+/// Refuses every key beside `kind`. Serde's `deny_unknown_fields` does not
+/// reach a variant without fields.
+fn no_further_keys<'de, D>(deserializer: D) -> Result<(), D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct NoKeys {}
+
+    NoKeys::deserialize(deserializer).map(|NoKeys {}| ())
 }
 
 // Substitution variables recognized in `literal`, `enum`,

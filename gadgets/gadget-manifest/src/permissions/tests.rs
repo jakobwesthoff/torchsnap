@@ -335,6 +335,26 @@ fn an_unknown_key_in_a_permission_table_refuses_the_manifest() {
             "[[permissions.command]]\nbinary = \"ls\"\ntimeout-ms = 1",
             "timeout-ms",
         ),
+        (
+            "[[permissions.command]]\nbinary = \"ls\"\n\
+             argv = [{ kind = \"any-string\", pattern = \"[a-z]+\" }]",
+            "pattern",
+        ),
+        (
+            "[[permissions.command]]\nbinary = \"ls\"\n\
+             argv = [{ kind = \"literal\", value = \"-l\", values = [\"-a\"] }]",
+            "values",
+        ),
+        (
+            "[[permissions.command]]\nbinary = \"ls\"\n\
+             argv = [{ kind = \"rest\", constraint = { kind = \"any-string\", root = \"/tmp\" } }]",
+            "root",
+        ),
+        (
+            "[[permissions.command]]\nbinary = \"ls\"\n\
+             env = { X = { kind = \"any-string\", value = \"x\" } }",
+            "value",
+        ),
     ]
     .into_iter()
     .filter_map(|(extra, key)| match Manifest::parse(&minimal(extra)) {

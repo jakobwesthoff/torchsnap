@@ -101,6 +101,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `-c/home/ada/file`. Torchsnap refuses such a gadget.
   It also refuses one whose fixed path goes through a symbolic link that leads
   nowhere yet.
+- Security: a gadget's manifest could hold a limit for a command's argument
+  that Torchsnap ignored without a word. An argument marked as any text, with
+  a pattern beside it, looked limited to the pattern and took everything.
+  Torchsnap refuses a manifest with a key that does not belong to the kind of
+  limit it stands in.
 
 ## [0.19.0-beta.2] - 2026-12-31
 
