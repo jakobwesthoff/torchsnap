@@ -27,7 +27,9 @@ class GadgetRecipesTest(unittest.TestCase):
     def setUp(self):
         if shutil.which("just") is None:
             self.skipTest("just is not installed")
-        self.root = pathlib.Path(tempfile.mkdtemp(prefix="gadget-recipes-"))
+        # The recipes name the folder without symlinks, and the temporary
+        # directory of macOS lies behind one.
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix="gadget-recipes-")).resolve()
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.calls = self.root / "calls.log"
         self.flags = self.root / "flags.log"
