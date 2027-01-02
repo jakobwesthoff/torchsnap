@@ -22,6 +22,8 @@ Amended by [96. Name where an icon comes from by its type on the wire, in the ma
 
 Amended by [106. List and open applications and settings panes through one interface](0106-list-and-open-applications-and-settings-panes-through-one-interface.md): applications and settings panes open through the interface `launchables`, within the deadline of the gadget's call.
 
+Amended by [142. Place each module of the app by who uses it, with one layout for every window](0142-place-each-module-of-the-app-by-who-uses-it-with-one-layout-for-every-window.md): `LauncherJobs` and `OpenerJobs` are services in `services/`, not structs in `models/`.
+
 ## Context
 
 In the GPUI build (ADR 33) all UI state lives on the main thread and is

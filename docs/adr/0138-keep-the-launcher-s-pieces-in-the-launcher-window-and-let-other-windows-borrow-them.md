@@ -4,9 +4,11 @@ Date: 2027-01-01
 
 ## Status
 
-Accepted
+Superseded
 
 Amends [33. Build the UI in GPUI and split the host into crates with a fixed layering](0033-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md)
+
+Superseded by [142. Place each module of the app by who uses it, with one layout for every window](0142-place-each-module-of-the-app-by-who-uses-it-with-one-layout-for-every-window.md)
 
 ## Context
 

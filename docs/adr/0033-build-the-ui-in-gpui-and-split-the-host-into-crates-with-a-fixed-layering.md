@@ -26,6 +26,8 @@ Amended by [126. Keep plain data types described on both sides of the platform b
 
 Amended by [138. Keep the launcher's pieces in the launcher window and let other windows borrow them](0138-keep-the-launcher-s-pieces-in-the-launcher-window-and-let-other-windows-borrow-them.md): a window may import `windows::launcher::parts`, the one import of another window that is allowed.
 
+Amended by [142. Place each module of the app by who uses it, with one layout for every window](0142-place-each-module-of-the-app-by-who-uses-it-with-one-layout-for-every-window.md): `src/shared` of the app and its list of files that may name ports or models are gone, `components/` and `services/` have rules of their own, and the app's modules have the places given there.
+
 ## Context
 
 Torchsnap's windows were React pages in Tauri WebViews, built by a
