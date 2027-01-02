@@ -63,21 +63,23 @@ pub(super) fn install(conn: &Connection, clock: &Arc<ClockSlot>) -> anyhow::Resu
 /// "try again".
 unsafe extern "C" fn wait_for_lock(slot: *mut c_void, count: c_int) -> c_int {
     let wait = std::panic::catch_unwind(|| {
-        // SAFETY: the slot `install` was given, alive while the connection
-        // is open.
-        let slot = unsafe { &*slot.cast::<ClockSlot>() };
-        if let Some(clock) = slot.current()
-            && clock.ran_out()
-        {
-            clock.mark_interrupted();
-            return false;
-        }
-        let waited = STEP_INTERVAL.saturating_mul(u32::try_from(count).unwrap_or(u32::MAX));
-        if waited >= LOCK_TIMEOUT {
-            return false;
-        }
-        slot.pause_for_lock();
-        true
+        torchsnap_base::panics::recovering(|| {
+            // SAFETY: the slot `install` was given, alive while the connection
+            // is open.
+            let slot = unsafe { &*slot.cast::<ClockSlot>() };
+            if let Some(clock) = slot.current()
+                && clock.ran_out()
+            {
+                clock.mark_interrupted();
+                return false;
+            }
+            let waited = STEP_INTERVAL.saturating_mul(u32::try_from(count).unwrap_or(u32::MAX));
+            if waited >= LOCK_TIMEOUT {
+                return false;
+            }
+            slot.pause_for_lock();
+            true
+        })
     });
     c_int::from(wait.unwrap_or(false))
 }

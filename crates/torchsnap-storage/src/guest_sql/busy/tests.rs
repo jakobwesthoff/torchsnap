@@ -38,6 +38,39 @@ fn a_negative_count_is_a_wait_past_the_budget() {
     assert_eq!(answer(-1), 0);
 }
 
+/// Panics in its step and keeps whether the panic counted as recovered.
+#[derive(Default)]
+struct PanickingStep {
+    recovering: std::sync::atomic::AtomicBool,
+}
+
+impl LockWait for PanickingStep {
+    fn pause(&self) {
+        self.recovering.store(
+            torchsnap_base::panics::is_recovering(),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        panic!("the wait fails");
+    }
+}
+
+/// A panic may not unwind into SQLite. It ends the wait, and the panic hook
+/// does not take it for a crash of the app.
+#[test]
+fn a_panic_in_the_wait_gives_up_and_counts_as_recovered() {
+    let step = Arc::new(PanickingStep::default());
+    let slot = Arc::new(ClockSlot::new(super::super::bounds::WorkerSeams {
+        wait: Arc::clone(&step) as Arc<dyn LockWait>,
+        ..Default::default()
+    }));
+
+    // SAFETY: the pointer is of a slot that lives through the call.
+    let answer = unsafe { wait_for_lock(Arc::as_ptr(&slot).cast_mut().cast::<c_void>(), 0) };
+
+    assert_eq!(answer, 0);
+    assert!(step.recovering.load(std::sync::atomic::Ordering::SeqCst));
+}
+
 unsafe extern "C" {
     /// SQLite's deferred close, which `libsqlite3-sys` has no binding for.
     fn sqlite3_close_v2(db: *mut ffi::sqlite3) -> c_int;
