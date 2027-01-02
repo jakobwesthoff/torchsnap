@@ -12,8 +12,8 @@
 # `tests/bundled_gadget_wasm.rs` load
 # the gadgets as `just build-gadgets` builds them and as
 # `just stage-bundled-gadgets` stages them. Both run first, so the tests
-# never meet a build from before a WIT change; cargo and the staging tool
-# leave unchanged gadgets alone. `TORCHSNAP_REQUIRE_GADGET_BUILDS=1` turns
+# never meet a build from before a WIT change; cargo leaves unchanged
+# gadgets alone. `TORCHSNAP_REQUIRE_GADGET_BUILDS=1` turns
 # the tests' skip of a gadget without a build into a failure, so a build
 # step that left nothing behind cannot pass as a run that loaded no gadget.
 

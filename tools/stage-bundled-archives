@@ -5,18 +5,8 @@
 
 #
 # Stage the bundled gadget archives in `target/bundled-gadgets/`, the
-# directory the bundle is built from, touching only what changed.
-#
-# The stage ends up holding exactly the given archives. A staged copy
-# whose content equals the new archive stays as it is, file and
-# timestamp; every other archive is copied over it. The host build
-# script watches the stage, and cargo compares timestamps, so an
-# untouched stage lets cargo skip recompiling the app (ADR 73).
-#
-# Content means the entry names and each entry's decompressed bytes.
-# The archives are not byte-reproducible: `zip` stores every entry's
-# mtime, and each gadget build rewrites its files. The host reads
-# entries only by name and content.
+# directory the bundle takes them from: copy the given archives there and
+# remove everything else.
 #
 # Usage:
 #   tools/stage-bundled-archives <stage-dir> [archive...]
@@ -25,25 +15,6 @@
 import pathlib
 import shutil
 import sys
-import zipfile
-
-
-def same_content(new, staged):
-    """True when both archives hold the same entries with the same bytes.
-
-    Reading every entry also checks its CRC-32 against the data, so a
-    damaged entry raises instead of comparing equal. Any failure to read
-    either archive counts as different: the new archive is then copied,
-    which is what staging did before it compared anything.
-    """
-    try:
-        with zipfile.ZipFile(new) as a, zipfile.ZipFile(staged) as b:
-            names = sorted(a.namelist())
-            if names != sorted(b.namelist()):
-                return False
-            return all(a.read(name) == b.read(name) for name in names)
-    except Exception:
-        return False
 
 
 def remove(path):
@@ -68,9 +39,6 @@ def main(argv):
 
     for archive in archives:
         target = stage / archive.name
-        if target.is_file() and same_content(archive, target):
-            print(f"Unchanged → {target}")
-            continue
         shutil.copyfile(archive, target)
         print(f"Staged → {target}")
     return 0

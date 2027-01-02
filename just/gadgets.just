@@ -90,9 +90,7 @@ bundle-gadget name:
 #
 # `tools/stage-bundled-archives` leaves the staging directory holding
 # exactly the listed archives, so a gadget removed from `bundled.toml`
-# is also removed from the next bundle. It keeps a staged archive whose
-# content did not change, with its timestamp, so cargo does not
-# recompile the app for a gadget build that changed nothing (ADR 73).
+# is also removed from the next bundle.
 
 # Stage whitelisted gadgets into target/bundled-gadgets/ for the app bundle
 [private]

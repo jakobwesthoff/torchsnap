@@ -107,9 +107,9 @@ A bundle is the app as users install it. `just bundle` builds one for the
 system you're on:
 
 1. It copies the gadgets listed in `gadgets/bundled.toml` into
-   `target/bundled-gadgets/` (`just stage-bundled-gadgets`). An archive
-   whose content didn't change stays untouched, so a bundle build without
-   a changed gadget doesn't recompile the app (ADR 73).
+   `target/bundled-gadgets/` (`just stage-bundled-gadgets`). The archives
+   lie beside the binary in the bundle, so a changed gadget doesn't
+   recompile the app (ADR 73).
 2. It builds the release binary and the helpers.
 3. It puts the bundle together and checks it with `tools/verify-bundle`.
 

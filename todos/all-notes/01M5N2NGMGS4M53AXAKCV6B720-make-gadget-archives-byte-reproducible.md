@@ -15,12 +15,10 @@ The cause found on 2026-10-23 is fixed in the packer. `cargo torchsnap bundle` s
 
 Every bundled gadget goes through this tool: `just stage-bundled-gadgets` runs `just bundle-gadget <id>` for each id of `gadgets/bundled.toml`, and that recipe runs `cargo torchsnap bundle`. What remains is the check per gadget: the packer is deterministic for the same files, but whether two builds of the same gadget produce the same component (`.wasm`) bytes is not verified.
 
-Staging works around it: `tools/stage-bundled-archives` compares entry names and decompressed bytes and keeps an unchanged staged archive.
-
 ## Impact
 
-Archive hashes cannot identify a gadget build, a release cannot be rebuilt bit for bit, and every tool that compares archives must open them.
+Archive hashes cannot identify a gadget build, and a release cannot be rebuilt bit for bit.
 
 ## Suggested fix
 
-Add a two-build byte check for each gadget in `gadgets/bundled.toml`: build the gadget twice and compare the bytes of the two `.torchsnap` archives. If the component bytes differ, find what the compiler embeds (paths, timestamps) and pin it. Once archives are reproducible, the header of `tools/stage-bundled-archives` ("The archives are not byte-reproducible: `zip` stores every entry's mtime") is outdated and gets corrected. The content comparison there can go then, as ADR 73 does not ask for it.
+Add a two-build byte check for each gadget in `gadgets/bundled.toml`: build the gadget twice and compare the bytes of the two `.torchsnap` archives. If the component bytes differ, find what the compiler embeds (paths, timestamps) and pin it.
