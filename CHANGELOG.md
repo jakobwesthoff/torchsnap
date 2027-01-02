@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of a job that never ran, or resuming it, runs no query that fails.
 - Changing a setting of a gadget that is switched off no longer writes an error
   with "bug:" to the developer console and the log file.
+- A command whose output Torchsnap cannot read fails, where the gadget was told
+  that it succeeded and wrote nothing.
 
 ## [0.19.0-beta.3] - 2027-01-02
 

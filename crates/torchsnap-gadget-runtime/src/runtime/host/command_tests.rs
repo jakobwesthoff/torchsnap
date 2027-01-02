@@ -249,4 +249,8 @@ fn a_command_cap_error_reaches_the_guest_in_its_own_case() {
         Wit::from(CommandCapError::OutputTooLarge(b"out".to_vec(), b"err".to_vec())),
         Wit::OutputTooLarge((stdout, stderr)) if stdout == b"out" && stderr == b"err"
     ));
+    assert!(matches!(
+        Wit::from(CommandCapError::Other("reading stdout: gone".into())),
+        Wit::Other(text) if text == "reading stdout: gone"
+    ));
 }

@@ -128,8 +128,8 @@ pub(super) async fn run_child_with_caps(
         // take its stdin as well, and the output is the cause to report.
         biased;
         () = too_much.notified() => Err(CommandCapError::OutputTooLarge(
-            take_capture(&stdout_capture, None).bytes,
-            take_capture(&stderr_capture, None).bytes,
+            take_capture(&stdout_capture).bytes,
+            take_capture(&stderr_capture).bytes,
         )),
         () = kill_requested(&mut killed) => Err(cancelled()),
         finished = tokio::time::timeout(timeout, async {
@@ -178,27 +178,13 @@ pub(super) async fn run_child_with_caps(
     };
 
     let outcome = match finished {
-        Ok((status, Some((stdout_end, stderr_end)))) => {
+        // With `drained` empty the child exited but something it started
+        // still holds its pipes, or a reader got no time to reach the end
+        // of its file. The status is the child's own, so it is the result;
+        // the output is what the readers had by now.
+        Ok((status, drained)) => {
             abort_pipes(&stdin_task);
-            finished_call(
-                status,
-                take_capture(&stdout_capture, Some(stdout_end)),
-                take_capture(&stderr_capture, Some(stderr_end)),
-                false,
-            )
-        }
-        Ok((status, None)) => {
-            // The child exited but something it started still holds its
-            // pipes, or a reader got no time to reach the end of its file.
-            // The status is the child's own, so it is the result; the
-            // output is what the readers had by now.
-            abort_pipes(&stdin_task);
-            finished_call(
-                status,
-                take_capture(&stdout_capture, None),
-                take_capture(&stderr_capture, None),
-                true,
-            )
+            finished_call(status, drained, &stdout_capture, &stderr_capture)
         }
         Err(error) => {
             abort_pipes(&stdin_task);
@@ -236,22 +222,33 @@ fn cancelled() -> CommandCapError {
     CommandCapError::spawn_failed("the command was cancelled")
 }
 
-/// The result of a command that exited. `output_incomplete` says the readers
-/// had not reached the end of the pipes when the call stopped waiting for them.
+/// The result of a command that exited. `drained` holds how the two readers
+/// ended, and is `None` when they had not reached the end of the pipes when
+/// the call stopped waiting for them. A reader that failed fails the call, as
+/// what it read is not the command's output.
 fn finished_call(
     status: std::process::ExitStatus,
-    stdout: Captured,
-    stderr: Captured,
-    output_incomplete: bool,
+    drained: Option<(ReaderEnd, ReaderEnd)>,
+    stdout: &std::sync::Mutex<Captured>,
+    stderr: &std::sync::Mutex<Captured>,
 ) -> Result<CommandResult, CommandCapError> {
+    let output_incomplete = drained.is_none();
+    if let Some((stdout_end, stderr_end)) = drained {
+        for (pipe, end) in [("stdout", stdout_end), ("stderr", stderr_end)] {
+            end.map_err(std::io::Error::from)
+                .flatten()
+                .map_err(|e| CommandCapError::Other(format!("reading {pipe}: {e}")))?;
+        }
+    }
+
     let Captured {
         bytes: stdout_bytes,
         overflowed: stdout_over,
-    } = stdout;
+    } = take_capture(stdout);
     let Captured {
         bytes: stderr_bytes,
         overflowed: stderr_over,
-    } = stderr;
+    } = take_capture(stderr);
 
     if stdout_over || stderr_over {
         return Err(CommandCapError::OutputTooLarge(stdout_bytes, stderr_bytes));
@@ -317,16 +314,10 @@ type SharedCapture = std::sync::Arc<std::sync::Mutex<Captured>>;
 /// task that panicked or was aborted.
 type ReaderEnd = Result<std::io::Result<()>, tokio::task::JoinError>;
 
-/// Takes what `capture` holds. A reader that failed leaves nothing, as a
-/// command whose pipe cannot be read has no output to report. A reader that
-/// is still running (`end` is `None`) may append after this; the lines it
-/// adds to the emptied buffer are never looked at.
-fn take_capture(capture: &std::sync::Mutex<Captured>, end: Option<ReaderEnd>) -> Captured {
-    let taken = std::mem::take(&mut *capture.lock().expect("no code panics under the lock"));
-    match end {
-        None | Some(Ok(Ok(()))) => taken,
-        Some(Ok(Err(_)) | Err(_)) => Captured::default(),
-    }
+/// Takes what `capture` holds. A reader that is still running may append
+/// after this; the bytes it adds to the emptied buffer are never looked at.
+fn take_capture(capture: &std::sync::Mutex<Captured>) -> Captured {
+    std::mem::take(&mut *capture.lock().expect("no code panics under the lock"))
 }
 
 /// Reads a pipe of the child with [`read_capped`] and tells `too_much` when

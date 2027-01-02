@@ -67,6 +67,7 @@ impl From<CommandCapError> for bindings::torchsnap::host::command::CommandError 
             CommandCapError::OutputTooLarge(stdout, stderr) => {
                 Self::OutputTooLarge((stdout, stderr))
             }
+            CommandCapError::Other(message) => Self::Other(message),
         }
     }
 }

@@ -51,6 +51,9 @@ pub enum CommandCapError {
     TimedOut,
     #[error("output too large")]
     OutputTooLarge(Vec<u8>, Vec<u8>),
+    /// A failure no case above names, such as output the host cannot read.
+    #[error("{0}")]
+    Other(String),
 }
 
 impl CommandCapError {
@@ -107,7 +110,7 @@ impl CommandCapError {
                     _ => format!("{prefix}: {message}"),
                 }
             }
-            Self::TimedOut | Self::OutputTooLarge(..) => self.to_string(),
+            Self::TimedOut | Self::OutputTooLarge(..) | Self::Other(_) => self.to_string(),
         }
     }
 
@@ -122,7 +125,7 @@ impl CommandCapError {
                     None => message.clone(),
                 }
             }
-            Self::TimedOut | Self::OutputTooLarge(..) => self.to_string(),
+            Self::TimedOut | Self::OutputTooLarge(..) | Self::Other(_) => self.to_string(),
         }
     }
 }

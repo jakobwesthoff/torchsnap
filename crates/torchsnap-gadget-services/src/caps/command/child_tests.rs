@@ -585,7 +585,7 @@ async fn captured_from(bytes: &[u8], cap: u64) -> Captured {
         .await
         .expect("the reader does not panic")
         .expect("the pipe reads");
-    take_capture(&capture, None)
+    take_capture(&capture)
 }
 
 #[tokio::test]
@@ -605,19 +605,14 @@ async fn one_byte_past_the_cap_overflows_and_is_cut_to_the_cap() {
 }
 
 #[tokio::test]
-async fn a_reader_that_fails_leaves_what_it_read_in_the_capture() {
-    let capture = SharedCapture::default();
+async fn a_reader_ends_with_the_error_of_its_pipe() {
     let reader = FailsAfter {
         bytes: Some(b"partial".to_vec()),
     };
 
-    let outcome = read_capped(reader, 1024, std::sync::Arc::clone(&capture)).await;
+    let outcome = read_capped(reader, 1024, SharedCapture::default()).await;
 
     assert!(outcome.is_err());
-    assert_eq!(capture.lock().unwrap().bytes, b"partial");
-    // A failed reader's output is not reported.
-    let reported = take_capture(&capture, Some(Ok(outcome)));
-    assert!(reported.bytes.is_empty());
 }
 
 // ─── the awaited twin ─────────────────────────────────
@@ -876,4 +871,29 @@ async fn a_kill_fired_before_the_spawn_starts_no_child() {
     assert!(result.is_err(), "{result:?}");
     assert!(!witness.exists(), "a child was spawned after the kill");
     assert_eq!(entries(&base), Vec::<String>::new());
+}
+
+/// No real child can be made to fail a read of its own pipe, so the readers'
+/// ends are made up here.
+#[test]
+fn a_failed_reader_fails_the_call_and_names_its_pipe() {
+    let failed = || Ok(Err(std::io::Error::other("pipe broke")));
+
+    for (ends, pipe) in [
+        ((failed(), Ok(Ok(()))), "stdout"),
+        ((Ok(Ok(())), failed()), "stderr"),
+    ] {
+        let result = finished_call(
+            std::process::ExitStatus::default(),
+            Some(ends),
+            &SharedCapture::default(),
+            &SharedCapture::default(),
+        );
+
+        let expected = format!("reading {pipe}: pipe broke");
+        assert!(
+            matches!(&result, Err(CommandCapError::Other(text)) if *text == expected),
+            "{result:?}"
+        );
+    }
 }
