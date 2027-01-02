@@ -30,11 +30,8 @@ use anyhow::Context as _;
 use torchsnap_base::fs_read::{self, FileReadError};
 
 use super::path_safety::{self, PathError};
+use torchsnap_gadget_manifest::gadget_path::validate_gadget_path;
 use torchsnap_gadget_manifest::{GadgetId, Manifest};
-
-/// The lexical guard for every gadget-relative path, shared with the
-/// manifest checks (`torchsnap_gadget_manifest::gadget_path`).
-pub use torchsnap_gadget_manifest::gadget_path::validate_gadget_path;
 
 // =========================================================
 // GadgetSourceKind

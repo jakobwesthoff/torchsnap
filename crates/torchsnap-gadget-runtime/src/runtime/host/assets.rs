@@ -13,7 +13,7 @@
 // =========================================================
 
 use crate::bindings;
-use torchsnap_gadget_services::gadget_source::source;
+use torchsnap_gadget_manifest::gadget_path::validate_gadget_path;
 
 use super::super::GadgetState;
 
@@ -62,7 +62,7 @@ impl bindings::torchsnap::host::assets::Host for GadgetState {
     ) -> Result<Vec<u8>, bindings::torchsnap::host::assets::AssetsError> {
         use bindings::torchsnap::host::assets::AssetsError;
 
-        if let Err(e) = source::validate_gadget_path(&path) {
+        if let Err(e) = validate_gadget_path(&path) {
             return Err(self.invalid_path("read", e));
         }
 
@@ -88,7 +88,7 @@ impl bindings::torchsnap::host::assets::Host for GadgetState {
         &mut self,
         path: String,
     ) -> Result<bool, bindings::torchsnap::host::assets::AssetsError> {
-        if let Err(e) = source::validate_gadget_path(&path) {
+        if let Err(e) = validate_gadget_path(&path) {
             return Err(self.invalid_path("exists", e));
         }
 
