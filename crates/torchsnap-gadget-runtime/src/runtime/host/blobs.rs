@@ -27,6 +27,8 @@ use crate::bindings::torchsnap::host::blobs::{BlobError, Host, HostBlob};
 pub struct BlobEntry {
     blob: Arc<dyn Blob>,
     charge: Charge,
+    /// The content is read from the gadget's own database.
+    stored: bool,
 }
 
 /// What an entry counts against, given back when it goes.
@@ -63,9 +65,20 @@ impl GadgetState {
         let resource = self.push_blob(BlobEntry {
             blob,
             charge: Charge::Held(bytes),
+            stored: false,
         })?;
         self.held_blob_bytes = held;
         Ok(resource)
+    }
+
+    /// [`Self::hold_blob`] for a blob of the gadget's own database.
+    pub(crate) fn hold_stored_blob(
+        &mut self,
+        blob: Arc<dyn Blob>,
+    ) -> wasmtime::Result<Resource<BlobEntry>> {
+        let held = self.hold_blob(blob)?;
+        self.wasi_table.get_mut(&held)?.stored = true;
+        Ok(held)
     }
 
     /// The content behind a `borrow<blob>`.
@@ -111,6 +124,7 @@ impl HostBlob for GadgetState {
         self.push_blob(BlobEntry {
             blob: Arc::new(MemoryBlob::new(bytes)),
             charge: Charge::GuestMemory(length),
+            stored: false,
         })
     }
 
@@ -131,6 +145,13 @@ impl HostBlob for GadgetState {
                 &format_args!("too large: one read gives at most {MAX_READ_BYTES} bytes"),
             );
             return Ok(Err(BlobError::TooLarge(MAX_READ_BYTES)));
+        }
+        if self.wasi_table.get(&blob)?.stored
+            && let Some(storage) = &self.sql_storage
+            && let Err(refusal) = storage.refuse_rolled_back()
+        {
+            self.log_cap_error("gadget.cap.blobs", "read_at", &refusal);
+            return Ok(Err(BlobError::Other(refusal.to_string())));
         }
         let content = self.blob(&blob)?;
         let read = content.read_at(offset, max_bytes as usize, &self.call_bounds());

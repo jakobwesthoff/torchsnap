@@ -75,6 +75,12 @@ impl Blob {
     /// Up to `max_bytes` bytes from `offset`. Fewer only at the end of the
     /// content, and none at or past it. A `max_bytes` over 16 MiB fails with
     /// [`BlobError::TooLarge`], which carries that limit.
+    ///
+    /// A stored blob can't be read while a transaction that SQLite rolled
+    /// back is not ended (see [`SqlHandle::execute`]). The read then fails
+    /// with [`BlobError::Other`].
+    ///
+    /// [`SqlHandle::execute`]: crate::sql_storage::SqlHandle::execute
     pub fn read_at(&self, offset: u64, max_bytes: u32) -> Result<Vec<u8>, BlobError> {
         self.inner.read_at(offset, max_bytes).map_err(Into::into)
     }

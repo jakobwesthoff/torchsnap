@@ -393,8 +393,11 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
             Ok(storage) => storage,
             Err(refusal) => return Ok(Err(refusal)),
         };
+        if let Err(refusal) = storage.refuse_rolled_back() {
+            return self.sql_failure("open-blob", refusal);
+        }
         match storage.open_blob(&key, &self.call_bounds()) {
-            Ok(Some(blob)) => Ok(Ok(Some(self.hold_blob(blob)?))),
+            Ok(Some(blob)) => Ok(Ok(Some(self.hold_stored_blob(blob)?))),
             Ok(None) => Ok(Ok(None)),
             Err(ReadError::Stopped) => Err(wasmtime::Trap::Interrupt.into()),
             Err(ReadError::Gone) => self.sql_failure("open-blob", GuestSqlError::Unusable),

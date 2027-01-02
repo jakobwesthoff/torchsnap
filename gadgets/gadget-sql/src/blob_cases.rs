@@ -13,8 +13,8 @@ use std::borrow::Cow;
 
 use Answer::{Content, Deleted, Done, Fails, Keys, Missing};
 use Step::{
-    Append, AppendZeros, Commit, CopyBlob, Create, Delete, DropWriter, Fill, Finish, ListKeys,
-    Open, Put, PutZeros, Rollback,
+    Append, AppendZeros, Commit, CopyBlob, Create, Delete, DropWriter, Fill, Finish, Hold,
+    ListKeys, Open, Put, PutZeros, ReadHeld, Rollback, RolledBackBySqlite,
 };
 
 /// The size bound of the database of a case.
@@ -42,8 +42,15 @@ pub enum Step {
     Delete(&'static str),
     /// `open-blob`, then a read of the whole content.
     Open(&'static str),
+    /// `open-blob` of a stored blob, which the gadget keeps.
+    Hold(&'static str),
+    /// A read of the whole content of the blob of the last `Hold`.
+    ReadHeld,
     Commit,
     Rollback,
+    /// An `INSERT OR ROLLBACK` that breaks a constraint, after which SQLite
+    /// has undone the transaction and the gadget has not ended it yet.
+    RolledBackBySqlite,
     /// `blob-keys` after this key.
     ListKeys(Option<&'static str>),
 }
@@ -58,7 +65,8 @@ pub enum Answer {
     Content(Cow<'static, [u8]>),
     /// What `blob-keys` lists, the keys joined with a space.
     Keys(Cow<'static, str>),
-    /// The call fails with the `sql-error` case of this name.
+    /// The call fails with the `sql-error` case of this name, or a read of
+    /// a blob with the `blob-error` case.
     Fails(&'static str),
 }
 
@@ -168,6 +176,22 @@ pub const CASES: &[Case] = &[
             (Rollback, Done),
             (Create("a"), Done),
             (Finish, Done),
+        ],
+    },
+    Case {
+        name: "no stored blob opens or reads until a transaction SQLite rolled back is ended",
+        steps: &[
+            (Put("a", b"hello"), Done),
+            (Commit, Done),
+            (Hold("a"), Done),
+            (ReadHeld, Content(Cow::Borrowed(b"hello"))),
+            (RolledBackBySqlite, Fails("constraint")),
+            (Open("a"), Fails("invalid-statement")),
+            (ReadHeld, Fails("other")),
+            (ListKeys(None), Fails("invalid-statement")),
+            (Rollback, Done),
+            (ReadHeld, Content(Cow::Borrowed(b"hello"))),
+            (Open("a"), Content(Cow::Borrowed(b"hello"))),
         ],
     },
     Case {

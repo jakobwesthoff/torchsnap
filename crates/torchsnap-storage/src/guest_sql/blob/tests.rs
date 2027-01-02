@@ -222,6 +222,36 @@ fn a_blob_of_a_rolled_back_transaction_is_gone() {
     assert!(stored(&database, "key").is_none());
 }
 
+/// The launcher shows a stored picture also while the gadget has not ended
+/// a transaction that SQLite rolled back.
+#[test]
+fn the_host_reads_a_stored_blob_before_the_gadget_ends_a_rolled_back_transaction() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    let transaction = begin(&database);
+    put(&database, transaction, "key", b"abc");
+    database.commit(transaction, bounds()).expect("commit");
+    let transaction = begin(&database);
+    for (sql, works) in [
+        ("INSERT INTO items VALUES ('a')", true),
+        ("INSERT OR ROLLBACK INTO items VALUES ('a')", false),
+    ] {
+        let executed = database.execute(sql.to_owned(), Vec::new(), bounds());
+        assert_eq!(executed.is_ok(), works, "{sql}: {executed:?}");
+    }
+    database
+        .refuse_rolled_back()
+        .expect_err("the gadget's reads are refused");
+
+    let blob = stored(&database, "key").expect("stored");
+
+    assert_eq!(blob.read_at(0, 3, &read_bounds()).expect("reads"), b"abc");
+    database.rollback(transaction, bounds()).expect("ends it");
+    database
+        .refuse_rolled_back()
+        .expect("the gadget reads again");
+}
+
 #[test]
 fn a_stored_blob_is_copied_to_another_key_of_its_database() {
     let dir = tempfile::tempdir().expect("create temp dir");

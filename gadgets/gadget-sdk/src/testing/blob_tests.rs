@@ -6,7 +6,7 @@
 
 use torchsnap_gadget_sql::blob_cases::{Answer, CASES, DATABASE_BYTES, Step};
 
-use super::host::blobs::Blob;
+use super::host::blobs::{Blob, BlobError};
 use super::host::sql_storage::{
     BeginMode, BlobWriter, SqlError, SqlHandle, Transaction, connection, shared_connection,
 };
@@ -33,6 +33,7 @@ struct Gadget {
     database: SqlHandle,
     transaction: Transaction,
     writer: Option<BlobWriter>,
+    held: Option<Blob>,
 }
 
 impl Gadget {
@@ -48,6 +49,7 @@ impl Gadget {
             database,
             transaction,
             writer: None,
+            held: None,
         }
     }
 
@@ -111,6 +113,32 @@ impl Gadget {
                 .delete_blob(key)
                 .map_or_else(|error| case_of(&error), Answer::Deleted),
             Step::Open(key) => self.open(key),
+            Step::Hold(key) => {
+                self.held = self.database.open_blob(key).expect("opens");
+                assert!(self.held.is_some(), "stored");
+                Answer::Done
+            }
+            Step::ReadHeld => {
+                let held = self.held.as_ref().expect("the case holds a blob");
+                match held.read_at(0, 1024) {
+                    Ok(bytes) => Answer::Content(bytes.into()),
+                    Err(BlobError::Gone) => Answer::Fails("gone"),
+                    Err(BlobError::TooLarge(_)) => Answer::Fails("too-large"),
+                    Err(BlobError::Other(_)) => Answer::Fails("other"),
+                }
+            }
+            Step::RolledBackBySqlite => {
+                for sql in [
+                    "CREATE TABLE taken (name UNIQUE)",
+                    "INSERT INTO taken VALUES ('a')",
+                ] {
+                    self.database.execute(sql, &[]).expect("runs");
+                }
+                let failed = self
+                    .database
+                    .execute("INSERT OR ROLLBACK INTO taken VALUES ('a')", &[]);
+                case_of(&failed.expect_err("the name is taken"))
+            }
             Step::ListKeys(after) => self.database.blob_keys(after).map_or_else(
                 |error| case_of(&error),
                 |keys| Answer::Keys(keys.join(" ").into()),

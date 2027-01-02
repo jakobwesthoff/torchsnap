@@ -131,6 +131,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The developer console and the log file leave out the part after `?` of a URL
   also in the reason a gadget gives for a failure and in the record of a search
   that failed. That part can hold a password or a key.
+- For gadget authors: after SQLite rolled a transaction back, `open_blob` and a
+  read of a stored blob fail until the gadget ends the transaction, as every
+  other call on the database does.
 
 ## [0.19.0-beta.2] - 2026-12-31
 

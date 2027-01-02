@@ -84,6 +84,29 @@ fn clipboard_writes_are_recorded_in_order() {
 }
 
 #[test]
+fn a_stored_blob_is_written_to_the_clipboard() {
+    let fakes = fakes();
+    let database = sql_storage::connection();
+    let transaction = database.begin(BeginMode::Immediate).expect("begins");
+    transaction
+        .put_blob("note", &Blob::from_bytes(b"hello"))
+        .expect("stores");
+    transaction.commit().expect("commits");
+    let stored = database.open_blob("note").expect("opens").expect("stored");
+
+    clipboard::write(
+        &[clipboard::ClipItem::new(
+            clipboard::ClipFormat::Text,
+            stored,
+        )],
+        clipboard::WriteMarks::default(),
+    )
+    .expect("the fake takes the write");
+
+    assert_eq!(fakes.clipboard_text().as_deref(), Some("hello"));
+}
+
+#[test]
 fn a_failing_clipboard_refuses_the_write_and_keeps_nothing() {
     let fakes = fakes();
     fakes.fail_clipboard(true);

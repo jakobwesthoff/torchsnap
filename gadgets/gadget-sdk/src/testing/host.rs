@@ -216,12 +216,18 @@ pub mod clipboard {
                     "clipboard.write (the test switched it to fail)",
                 )));
             }
+            Ok(())
+        })?;
+        // A stored blob asks the fake's state when it is read, so the state
+        // can't be borrowed here.
+        let contents = read_copy(contents)?;
+        state::with(|s| {
             s.clipboard.push(ClipboardWrite {
-                contents: read_copy(contents)?,
+                contents,
                 marks: marks.into(),
             });
-            Ok(())
-        })
+        });
+        Ok(())
     }
 
     /// The content of a write, unless the host would refuse it.
@@ -1721,6 +1727,7 @@ pub mod sql_storage {
         pub fn open_blob(&self, key: &str) -> Result<Option<Blob>, SqlError> {
             granted()?;
             injected()?;
+            refuse_rolled_back("open-blob", "open the blob")?;
             let found = on_blob_tables(&self.connection, "open-blob", |connection| {
                 tables::find(connection, key)
             })?;
@@ -1945,11 +1952,14 @@ pub mod sql_storage {
         }
 
         fn read_at(&self, offset: u64, max_bytes: usize) -> Result<Vec<u8>, BlobError> {
-            on_blob_tables(&self.connection, "read-at", |connection| {
-                tables::read(connection, &self.stored, offset, max_bytes)
-            })
-            .map_err(|error| BlobError::Other(error.to_string()))?
-            .ok_or(BlobError::Gone)
+            refuse_rolled_back("read-at", "read the blob")
+                .and_then(|()| {
+                    on_blob_tables(&self.connection, "read-at", |connection| {
+                        tables::read(connection, &self.stored, offset, max_bytes)
+                    })
+                })
+                .map_err(|error| BlobError::Other(error.to_string()))?
+                .ok_or(BlobError::Gone)
         }
     }
 

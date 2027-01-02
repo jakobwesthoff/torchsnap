@@ -1006,7 +1006,9 @@ interface blobs {
     /// The length of the content in bytes.
     size-bytes: func() -> u64;
     /// Up to `max-bytes` bytes from `offset`, at most 16 MiB: fewer only at
-    /// the end of the content, and none at or past it.
+    /// the end of the content, and none at or past it. A blob of the
+    /// gadget's own database fails with `other` while a transaction that
+    /// SQLite rolled back is not ended.
     read-at: func(offset: u64, max-bytes: u32) -> result<list<u8>, blob-error>;
   }
 }
@@ -1284,8 +1286,8 @@ interface sql-storage {
   /// Every case carries a text that names the call and gives SQLite's or
   /// the host's words, cut to 4 KiB. When the failure made SQLite roll
   /// back the transaction the statement ran in, the text says so, and
-  /// every later call but `open-blob` fails with `invalid-statement` until
-  /// the gadget ends the transaction.
+  /// every later call fails with `invalid-statement` until the gadget ends
+  /// the transaction.
   variant sql-error {
     /// The database has no room left: the disk is full, or the gadget's
     /// size bound is reached.

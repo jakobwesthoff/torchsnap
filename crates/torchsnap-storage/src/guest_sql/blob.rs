@@ -11,7 +11,10 @@
 //!
 //! Writes need the gadget's transaction and are refused like its statements
 //! once SQLite rolled it back. Reads need none, and they wait with
-//! [`GuestDatabase::read`], so they never cost the gadget its database.
+//! [`GuestDatabase::read`], so they never cost the gadget its database. The
+//! host reads too, to show a stored picture, so what refuses a gadget's read
+//! after such a rollback is a call of its own
+//! ([`GuestDatabase::refuse_rolled_back`]).
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
@@ -68,6 +71,14 @@ fn on_tables<T>(
 }
 
 impl GuestDatabase {
+    /// Refuses a gadget's read of a stored blob while SQLite's rollback of
+    /// its transaction is not ended, as its statements are.
+    pub fn refuse_rolled_back(&self) -> Result<(), GuestSqlError> {
+        self.shared
+            .refuse_rolled_back()
+            .map_err(GuestSqlError::Failed)
+    }
+
     /// The blob stored under `key`, `None` when there is none.
     pub fn open_blob(
         self: &Arc<Self>,

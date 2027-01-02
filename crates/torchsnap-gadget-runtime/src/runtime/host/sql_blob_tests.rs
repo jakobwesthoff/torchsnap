@@ -7,13 +7,13 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use torchsnap_base::blob::{Blob, BlobError, ReadBounds};
+use torchsnap_base::blob::{Blob, BlobError as ContentError, ReadBounds};
 use torchsnap_gadget_sql::blob_cases::{Answer, CASES, DATABASE_BYTES, Step};
 use torchsnap_storage::{DatabaseLimits, GuestDatabase, StatementBounds};
 use wasmtime::component::Resource;
 
 use super::{BlobWriterEntry, SqlHandleEntry, TransactionEntry};
-use crate::bindings::torchsnap::host::blobs::HostBlob;
+use crate::bindings::torchsnap::host::blobs::{BlobError, HostBlob};
 use crate::bindings::torchsnap::host::sql_storage::{
     BeginMode, Host, HostBlobWriter, HostSqlHandle, HostTransaction, SqlError,
 };
@@ -63,6 +63,7 @@ struct Gadget {
     database: u32,
     transaction: u32,
     writer: Option<u32>,
+    held: Option<u32>,
     _dir: tempfile::TempDir,
 }
 
@@ -83,6 +84,7 @@ impl Gadget {
             database,
             transaction: 0,
             writer: None,
+            held: None,
             _dir: dir,
         };
         gadget.begin();
@@ -212,10 +214,7 @@ impl Gadget {
                     "CREATE TABLE filler (bytes)".to_owned(),
                     format!("INSERT INTO filler VALUES (zeroblob({length}))"),
                 ] {
-                    let handle = self.handle();
-                    HostSqlHandle::execute(&mut self.state, handle, sql, Vec::new())
-                        .expect("the call does not trap")
-                        .expect("fills");
+                    self.execute(&sql).expect("fills");
                 }
                 Answer::Done
             }
@@ -226,6 +225,36 @@ impl Gadget {
                     .map_or_else(|error| case_of(&error), Answer::Deleted)
             }
             Step::Open(key) => self.open(key),
+            Step::Hold(key) => {
+                let handle = self.handle();
+                let blob = HostSqlHandle::open_blob(&mut self.state, handle, key.to_owned())
+                    .expect("the call does not trap")
+                    .expect("opens")
+                    .expect("stored");
+                self.held = Some(blob.rep());
+                Answer::Done
+            }
+            Step::ReadHeld => {
+                let held = Resource::new_borrow(self.held.expect("the case holds a blob"));
+                match HostBlob::read_at(&mut self.state, held, 0, 1024)
+                    .expect("the call does not trap")
+                {
+                    Ok(bytes) => Answer::Content(bytes.into()),
+                    Err(BlobError::Gone) => Answer::Fails("gone"),
+                    Err(BlobError::TooLarge(_)) => Answer::Fails("too-large"),
+                    Err(BlobError::Other(_)) => Answer::Fails("other"),
+                }
+            }
+            Step::RolledBackBySqlite => {
+                for sql in [
+                    "CREATE TABLE taken (name UNIQUE)",
+                    "INSERT INTO taken VALUES ('a')",
+                ] {
+                    self.execute(sql).expect("runs");
+                }
+                let failed = self.execute("INSERT OR ROLLBACK INTO taken VALUES ('a')");
+                case_of(&failed.expect_err("the name is taken"))
+            }
             Step::ListKeys(after) => {
                 let handle = self.handle();
                 HostSqlHandle::blob_keys(&mut self.state, handle, after.map(str::to_owned))
@@ -246,6 +275,12 @@ impl Gadget {
                 self.after_the_end(rolled_back)
             }
         }
+    }
+
+    fn execute(&mut self, sql: &str) -> Result<u64, SqlError> {
+        let handle = self.handle();
+        HostSqlHandle::execute(&mut self.state, handle, sql.to_owned(), Vec::new())
+            .expect("the call does not trap")
     }
 
     /// Turns the gadget off in the middle of a call.
@@ -288,8 +323,8 @@ impl Blob for GoneBlob {
         _offset: u64,
         _max_bytes: usize,
         _bounds: &ReadBounds,
-    ) -> Result<Vec<u8>, BlobError> {
-        Err(BlobError::Gone)
+    ) -> Result<Vec<u8>, ContentError> {
+        Err(ContentError::Gone)
     }
 }
 
