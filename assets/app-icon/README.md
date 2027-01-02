@@ -97,6 +97,13 @@ Default appearance, which `just asset-document-icon` draws the icon of
 first two into the bundle, and `packaging/macos/Info.plist.in` names
 them.
 
+The icon of `.torchsnap` files carries the app icon. After a compile, draw
+it again and commit `assets/document-icon/` too:
+
+```sh
+just asset-document-icon
+```
+
 The Linux icon comes from the same candidate, from its full-bleed SVG.
 After you switch `app_icon` or change that SVG, rebuild it as well:
 

@@ -897,11 +897,10 @@ of a `div` or `child` of an actionable.
   icon (`hero`, `emoji`, `asset`, `favicon`, `app`, `data`,
   `launchable`), in a tree as in rows. Only a row draws a `launchable`
   icon. Anywhere else the host leaves it out and logs a warning.
-- Every wire type refuses unknown fields (`deny_unknown_fields`). A row
-  of a search answer or a catalog ignores a field it does not know, but
-  its actions refuse one, as an actionable's do. A gadget
-  for a newer API is already refused at load (ADR 64), and dropping a
-  field is a break the released-API check reports (ADR 65).
+- Every type of a tree refuses unknown fields (`deny_unknown_fields`).
+  The row of a search answer or a catalog is the exception: it ignores a
+  field it does not know, while its actions refuse one, as an actionable's
+  do. A gadget for a newer API is already refused at load (ADR 64).
 - The types use no `#[serde(flatten)]` (ADR 128).
 
 ## Versioning

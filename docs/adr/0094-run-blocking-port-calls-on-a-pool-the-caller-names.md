@@ -39,7 +39,7 @@ such as `LauncherJobs` for the actions of the launcher and `OpenerJobs` for
 opening links and files. These hold the pool. Files under `src/windows/`
 start no background task of GPUI, which the architecture test checks.
 
-**Who keeps the task decides whether the work still happens.** A job waits
+**Whoever keeps the task decides whether the work still happens.** A job waits
 until a thread is free. When the task that waits for the job is dropped
 before that, the job never runs. So there are two cases:
 

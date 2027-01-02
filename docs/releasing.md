@@ -77,7 +77,9 @@ over the file.
 
 Each step checks what the earlier ones left, so run them in this order.
 
-1. **Bump the version.** Set it in `crates/torchsnap-app/Cargo.toml` and
+1. **Bump the version.** Torchsnap's version is that of the crate
+   `torchsnap-app`; the other crates keep their own. Set it in
+   `crates/torchsnap-app/Cargo.toml` and
    update its entry in `Cargo.lock`, for example with `cargo check`.
    `just release-check-version <version>` checks both.
 2. **Point gadget authors at the new tag.** The template, the SDK README,
@@ -128,9 +130,11 @@ Each step checks what the earlier ones left, so run them in this order.
 
    Leave the working tree alone while it runs. It refuses to stage a
    build that changed a tracked file.
-7. **Try the staged DMG.** Don't commit to `main` until step 8 is done:
-   `release-publish` publishes only what was staged for the current
-   commit.
+7. **Try the staged DMG.** Open it and look at its window in Finder, with
+   the app on the left, the `Applications` folder on the right and the
+   background picture behind them. No test sees what Finder draws. Don't
+   commit to `main` until step 8 is done: `release-publish` publishes only
+   what was staged for the current commit.
 8. **Publish:** `just release-publish <version>`. It checks that the
    staged files are the ones `release-build` made, tags `v<version>`,
    pushes the tag and creates the GitHub release "Torchsnap <version>"

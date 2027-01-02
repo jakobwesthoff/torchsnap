@@ -402,7 +402,7 @@ does not block them later.
   `crates/torchsnap-gadget-host/src/capabilities.rs`,
   `wasm/interface_gate.rs`, the SDK, test fixtures,
   the docs site's imports page (https://docs.torchsnap.app/development/interfaces/imports/) and an ADR (ADR 39 calls each new WIT
-  interface "an ADR-worthy decision"). A WIT `resource` with host-side
+  interface "a decision of its own"). A WIT `resource` with host-side
   state also needs a `with:` mapping in `wasm/bindings.rs` and, if its
   handles are tracked, a list on `GadgetState` in `wasm/runtime/state.rs`
   (as `sql_handle_reps`). New interfaces are gated by default.
@@ -410,8 +410,9 @@ does not block them later.
   store and all guest state (ADR 34, `bridge.rs` disable path).
 - A failed guest call poisons the component: wasmtime 49 marks the store as
   trapped, and every later call fails with `Trap::CannotEnterComponent`.
-  The bridge tears the instance down at once and the host turns the gadget
-  off (ADR 186); the guest's `disable()` does not run on that instance.
+  The bridge tears the instance down at once; the guest's `disable()` does
+  not run on that instance. The host starts the gadget again and turns it
+  off at its fourth crash within an hour (ADR 186).
 - `clear_caps` (`wasm/runtime/instance.rs`) is the only cleanup hook that
   runs synchronously at disable before the store is freed, and it only
   knows SQL handles. The host's resource `drop` (when the guest drops a
@@ -498,7 +499,7 @@ platform/            PowerManagement trait
   handle reps like `sql_handle_reps`.
 - Release on trap (proposal): when a guest call fails, the service
   releases that gadget's locks, or the host turns the gadget off (which
-  ADR 186 has it do, section 7.1). A bounded
+  ADR 186 has it do at the fourth crash within an hour, section 7.1). A bounded
   OS timeout on macOS is a second safety net, with the same sleep caveat.
   Without one of these, a trapped gadget's infinite lock stays held with no
   launcher entry to end it until the gadget is disabled or Torchsnap quits
