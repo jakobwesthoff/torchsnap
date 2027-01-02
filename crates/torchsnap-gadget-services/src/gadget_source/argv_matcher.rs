@@ -37,7 +37,7 @@ use thiserror::Error;
 
 use super::path_safety::{self, PathError};
 use torchsnap_base::paths::{PathResolver, ResolveError};
-use torchsnap_gadget_manifest::permissions::argv_glob;
+use torchsnap_gadget_manifest::permissions::{argv_glob, argv_regex};
 use torchsnap_gadget_manifest::{ArgvConstraint, CommandPermissionDef};
 
 // =========================================================
@@ -228,13 +228,7 @@ fn compile_constraint(
             Ok(CompiledArgvConstraint::Glob(glob.compile_matcher()))
         }
         ArgvConstraint::Regex { pattern } => {
-            // Anchor the user pattern. The manifest validator
-            // already compile-checks the same anchored form,
-            // so this should always succeed — but if globset
-            // and regex disagree on what is valid we surface
-            // the runtime error rather than panicking.
-            let anchored = format!("^(?:{pattern})$");
-            let compiled = Regex::new(&anchored).map_err(|e| CompileError::Regex {
+            let compiled = argv_regex(pattern).map_err(|e| CompileError::Regex {
                 rule_index,
                 position: position.to_string(),
                 pattern: pattern.clone(),

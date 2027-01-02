@@ -235,6 +235,16 @@ pub fn argv_glob(pattern: &str) -> Result<globset::Glob, globset::Error> {
         .build()
 }
 
+/// The regex of a `regex` argv constraint, which has to match the whole
+/// argument. The manifest check and the matcher both build it here.
+///
+/// The pattern has to compile alone as well. Otherwise `log)|(?:x` would
+/// close the group around it, and only its two halves would be anchored.
+pub fn argv_regex(pattern: &str) -> Result<regex::Regex, regex::Error> {
+    regex::Regex::new(pattern)?;
+    regex::Regex::new(&format!("^(?:{pattern})$"))
+}
+
 /// One per-position argv constraint. Internally tagged via
 /// the `kind` discriminator.
 ///
@@ -244,7 +254,8 @@ pub fn argv_glob(pattern: &str) -> Result<globset::Glob, globset::Error> {
 /// - `enum`        — argv element must equal one of `values`.
 /// - `glob`        — argv element must match `pattern` as a glob, see
 ///   [`argv_glob`].
-/// - `regex`       — argv element must match `pattern` (anchored).
+/// - `regex`       — argv element must match `pattern` as a whole, see
+///   [`argv_regex`].
 /// - `path-under`  — argv element parses as an absolute path that
 ///   canonicalizes under `root`. `root` may use the
 ///   substitution variables `${gadget-data}`,
@@ -628,16 +639,10 @@ fn validate_argv_constraint(
             })?;
         }
         ArgvConstraint::Regex { pattern } => {
-            // Anchor before compile-checking so gadget authors
-            // get the exact same syntax behaviour the matcher
-            // will use at runtime.
-            let anchored = format!("^(?:{pattern})$");
-            regex::Regex::new(&anchored).map_err(|source| {
-                PermissionError::RegexDoesNotCompile {
-                    site: site.clone(),
-                    pattern: pattern.clone(),
-                    source,
-                }
+            argv_regex(pattern).map_err(|source| PermissionError::RegexDoesNotCompile {
+                site: site.clone(),
+                pattern: pattern.clone(),
+                source,
             })?;
         }
         ArgvConstraint::PathUnder { root } => {

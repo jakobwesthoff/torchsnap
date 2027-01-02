@@ -178,7 +178,7 @@ fn argv_regex_that_does_not_compile() {
     assert_eq!(
         rejected(&argv("{ kind = \"regex\", pattern = \"(\" }")),
         "rule 0 argv[0] `regex` pattern `(` does not compile: regex parse error:\n    \
-         ^(?:()$\n     ^\nerror: unclosed group"
+         (\n    ^\nerror: unclosed group"
     );
 }
 
@@ -465,7 +465,7 @@ fn env_regex_that_does_not_compile() {
     assert_eq!(
         rejected(&env("FOO = { kind = \"regex\", pattern = \"(\" }")),
         "Command rule 0: environment variable FOO `regex` pattern `(` does not compile: regex \
-         parse error:\n    ^(?:()$\n     ^\nerror: unclosed group"
+         parse error:\n    (\n    ^\nerror: unclosed group"
     );
 }
 

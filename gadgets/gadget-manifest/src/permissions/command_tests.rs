@@ -504,6 +504,21 @@ fn accept_argv_values_in_the_gadget_package() {
     assert_eq!(accepted_rules(&bodies), bodies.to_vec());
 }
 
+/// Anchored as text alone, `log)|(?:x` would become `^(?:log)|(?:x)$` and
+/// accept every argument that starts with `log` or ends in `x`.
+#[test]
+fn reject_a_regex_that_closes_the_group_of_its_anchors() {
+    let error = Manifest::parse(&minimal(
+        r#"
+        [[permissions.command]]
+        binary = "git"
+        argv = [{ kind = "regex", pattern = "log)|(?:x" }]
+        "#,
+    ))
+    .expect_err("the pattern does not compile alone");
+    assert!(error.to_string().contains("does not compile"), "{error}");
+}
+
 #[test]
 fn reject_command_rule_with_bad_regex() {
     let err = Manifest::parse(&minimal(
