@@ -25,8 +25,7 @@ use torchsnap_base::console::{Collector, Level, Log, Operation, urls_without_sec
 use torchsnap_base::error::SharedError;
 use torchsnap_base::settings::keys::{GlobalShortcut, SettingKey as _};
 use torchsnap_base::settings::{
-    GadgetKey, SettingsInit, SettingsStore, enabled_key, gadget_key_prefix, gadget_setting_key,
-    parse_gadget_key,
+    SettingsInit, SettingsStore, enabled_key, gadget_key_prefix, gadget_setting_key,
 };
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_gadget_runtime::gadget_notes::GadgetNotes;
@@ -132,18 +131,6 @@ enum ShortcutTarget {
 /// Name Settings gives the launcher shortcut; shown when a gadget
 /// shortcut collides with it.
 pub(crate) const LAUNCHER_SHORTCUT_LABEL: &str = "Global Shortcut";
-
-/// The gadget id a settings key belongs to and what it changes there;
-/// `None` for keys outside the gadget namespaces and for keys whose id
-/// breaks the id rule, which no gadget holds.
-pub(crate) fn route_setting_key(key: &str) -> Option<(GadgetId, SlotChange)> {
-    let (gadget_id, kind) = parse_gadget_key(key)?;
-    let change = match kind {
-        GadgetKey::Enabled => SlotChange::Enabled,
-        GadgetKey::Setting(name) => SlotChange::Setting(name.to_string()),
-    };
-    Some((GadgetId::new(gadget_id).ok()?, change))
-}
 
 // =========================================================
 // GadgetHost
@@ -1784,30 +1771,6 @@ impl GadgetHost {
             .gadget
             .settings_action(item, stamp)
     }
-
-    // =========================================================
-    // Settings Change Dispatch
-    // =========================================================
-
-    /// Handle a settings change event from the store. Routes
-    /// `enabled.<id>` changes to the host-managed lifecycle and
-    /// `gadgets.<id>.*` changes to the gadget's `setting_changed`.
-    ///
-    /// The change goes through the gadget's `CoalescingDispatcher` and is
-    /// applied on the caller's thread when this returns, unless another
-    /// caller is applying already. The settings dispatcher, which must not
-    /// wait for a start or a stop, uses `queue_setting_change`.
-    pub fn apply_setting_change(&self, key: &str, value: serde_json::Value) {
-        deliver_setting_change(&self.slots, key, value);
-    }
-
-    /// [`Self::apply_setting_change`] without the wait: the change is
-    /// applied on the blocking pool.
-    pub(crate) fn queue_setting_change(self: &Arc<Self>, key: &str, value: serde_json::Value) {
-        if let Some((index, change)) = slot_change(&self.slots, key) {
-            self.queue_change(index, change, value);
-        }
-    }
 }
 
 /// Run one call of a search into `gadget`. A panic of it is recorded
@@ -1832,22 +1795,6 @@ fn call_in_search<T>(
         );
     })
     .ok()
-}
-
-/// The place of the slot a settings key belongs to and the change it is
-/// there. A key of no registered gadget has none.
-fn slot_change(slots: &[GadgetSlot], key: &str) -> Option<(usize, SlotChange)> {
-    let (gadget_id, change) = route_setting_key(key)?;
-    let index = slots.iter().position(|s| *s.gadget.id() == gadget_id)?;
-    Some((index, change))
-}
-
-/// Hand a settings change to the slot of the gadget its key belongs
-/// to and apply it there.
-pub(crate) fn deliver_setting_change(slots: &[GadgetSlot], key: &str, value: serde_json::Value) {
-    if let Some((index, change)) = slot_change(slots, key) {
-        slots[index].submit(change, value);
-    }
 }
 
 // =========================================================

@@ -16,8 +16,11 @@
 //    gadget's enabled state.
 // =========================================================
 
+use crate::lifecycle::{GadgetSlot, SlotChange};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use torchsnap_base::settings::{GadgetKey, parse_gadget_key};
+use torchsnap_gadget_manifest::GadgetId;
 
 use serde_json::Value;
 use tokio::sync::broadcast::Receiver;
@@ -107,7 +110,7 @@ fn guarded(what: &str, key: &str, work: impl FnOnce()) {
         // A key of a gadget shows the record at that gadget in the
         // console; the message names the key for the log file. A
         // `None` as key-value would read as the gadget "null".
-        match crate::gadget_host::route_setting_key(key) {
+        match route_setting_key(key) {
             Some((gadget, _)) => log::error!(
                 gadget = gadget.as_str(), setting:% = key, reason:% = message;
                 "Could not handle the change of `{key}`, as {what} panicked: {message}"
@@ -117,6 +120,56 @@ fn guarded(what: &str, key: &str, work: impl FnOnce()) {
                 "Could not handle the change of `{key}`, as {what} panicked: {message}"
             ),
         }
+    }
+}
+
+impl GadgetHost {
+    /// Handle a settings change event from the store. Routes
+    /// `enabled.<id>` changes to the host-managed lifecycle and
+    /// `gadgets.<id>.*` changes to the gadget's `setting_changed`.
+    ///
+    /// The change goes through the gadget's `CoalescingDispatcher` and is
+    /// applied on the caller's thread when this returns, unless another
+    /// caller is applying already. The settings dispatcher, which must not
+    /// wait for a start or a stop, uses `queue_setting_change`.
+    pub fn apply_setting_change(&self, key: &str, value: serde_json::Value) {
+        deliver_setting_change(&self.slots, key, value);
+    }
+
+    /// [`Self::apply_setting_change`] without the wait: the change is
+    /// applied on the blocking pool.
+    pub(crate) fn queue_setting_change(self: &Arc<Self>, key: &str, value: serde_json::Value) {
+        if let Some((index, change)) = slot_change(&self.slots, key) {
+            self.queue_change(index, change, value);
+        }
+    }
+}
+
+/// The gadget id a settings key belongs to and what it changes there;
+/// `None` for keys outside the gadget namespaces and for keys whose id
+/// breaks the id rule, which no gadget holds.
+pub(crate) fn route_setting_key(key: &str) -> Option<(GadgetId, SlotChange)> {
+    let (gadget_id, kind) = parse_gadget_key(key)?;
+    let change = match kind {
+        GadgetKey::Enabled => SlotChange::Enabled,
+        GadgetKey::Setting(name) => SlotChange::Setting(name.to_string()),
+    };
+    Some((GadgetId::new(gadget_id).ok()?, change))
+}
+
+/// The place of the slot a settings key belongs to and the change it is
+/// there. A key of no registered gadget has none.
+fn slot_change(slots: &[GadgetSlot], key: &str) -> Option<(usize, SlotChange)> {
+    let (gadget_id, change) = route_setting_key(key)?;
+    let index = slots.iter().position(|s| *s.gadget.id() == gadget_id)?;
+    Some((index, change))
+}
+
+/// Hand a settings change to the slot of the gadget its key belongs
+/// to and apply it there.
+pub(crate) fn deliver_setting_change(slots: &[GadgetSlot], key: &str, value: serde_json::Value) {
+    if let Some((index, change)) = slot_change(slots, key) {
+        slots[index].submit(change, value);
     }
 }
 
