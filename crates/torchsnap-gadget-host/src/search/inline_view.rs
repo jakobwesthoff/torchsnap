@@ -54,5 +54,5 @@ impl InlinePool {
 }
 
 #[cfg(test)]
-#[path = "inline_pool_tests.rs"]
+#[path = "inline_view_tests.rs"]
 mod tests;

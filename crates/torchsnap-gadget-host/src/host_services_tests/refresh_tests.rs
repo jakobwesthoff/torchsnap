@@ -5,7 +5,7 @@
 //! Searching a gadget again.
 
 use super::support::*;
-use crate::search_refresh;
+use crate::search;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -543,9 +543,7 @@ fn catalogs_that_change_in_quick_succession_are_matched_twice() {
     wait_for_catalogs(&received, &arrived, 2);
 
     assert!(
-        arrived
-            .recv_timeout(search_refresh::REFRESH_WINDOW * 2)
-            .is_err(),
+        arrived.recv_timeout(search::REFRESH_WINDOW * 2).is_err(),
         "no third run: {:?}",
         titles(&received)
     );

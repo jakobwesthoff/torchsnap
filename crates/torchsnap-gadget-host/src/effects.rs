@@ -26,7 +26,7 @@ use torchsnap_gadget_services::host_api::host::ShellServices;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_ui::Standing;
 
-use crate::search_refresh::RefreshHub;
+use crate::search::RefreshHub;
 
 /// Why the launcher does not get every effect the table honours for a
 /// result action: its answer is one thing.

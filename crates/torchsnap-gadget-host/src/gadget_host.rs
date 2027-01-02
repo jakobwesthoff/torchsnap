@@ -39,9 +39,9 @@ use torchsnap_gadget_services::host_api::search_order::{SearchGeneration, Search
 use torchsnap_gadget_services::host_api::shortcuts::Shortcut;
 use torchsnap_gadget_services::host_api::sinks::ResultSink;
 
-use crate::entry_store::EntryStore;
-use crate::inline_pool::InlinePool;
-use crate::search_refresh::{RefreshHub, Searched};
+use crate::search::EntryStore;
+use crate::search::InlinePool;
+use crate::search::{RefreshHub, Searched};
 use crate::shortcuts::ShortcutProblems;
 
 // =========================================================

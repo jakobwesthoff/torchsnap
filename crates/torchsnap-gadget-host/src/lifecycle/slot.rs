@@ -9,7 +9,7 @@ use crate::GadgetHost;
 use crate::lifecycle::crash::CrashLimit;
 use crate::lifecycle::crash::{CrashHookState, crash_hook};
 use crate::lifecycle::start_stop::{apply_enabled_setting, start_anew, start_gadget};
-use crate::search_refresh::RefreshHub;
+use crate::search::RefreshHub;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tokio::sync::mpsc;

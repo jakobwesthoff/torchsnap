@@ -5,8 +5,8 @@
 //! Running the action of a row or of the inline view, and recording its use.
 
 use crate::GadgetHost;
-use crate::entry_store::{EntryStore, InlineUnresolved, Unresolved};
 use crate::lifecycle::find_dispatch_target;
+use crate::search::{EntryStore, InlineUnresolved, Unresolved};
 use torchsnap_base::console::{Level, urls_without_secrets};
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_gadget_services::host_api::commands::types::ActionAnswer;

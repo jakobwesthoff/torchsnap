@@ -21,12 +21,10 @@
 mod actions;
 mod capabilities;
 mod effects;
-mod entry_store;
 mod gadget_host;
-mod inline_pool;
 mod lifecycle;
 pub mod loading;
-mod search_refresh;
+mod search;
 pub mod settings_dispatch;
 mod settings_page;
 mod shortcuts;

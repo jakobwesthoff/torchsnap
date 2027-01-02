@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use super::GadgetHost;
+use crate::GadgetHost;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_runtime::RuntimeTimers;
 use torchsnap_gadget_runtime::runtime::clock::{Clock, SystemClock};
@@ -311,5 +311,5 @@ impl Drop for KeystrokeSearch {
 }
 
 #[cfg(test)]
-#[path = "search_refresh_tests.rs"]
+#[path = "refresh_tests.rs"]
 mod tests;
