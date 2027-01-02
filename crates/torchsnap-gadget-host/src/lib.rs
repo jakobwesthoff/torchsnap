@@ -18,6 +18,7 @@
 //! fields are either immutable once it is set up or use interior
 //! mutability (atomics, watch channels, locks of their own).
 
+mod actions;
 mod capabilities;
 mod effects;
 mod entry_store;

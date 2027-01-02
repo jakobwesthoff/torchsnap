@@ -31,8 +31,8 @@ use torchsnap_gadget_runtime::gadget_notes::GadgetNotes;
 use torchsnap_gadget_runtime::runtime::clock::SystemClock;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::host_api::commands::types::{
-    ActionAnswer, CatalogHit, GadgetResponse, Hits, InlineAnswer, InlineOffer, InlineView,
-    ResultSource, SearchMessage, SourcedEntry,
+    CatalogHit, GadgetResponse, Hits, InlineAnswer, InlineOffer, InlineView, ResultSource,
+    SearchMessage, SourcedEntry,
 };
 use torchsnap_gadget_services::host_api::frecency::{FrecencyStore, FrecencyTarget};
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, HostLinks, PrefixClaim};
@@ -43,8 +43,7 @@ use torchsnap_gadget_services::host_api::shortcuts::Shortcut;
 use torchsnap_gadget_services::host_api::sinks::ResultSink;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
-use crate::effects::EffectHandler;
-use crate::entry_store::{EntryStore, InlineUnresolved};
+use crate::entry_store::EntryStore;
 use crate::inline_pool::InlinePool;
 use crate::search_refresh::{RefreshHub, Searched};
 use crate::shortcuts::ShortcutProblems;
@@ -708,16 +707,6 @@ impl GadgetHost {
         }
     }
 
-    /// What carries out the effects of the gadgets' calls.
-    pub(crate) fn effects(&self) -> EffectHandler {
-        EffectHandler {
-            shell: Arc::clone(&self.shell),
-            status: Arc::clone(&self.status),
-            refresh: Arc::clone(&self.refresh),
-            console: self.console.clone(),
-        }
-    }
-
     // =========================================================
     // Search
     // =========================================================
@@ -1278,152 +1267,6 @@ impl GadgetHost {
         Hits::matched(matcher, lists, ranked)
     }
 
-    // =========================================================
-    // Execute / Message Routing
-    // =========================================================
-
-    /// Run the action in `slot` of `entry`: hand its command to the gadget
-    /// that owns the entry.
-    ///
-    /// Tokio runtime precondition: callers must invoke this from a
-    /// thread that has a current Tokio runtime (a worker or a
-    /// `spawn_blocking` task on a multi-thread runtime). A thread
-    /// without a runtime, such as the main thread, does **not** satisfy
-    /// this precondition: its caller wraps the call in
-    /// `tokio::task::spawn_blocking`.
-    ///
-    /// `stamp` is the user interaction behind the call (the key press that
-    /// ran the action); the gadget lends it to the requests the action
-    /// starts.
-    pub fn execute(
-        &self,
-        entry: &EntryRef,
-        slot: Slot,
-        stamp: Option<UserStamp>,
-    ) -> anyhow::Result<ActionAnswer> {
-        let EntryRef {
-            gadget: source,
-            item: item_id,
-        } = entry;
-        let command = match resolve_and_record_use(&self.entry_store, &self.frecency, entry, slot) {
-            Ok(command) => {
-                if slot != Slot::OpenSettings && !records_use(item_id) {
-                    torchsnap_base::record!(
-                        self.console.for_gadget(source.as_str()),
-                        Warn,
-                        "gadget.execute",
-                        entry = urls_without_secrets(item_id.as_str());
-                        "Did not record the use of the entry {}: the prefix `view:` of a key is reserved for the items of views", urls_without_secrets(item_id.as_str())
-                    );
-                }
-                command
-            }
-            Err(Unresolved::UnknownEntry) => {
-                torchsnap_base::record!(
-                    self.console.for_gadget(source.as_str()),
-                    Debug,
-                    "gadget.execute",
-                    entry = urls_without_secrets(item_id.as_str());
-                    "Ran nothing: the entry {} is not among the rows of the search, as a refresh may have taken it off", urls_without_secrets(item_id.as_str())
-                );
-                return Ok(ActionAnswer::KeepOpen);
-            }
-            Err(Unresolved::EmptySlot) => {
-                torchsnap_base::record!(
-                    self.console.for_gadget(source.as_str()),
-                    Error,
-                    "gadget.execute",
-                    entry = urls_without_secrets(item_id.as_str()),
-                    slot = format!("{slot:?}");
-                    "Ran nothing: the entry {} has no action in slot {slot:?} (bug: the UI should only offer filled slots)", urls_without_secrets(item_id.as_str())
-                );
-                return Ok(ActionAnswer::KeepOpen);
-            }
-        };
-
-        // Read before the command runs, which may replace the rows.
-        let title = self
-            .console
-            .wants(Level::Debug)
-            .then(|| self.entry_store.title(entry))
-            .flatten();
-        let answer = self.run_command(source, &command, stamp)?;
-        if let Some(title) = title {
-            torchsnap_base::record!(
-                self.console.for_gadget(source.as_str()),
-                Debug,
-                "gadget.execute",
-                entry = urls_without_secrets(item_id.as_str()),
-                slot = format!("{slot:?}");
-                "Ran the entry {}", urls_without_secrets(&title)
-            );
-        }
-        Ok(answer)
-    }
-
-    /// Hand `command` to `source`'s gadget and carry out what it answers.
-    fn run_command(
-        &self,
-        source: &GadgetId,
-        command: &str,
-        stamp: Option<UserStamp>,
-    ) -> anyhow::Result<ActionAnswer> {
-        let gadget_slot = find_dispatch_target(&self.slots, source)?;
-        let outcome = gadget_slot.gadget.execute(command, stamp)?;
-        Ok(self.effects().answer_action(source, outcome))
-    }
-
-    /// Run the action in `slot` of the inline view `(source, key, serial)`:
-    /// hand its command to the gadget that drew it. A view that is no
-    /// longer the one on screen runs nothing, quietly: the key press meant
-    /// an earlier view.
-    ///
-    /// The Tokio runtime precondition of [`GadgetHost::execute`] holds
-    /// here too, and `stamp` is the user interaction behind the call.
-    pub fn execute_inline(
-        &self,
-        source: &GadgetId,
-        key: &str,
-        serial: u64,
-        slot: Slot,
-        stamp: Option<UserStamp>,
-    ) -> anyhow::Result<ActionAnswer> {
-        let command = match self.entry_store.inline_command(source, key, serial, slot) {
-            Ok(command) => command,
-            Err(InlineUnresolved::Stale) => {
-                torchsnap_base::record!(
-                    self.console.for_gadget(source.as_str()),
-                    Debug,
-                    "gadget.execute",
-                    entry = key;
-                    "Ran nothing: the inline view {key} is not the one on screen any more"
-                );
-                return Ok(ActionAnswer::KeepOpen);
-            }
-            Err(InlineUnresolved::EmptySlot) => {
-                torchsnap_base::record!(
-                    self.console.for_gadget(source.as_str()),
-                    Error,
-                    "gadget.execute",
-                    entry = key,
-                    slot = format!("{slot:?}");
-                    "Ran nothing: the inline view {key} has no action in slot {slot:?} (bug: the UI should only offer filled slots)"
-                );
-                return Ok(ActionAnswer::KeepOpen);
-            }
-        };
-        let answer = self.run_command(source, &command, stamp)?;
-        torchsnap_base::record!(
-            self.console.for_gadget(source.as_str()),
-            Debug,
-            "gadget.execute",
-            entry = key,
-            slot = format!("{slot:?}");
-            "Ran an action of the inline view {key}"
-        );
-        Ok(answer)
-    }
-
     /// The tree of a stats item of `source`'s settings page. Every gadget's
     /// tree is checked here as a display-only tree; one the host refuses is
     /// the item's error.
@@ -1480,19 +1323,6 @@ fn call_in_search<T>(
     .ok()
 }
 
-// =========================================================
-// Execute Helpers (standalone for testability)
-// =========================================================
-
-/// Why an execute request found no command to run.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Unresolved {
-    /// The entry is not in the current search's entry store.
-    UnknownEntry,
-    /// The entry has no action in the requested slot.
-    EmptySlot,
-}
-
 /// The frecency key a view activation is recorded under, the view's name
 /// and the item's key under the gadget's id, so a view item never shares
 /// a key with one of the gadget's rows. Only a view that asks for it
@@ -1508,32 +1338,6 @@ pub(crate) fn view_frecency_key(
     }
     let key = activated.item_key.as_ref()?;
     Some(ItemId::new(format!("view:{}:{key}", activated.view)))
-}
-
-/// Whether a use of the result row `item_id` is recorded. The prefix
-/// `view:` belongs to the items of views, which are recorded as
-/// `view:<view>:<key>`, so a row whose key starts with it would count for
-/// the item of a view of that name.
-pub(crate) fn records_use(item_id: &ItemId) -> bool {
-    !torchsnap_gadget_services::host_api::frecency::is_view_item(item_id.as_str())
-}
-
-/// Resolve the command in `slot` of the stored entry and record the
-/// selection for frecency. Recording happens before the gadget runs
-/// the command, so a use counts even when the action fails. An
-/// unresolved action ran nothing, and opening an entry's settings
-/// inspects it rather than using it, so neither is recorded.
-pub(crate) fn resolve_and_record_use(
-    store: &EntryStore,
-    frecency: &FrecencyStore,
-    entry: &EntryRef,
-    slot: Slot,
-) -> Result<String, Unresolved> {
-    let command = store.command(entry, slot)?;
-    if slot != Slot::OpenSettings && records_use(&entry.item) {
-        frecency.record(entry);
-    }
-    Ok(command)
 }
 
 /// End the one record of a search: what was typed and what came of it.

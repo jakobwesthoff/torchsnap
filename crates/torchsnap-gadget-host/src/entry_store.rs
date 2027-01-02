@@ -34,7 +34,6 @@ use torchsnap_ui_kit::{Actions, Slot};
 
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 
-use crate::gadget_host::Unresolved;
 use torchsnap_gadget_services::host_api::commands::types::{Hits, ResultSource};
 use torchsnap_gadget_services::host_api::search_order::SearchGeneration;
 
@@ -198,6 +197,15 @@ impl EntryStore {
             .map(|(_, action)| action.command.clone())
             .ok_or(Unresolved::EmptySlot)
     }
+}
+
+/// Why an execute request found no command to run.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Unresolved {
+    /// The entry is not in the current search's entry store.
+    UnknownEntry,
+    /// The entry has no action in the requested slot.
+    EmptySlot,
 }
 
 #[cfg(test)]

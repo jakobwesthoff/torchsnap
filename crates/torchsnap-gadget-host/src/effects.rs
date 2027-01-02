@@ -11,6 +11,7 @@
 // for a background call or a view.
 // =========================================================
 
+use crate::GadgetHost;
 use std::sync::Arc;
 
 use torchsnap_base::console::{Log, OpId};
@@ -164,5 +165,17 @@ impl GadgetEffectSink for EffectHandler {
 
     fn catalog_changed(&self) {
         self.refresh.ask(&ResultSource::Catalog);
+    }
+}
+
+impl GadgetHost {
+    /// What carries out the effects of the gadgets' calls.
+    pub(crate) fn effects(&self) -> EffectHandler {
+        EffectHandler {
+            shell: Arc::clone(&self.shell),
+            status: Arc::clone(&self.status),
+            refresh: Arc::clone(&self.refresh),
+            console: self.console.clone(),
+        }
     }
 }

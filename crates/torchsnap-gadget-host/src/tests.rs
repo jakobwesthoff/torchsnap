@@ -2,11 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::actions::{records_use, resolve_and_record_use};
 use crate::entry_store::EntryStore;
-use crate::gadget_host::{
-    Unresolved, find_prefix_match, prefix_claims, process_gadget_response, records_use,
-    resolve_and_record_use, route_of,
-};
+use crate::entry_store::Unresolved;
+use crate::gadget_host::{find_prefix_match, prefix_claims, process_gadget_response, route_of};
 pub(crate) use crate::lifecycle::quit::{QUIT_TIMEOUT, disable_slots, disable_slots_within};
 use crate::lifecycle::{
     BundledDevIds, GadgetSlot, SlotChange, SlotLinks, build_slot, find_dispatch_target,
