@@ -497,11 +497,7 @@ impl PageView {
                     .get(&pos)
                     .and_then(|state| state.message.as_ref())
                 {
-                    elements.push(self.message_note(
-                        pos,
-                        message,
-                        theme::palette(cx).text_secondary,
-                    ));
+                    elements.push(self.message_note(pos, message, theme::palette(cx).danger_text));
                 }
                 elements
             }

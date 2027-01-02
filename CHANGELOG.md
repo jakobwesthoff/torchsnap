@@ -152,6 +152,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   console and the log file say why.
 - The list behind the footer's "… N more" shows its scrollbar only under the
   pointer, as the other lists of the launcher do.
+- An error that a gadget's view reports on the gadget's settings page is red, as
+  errors are in the launcher. It was grey, as if it were a note.
 - A gadget's settings page shows the default of a setting whose stored value has
   the wrong type. It showed such a setting as off or empty.
 
