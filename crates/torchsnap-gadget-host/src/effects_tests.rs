@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::effects::UserCall;
 use crate::test_support::host_fixture::*;
 use crate::test_support::mock_gadget::{MockGadget, keep_answer, scored_entry, unheard_sink};
 use std::collections::BTreeMap;
@@ -73,12 +74,12 @@ fn execute_with(
         .execute(&address("gadget-a", "e1"), Slot::Primary, None)
         .map_err(|error| format!("{error:#}"));
     // The collector's first record announces the console itself, and the
-    // record of the run says nothing about the effects.
+    // records of the run say nothing about the effects.
     let records = collector
         .records()
         .into_iter()
         .skip(1)
-        .filter(|record| !record.message.starts_with("Ran the entry "))
+        .filter(|record| record.target != "gadget.execute")
         .collect();
     (fixture.services.calls(), answer, records)
 }
@@ -161,14 +162,15 @@ fn a_blank_message_of_a_result_action_still_gives_its_failure_a_text() {
 }
 
 #[test]
-fn the_message_of_a_result_action_is_known_as_the_gadgets_own_words() {
+fn the_message_of_a_failed_call_is_known_as_the_gadgets_own_words() {
     let fixture = fixture();
     let error = fixture
         .host
         .effects()
-        .answer_action(
+        .finish(
             &gid("gadget-a"),
-            outcome_of(vec![Effect::ShowMessage("no network".into())]),
+            UserCall::Shortcut("open"),
+            Ok(outcome_of(vec![Effect::ShowMessage("no network".into())])),
         )
         .expect_err("a message is the failure");
 

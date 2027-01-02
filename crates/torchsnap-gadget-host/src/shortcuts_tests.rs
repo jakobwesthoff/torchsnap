@@ -570,7 +570,6 @@ mod through_a_host {
         for effect in [
             Effect::Dismiss,
             Effect::CloseView,
-            Effect::ShowMessage("m".into()),
             Effect::SetQuery("q".into()),
             Effect::Select("k".into()),
             Effect::Extension {
@@ -611,19 +610,76 @@ mod through_a_host {
     fn different_dropped_effects_write_one_warn_each_in_the_order_they_came() {
         let (_, records) = press_shortcut_answering(outcome_of(vec![
             Effect::CloseView,
-            Effect::ShowMessage("a".into()),
+            Effect::SetQuery("a".into()),
             Effect::CloseView,
-            Effect::ShowMessage("b".into()),
+            Effect::SetQuery("b".into()),
             Effect::CloseView,
         ]));
 
         assert_eq!(records.len(), 2, "{records:#?}");
         assert!(records[0].message.contains("3") && records[0].message.contains("close"));
         assert!(
-            records[1].message.contains("2") && records[1].message.contains("show-message"),
+            records[1].message.contains("2") && records[1].message.contains("set-query"),
             "{}",
             records[1].message
         );
+    }
+
+    #[test]
+    fn a_shortcut_that_asks_for_several_views_opens_the_first_and_records_the_others() {
+        let (calls, records) = press_shortcut_answering(outcome_of(vec![
+            open_view("main"),
+            open_view("second"),
+            open_view("third"),
+        ]));
+
+        assert_eq!(calls, ["show_view things main None None"]);
+        assert_eq!(records.len(), 1, "{records:#?}");
+        assert!(
+            records[0].message.contains("open-view")
+                && records[0].message.contains("2 in all")
+                && records[0].message.contains("a shortcut"),
+            "{}",
+            records[0].message
+        );
+    }
+
+    /// The records under `gadget.shortcut` after the press of a shortcut
+    /// whose gadget answers `on_press`, or an error for `None`.
+    fn failures_of_pressing(
+        on_press: Option<ActionOutcome>,
+    ) -> Vec<Arc<torchsnap_base::console::Record>> {
+        let mut fixture = fixture();
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: gid("things"),
+            on_press: Mutex::new(on_press),
+        }));
+        let collector = Collector::new(true);
+        fixture.host.set_console(collector.log());
+        fixture.host.register_all_shortcuts();
+
+        press(&fixture.services, "gadgets.things.openShortcut");
+
+        assert!(fixture.services.calls().is_empty());
+        let mut records = collector.records();
+        records.retain(|record| record.target == "gadget.shortcut");
+        records
+    }
+
+    #[test]
+    fn a_shortcut_that_fails_writes_one_warning_with_its_id_and_the_reason() {
+        let said = outcome_of(vec![Effect::ShowMessage("no network".into())]);
+        for (on_press, reason) in [(Some(said), "no network"), (None, "no answer configured")] {
+            let records = failures_of_pressing(on_press);
+
+            assert_eq!(records.len(), 1, "{records:#?}");
+            assert_eq!(records[0].level, torchsnap_base::console::Level::Warn);
+            assert_eq!(records[0].gadget.as_deref(), Some("things"));
+            assert_eq!(
+                records[0].message,
+                format!("Could not run the shortcut open: {reason}")
+            );
+        }
     }
 
     #[test]

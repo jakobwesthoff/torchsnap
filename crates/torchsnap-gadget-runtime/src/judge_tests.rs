@@ -353,6 +353,7 @@ fn a_result_action_and_a_shortcut_honour_their_rows_of_the_table() {
         vec![
             Effect::OpenView(ViewRequest::named("calendar")),
             Effect::OpenSettings,
+            Effect::ShowMessage("done".into()),
             Effect::RerunQuery,
             Effect::ReportProblem("lost".into()),
             Effect::ClearProblem,

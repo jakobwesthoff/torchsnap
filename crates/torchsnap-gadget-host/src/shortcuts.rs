@@ -19,7 +19,7 @@
 // =========================================================
 
 use crate::GadgetHost;
-use crate::effects::EffectHandler;
+use crate::effects::{EffectHandler, UserCall};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -29,6 +29,7 @@ use torchsnap_base::settings::gadget_setting_key;
 use torchsnap_base::settings::keys::GlobalShortcut;
 use torchsnap_base::settings::keys::SettingKey as _;
 use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_services::host_api::commands::types::ActionAnswer;
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
 use torchsnap_gadget_services::host_api::host::ShortcutRegistration;
 
@@ -144,18 +145,17 @@ fn dispatch_shortcut(effects: &EffectHandler, target: &ShortcutTarget) {
             gadget_id,
             shortcut_id,
             owner,
-        } => match owner.handle_shortcut(shortcut_id, effects.shell.interaction_stamp()) {
-            Ok(outcome) => effects.run_shortcut(gadget_id, outcome),
-            Err(e) => {
-                torchsnap_base::record!(
-                    effects.console.for_gadget(gadget_id.as_str()),
-                    Error,
-                    "gadget.shortcut",
-                    shortcut = shortcut_id, reason = format!("{e:#}");
-                    "Could not run the shortcut {shortcut_id}: {e:#}"
-                );
+        } => {
+            let outcome = owner.handle_shortcut(shortcut_id, effects.shell.interaction_stamp());
+            let answer = effects.finish(gadget_id, UserCall::Shortcut(shortcut_id), outcome);
+            // No launcher waits for the answer, so the host shows the view
+            // itself. Nothing is open either that could show a failure.
+            if let Ok(ActionAnswer::OpenView(request)) = answer {
+                effects
+                    .shell
+                    .show_launcher_with_gadget_view(gadget_id, request);
             }
-        },
+        }
     }
 }
 

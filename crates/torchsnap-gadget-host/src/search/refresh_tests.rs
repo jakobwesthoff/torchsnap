@@ -238,6 +238,7 @@ fn a_refresh_without_a_live_host_is_dropped() {
 }
 
 mod through_a_host {
+    use crate::effects::UserCall;
     use crate::search;
     use crate::test_support::host_fixture::*;
     use crate::test_support::mock_gadget::unheard_sink;
@@ -584,7 +585,14 @@ mod through_a_host {
         arrived.try_iter().for_each(drop);
         let answer = host
             .effects()
-            .answer_action(&gid("refresher"), outcome_of(vec![Effect::RerunQuery]))
+            .finish(
+                &gid("refresher"),
+                UserCall::InlineView {
+                    key: "answer",
+                    slot: Slot::Primary,
+                },
+                Ok(outcome_of(vec![Effect::RerunQuery])),
+            )
             .expect("no message, no failure");
 
         assert_eq!(
@@ -607,7 +615,12 @@ mod through_a_host {
         arrived.try_iter().for_each(drop);
 
         host.effects()
-            .run_shortcut(&gid("refresher"), outcome_of(vec![Effect::RerunQuery]));
+            .finish(
+                &gid("refresher"),
+                UserCall::Shortcut("open"),
+                Ok(outcome_of(vec![Effect::RerunQuery])),
+            )
+            .expect("no message, no failure");
 
         arrived
             .recv_timeout(std::time::Duration::from_secs(10))

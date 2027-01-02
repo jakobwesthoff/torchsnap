@@ -688,6 +688,40 @@ fn running_an_action_of_an_inline_view_is_recorded_by_its_key() {
 }
 
 #[test]
+fn a_failed_action_of_the_inline_view_writes_one_warning_by_its_key() {
+    let gadget = ScriptedGadget::new("calc", vec![offering("calc", "answer", 900)]);
+    let mut fixture = fixture();
+    let collector = torchsnap_base::console::Collector::new(true);
+    fixture.host.set_console(collector.log());
+    let links = fixture.add_gadget_of_kind(
+        Arc::clone(&gadget) as Arc<dyn Gadget>,
+        GadgetSourceKind::User,
+    );
+    *gadget.hook.lock().expect("not poisoned") = Some(links.crash_hook);
+    fixture.host.initialize();
+    fixture.host.slots[0].mark_running();
+    let host = Arc::new(fixture.host);
+    let (received, _) = search_messages(&host, "q");
+    let serial = last_inline_serial(&received).expect("an inline was sent");
+    host.slots[0].mark_enabled(false);
+
+    host.execute_inline(&gid("calc"), "answer", serial, Slot::Primary, None)
+        .expect_err("the gadget is off");
+
+    let written: Vec<_> = collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == "gadget.execute")
+        .collect();
+    assert_eq!(written.len(), 1, "{written:#?}");
+    assert_eq!(written[0].level, torchsnap_base::console::Level::Warn);
+    assert_eq!(
+        written[0].message,
+        "Could not run an action of the inline view answer: gadget `calc` is disabled"
+    );
+}
+
+#[test]
 fn an_inline_that_is_not_the_one_on_screen_runs_nothing() {
     let gadget = ScriptedGadget::new("calc", vec![offering("calc", "answer", 900)]);
     let (host, _, _) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);

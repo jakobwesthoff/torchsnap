@@ -386,12 +386,13 @@ fn a_result_action_may_dismiss_open_a_view_open_settings_and_show_a_message() {
 }
 
 #[test]
-fn a_shortcut_may_open_a_view_or_settings() {
+fn a_shortcut_may_open_a_view_or_settings_and_show_a_message() {
     assert_eq!(
         honoured_names(Standing::Shortcut),
         [
             "open-view",
             "open-settings",
+            "show-message",
             "rerun-query",
             "report-problem",
             "clear-problem"

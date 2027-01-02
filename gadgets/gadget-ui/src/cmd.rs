@@ -171,7 +171,8 @@ pub enum Standing {
     StampedTask,
     /// The user ran an action of a result.
     ResultAction,
-    /// The user pressed a global shortcut.
+    /// The user pressed a global shortcut. No launcher is open to show a
+    /// message, so the host records it as the shortcut's failure.
     Shortcut,
     /// The user ran an action of the gadget's settings page. The user is
     /// in Settings already, so opening it does nothing, and the page shows
@@ -229,7 +230,7 @@ impl Effect {
                     || matches!(self, Effect::Dismiss | Effect::OpenView(_))
             }
             Standing::Shortcut => {
-                gadget_wide || open_settings || matches!(self, Effect::OpenView(_))
+                gadget_wide || message || open_settings || matches!(self, Effect::OpenView(_))
             }
             Standing::SettingsAction => gadget_wide || message || open_settings,
             Standing::ViewAnswering => gadget_wide || message || open_settings || view_ui,

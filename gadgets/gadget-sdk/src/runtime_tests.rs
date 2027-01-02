@@ -119,6 +119,8 @@ impl Gadget for Counter {
                 match id.as_str() {
                     "dismiss" => Cmd::dismiss(),
                     "open-settings" => Cmd::open_settings(),
+                    "fail" => Cmd::show_message("no network"),
+                    "both" => Cmd::batch([Cmd::open_settings(), Cmd::show_message("both")]),
                     _ => Cmd::none(),
                 }
             }
@@ -605,7 +607,7 @@ fn the_host_honours_what_the_table_says_per_entry_point() {
         },
     ];
     let result = [true, false, true, true, true, false, false, false];
-    let shortcut = [false, false, true, true, false, false, false, false];
+    let shortcut = [false, false, true, true, true, false, false, false];
     for (index, effect) in effects.iter().enumerate() {
         assert_eq!(honoured(Entry::Result, effect), result[index], "{effect:?}");
         assert_eq!(
@@ -1149,6 +1151,22 @@ fn the_harness_fails_a_test_when_an_action_shows_a_message_next_to_another_effec
 }
 
 #[test]
+#[should_panic(expected = "show_message")]
+fn the_harness_fails_a_test_when_a_shortcut_shows_a_message_next_to_another_effect() {
+    fakes_fresh();
+    let mut gadget = testing::start::<Counter>().expect("starts");
+    let _ = testing::update(&mut gadget, GadgetEvent::Shortcut("both".into()));
+}
+
+#[test]
+fn the_harness_lets_a_shortcut_show_a_message_alone() {
+    fakes_fresh();
+    let mut gadget = testing::start::<Counter>().expect("starts");
+    let cmd = testing::update(&mut gadget, GadgetEvent::Shortcut("fail".into()));
+    assert_eq!(cmd.effects(), [Effect::ShowMessage("no network".into())]);
+}
+
+#[test]
 fn the_harness_lets_an_action_show_a_message_alone() {
     fakes_fresh();
     let mut gadget = testing::start::<Counter>().expect("starts");
@@ -1348,6 +1366,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
         [
             "open-view",
             "open-settings",
+            "show-message",
             "rerun-query",
             "report-problem",
             "clear-problem"

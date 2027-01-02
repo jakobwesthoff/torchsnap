@@ -545,8 +545,14 @@ gadget answers with effects, such as `open-view`, and the host carries out
 its own share of them, such as opening Settings. The launcher gets one
 answer: keep open, dismiss or open a view. A `show-message` is the action's
 failure, and the launcher gets it as an error with the gadget's text, as it
-does when the call itself failed. The host's side of effects is in
-`effects.rs` of `torchsnap-gadget-host`.
+does when the call itself failed.
+
+Every call that the user started ends in `EffectHandler::finish`, in
+`effects.rs` of `torchsnap-gadget-host`: the action of a row or of the inline
+view and the press of a shortcut. It carries out the effects and writes one
+warning when the call failed, with what the user asked for and the reason. A
+failure is therefore in the log also when the launcher has closed, or when the
+gadget was off and never got the call.
 
 ### Opening, copying, app commands and system actions
 
@@ -730,6 +736,11 @@ On Linux the app registers no shortcuts. There a keyboard shortcut of the
 desktop runs `torchsnap --trigger <gadget id>/<shortcut id>`, and
 `GadgetHost::trigger_shortcut` does what a key press does: it looks for the
 shortcut among the active gadgets and hands it to `dispatch_shortcut`.
+
+No launcher is open when a shortcut runs, so nobody waits for its answer. When
+the gadget asks for a view, the host shows the launcher on it. A failure,
+which is an error of the call or a `show-message` of the gadget, goes to the
+log.
 
 ## Settings page calls
 

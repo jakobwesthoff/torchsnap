@@ -10,7 +10,7 @@ use crate::test_support::mock_gadget::{
     keep_answer, scored_entry, search_with_entry, unheard_sink,
 };
 use std::sync::Arc;
-use torchsnap_base::console::Collector;
+use torchsnap_base::console::{Collector, Value};
 use torchsnap_gadget_manifest::test_support::entry as address;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_manifest::{EntryRef, ItemId};
@@ -194,6 +194,84 @@ fn a_failed_action_is_not_recorded_as_run() {
     );
 }
 
+/// The records of a failed run, apart from those of other targets.
+fn failures(
+    records: &[Arc<torchsnap_base::console::Record>],
+) -> Vec<Arc<torchsnap_base::console::Record>> {
+    records
+        .iter()
+        .filter(|record| record.target == "gadget.execute")
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_failed_action_writes_one_warning_with_the_entry_the_slot_and_the_reason() {
+    let call = Collector::new(true).log().op("gadget.update");
+    let mut outcome = outcome_of(vec![Effect::ShowMessage("no network".into())]);
+    outcome.op = call.id();
+    let gadget = MockGadget::new("gadget-a").with_execute_response(outcome);
+
+    let (answer, records) = executing(gadget, "e1", Slot::Primary);
+
+    assert_eq!(
+        answer.expect_err("a message is the failure").to_string(),
+        "no network"
+    );
+    assert_eq!(records.len(), 1, "{records:#?}");
+    let record = &records[0];
+    assert_eq!(record.level, torchsnap_base::console::Level::Warn);
+    assert_eq!(record.gadget.as_deref(), Some("gadget-a"));
+    assert_eq!(record.target, "gadget.execute");
+    assert_eq!(record.message, "Could not run the entry e1: no network");
+    let field = |name: &str, text: &str| (name.to_owned(), Value::Text(text.to_owned()));
+    assert_eq!(
+        record.fields,
+        [
+            field("entry", "e1"),
+            field("slot", "Primary"),
+            field("reason", "no network")
+        ]
+    );
+    assert!(call.id().is_some(), "the console numbers its operations");
+    assert_eq!(
+        record.op,
+        call.id(),
+        "the record joins the call that answered"
+    );
+}
+
+#[test]
+fn an_action_of_a_gadget_that_is_off_or_unknown_writes_one_warning() {
+    for (registered, reason) in [
+        ("gadget-a", "gadget `gadget-a` is disabled"),
+        ("other", "unknown gadget source: gadget-a"),
+    ] {
+        let mut fixture = fixture();
+        fixture.add_gadget(Arc::new(MockGadget::new(registered)));
+        fixture.host.slots[0].mark_enabled(false);
+        let collector = Collector::new(true);
+        fixture.host.set_console(collector.log());
+        let generation = fixture.host.current.begin(unheard_sink());
+        let mut entry = scored_entry("e1", 1);
+        entry.actions = Actions::new().primary("Do", "do-it".to_string());
+        keep_answer(&fixture.host.current, generation, "gadget-a", entry);
+
+        fixture
+            .host
+            .execute(&address("gadget-a", "e1"), Slot::Primary, None)
+            .expect_err("no gadget takes the call");
+
+        let written = failures(&collector.records());
+        assert_eq!(written.len(), 1, "{written:#?}");
+        assert_eq!(written[0].level, torchsnap_base::console::Level::Warn);
+        assert_eq!(
+            written[0].message,
+            format!("Could not run the entry e1: {reason}")
+        );
+    }
+}
+
 #[test]
 fn running_a_row_in_the_prefix_of_the_views_warns_that_it_is_not_recorded() {
     let records = records_of_executing("view:picker:a", Slot::Primary);
@@ -278,6 +356,18 @@ fn the_record_of_a_use_not_recorded_leaves_out_the_query_of_the_entry() {
     let records = records_of_executing(&format!("view:{KEY_WITH_TOKEN}"), Slot::Primary);
 
     assert_names_the_entry_without_the_query(&records, "Did not record the use of the entry ");
+}
+
+#[test]
+fn the_record_of_a_failed_action_leaves_out_the_queries_of_the_entry_and_the_reason() {
+    let gadget =
+        MockGadget::new("gadget-a").with_execute_response(outcome_of(vec![Effect::ShowMessage(
+            format!("open URL: {KEY_WITH_TOKEN}"),
+        )]));
+
+    let (_, records) = executing(gadget, KEY_WITH_TOKEN, Slot::Primary);
+
+    assert_names_the_entry_without_the_query(&records, "Could not run the entry ");
 }
 
 #[test]

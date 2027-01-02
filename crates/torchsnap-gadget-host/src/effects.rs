@@ -6,16 +6,16 @@
 // What the host does with effects
 //
 // Every effect the host acts on passes through here: those
-// of a result action, which the launcher then gets as one
-// answer, those of a shortcut, and those the runtime honoured
-// for a background call or a view.
+// of a call the user started, which ends in
+// `EffectHandler::finish` with one answer, and those the
+// runtime honoured for a background call or a view.
 // =========================================================
 
 use crate::GadgetHost;
 use std::sync::Arc;
 
-use torchsnap_base::console::{Log, OpId};
-use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_base::console::{Log, OpId, urls_without_secrets};
+use torchsnap_gadget_manifest::{GadgetId, ItemId};
 use torchsnap_gadget_runtime::judge::{Dropped, Judged, NO_MEANING, judge};
 use torchsnap_gadget_services::host_api::commands::types::{
     ActionAnswer, ActionOutcome, Effect, ResultSource,
@@ -25,16 +25,86 @@ use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatusStore, clea
 use torchsnap_gadget_services::host_api::host::ShellServices;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_ui::Standing;
+use torchsnap_ui_kit::Slot;
 
 use crate::search::RefreshHub;
 
-/// Why the launcher does not get every effect the table honours for a
-/// result action: its answer is one thing.
+/// Why not every effect the table honours for a call of the user is carried
+/// out: the answer is one thing.
 const LAUNCHER_DOES_ONE_THING: &str = "the launcher opens the first view or shows the first \
      message, and shows none when it closes or opens a view";
 
-/// The failure of an action whose gadget showed a blank message.
+/// The failure of a call whose gadget showed a blank message.
 const NO_REASON: &str = "The gadget did not say why";
+
+/// A call into a gadget that the user started with one key press or click.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum UserCall<'a> {
+    /// The action in `slot` of the result row `item`.
+    Entry { item: &'a ItemId, slot: Slot },
+    /// The action in `slot` of the inline view `key`.
+    InlineView { key: &'a str, slot: Slot },
+    /// The global shortcut with this id.
+    Shortcut(&'a str),
+}
+
+impl UserCall<'_> {
+    /// Which effects count in the answer.
+    fn standing(self) -> Standing {
+        match self {
+            Self::Entry { .. } | Self::InlineView { .. } => Standing::ResultAction,
+            Self::Shortcut(_) => Standing::Shortcut,
+        }
+    }
+
+    /// How the records of dropped effects name the call.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Entry { .. } | Self::InlineView { .. } => "a result action",
+            Self::Shortcut(_) => "a shortcut",
+        }
+    }
+
+    /// Writes what the user asked for and why it failed. The id of an entry
+    /// can be the address it opens, and a reason can name one.
+    fn record_failure(self, console: &Log, error: &anyhow::Error) {
+        let reason = urls_without_secrets(&format!("{error:#}"));
+        match self {
+            Self::Entry { item, slot } => {
+                let entry = urls_without_secrets(item.as_str());
+                torchsnap_base::record!(
+                    console,
+                    Warn,
+                    "gadget.execute",
+                    entry = entry.clone(),
+                    slot = format!("{slot:?}"),
+                    reason = reason.clone();
+                    "Could not run the entry {entry}: {reason}"
+                );
+            }
+            Self::InlineView { key, slot } => {
+                let key = urls_without_secrets(key);
+                torchsnap_base::record!(
+                    console,
+                    Warn,
+                    "gadget.execute",
+                    entry = key.clone(),
+                    slot = format!("{slot:?}"),
+                    reason = reason.clone();
+                    "Could not run an action of the inline view {key}: {reason}"
+                );
+            }
+            Self::Shortcut(shortcut) => torchsnap_base::record!(
+                console,
+                Warn,
+                "gadget.shortcut",
+                shortcut = shortcut,
+                reason = reason.clone();
+                "Could not run the shortcut {shortcut}: {reason}"
+            ),
+        }
+    }
+}
 
 /// Does what the effects of a gadget's calls ask for.
 pub(crate) struct EffectHandler {
@@ -66,17 +136,35 @@ impl EffectHandler {
         self.console.with_op(op).for_gadget(id.as_str())
     }
 
-    /// Carries out what a result action asked for and says what is left
-    /// for the launcher: it opens a view, closes or stays. A message is the
-    /// action's failure, and so the `Err`.
-    pub(crate) fn answer_action(
+    /// The one end of every call in [`UserCall`]: carries out what the gadget
+    /// asked for and says what is left for the caller. A failure is the `Err`,
+    /// and it is recorded here, so a caller only shows it.
+    pub(crate) fn finish(
         &self,
         id: &GadgetId,
+        call: UserCall<'_>,
+        outcome: anyhow::Result<ActionOutcome>,
+    ) -> anyhow::Result<ActionAnswer> {
+        let op = outcome.as_ref().ok().and_then(|outcome| outcome.op);
+        let answer = outcome.and_then(|outcome| self.carry_out(id, call, outcome));
+        if let Err(error) = &answer {
+            call.record_failure(&self.console_of(id, op), error);
+        }
+        answer
+    }
+
+    /// Carries out the effects of `call` and answers with the first view,
+    /// with the first message as the failure, or with whether the launcher
+    /// closes or stays.
+    fn carry_out(
+        &self,
+        id: &GadgetId,
+        call: UserCall<'_>,
         outcome: ActionOutcome,
     ) -> anyhow::Result<ActionAnswer> {
         let console = self.console_of(id, outcome.op);
-        let Judged { honoured, dropped } = judge(Standing::ResultAction, outcome.effects);
-        dropped.record(&console, "a result action", NO_MEANING);
+        let Judged { honoured, dropped } = judge(call.standing(), outcome.effects);
+        dropped.record(&console, call.name(), NO_MEANING);
 
         let (mut view, mut message, mut closes) = (None, None, false);
         let mut surplus = Dropped::default();
@@ -101,7 +189,7 @@ impl EffectHandler {
         if (closes || view.is_some()) && message.take().is_some() {
             surplus.add("show-message");
         }
-        surplus.record(&console, "a result action", LAUNCHER_DOES_ONE_THING);
+        surplus.record(&console, call.name(), LAUNCHER_DOES_ONE_THING);
 
         // A view wins over a dismiss, which would hide it.
         match (view, message) {
@@ -113,31 +201,6 @@ impl EffectHandler {
             (None, None) if closes => Ok(ActionAnswer::Dismiss),
             (None, None) => Ok(ActionAnswer::KeepOpen),
         }
-    }
-
-    /// Carries out what a shortcut asked for. No launcher is open for one,
-    /// so nothing is left to answer.
-    pub(crate) fn run_shortcut(&self, id: &GadgetId, outcome: ActionOutcome) {
-        let console = self.console_of(id, outcome.op);
-        let Judged {
-            honoured,
-            mut dropped,
-        } = judge(Standing::Shortcut, outcome.effects);
-        for effect in honoured {
-            let Some(effect) = self.gadget_wide(id, effect) else {
-                continue;
-            };
-            match effect {
-                Effect::OpenSettings => self.shell.show_settings(Some(id)),
-                Effect::OpenView(request) => {
-                    self.shell.show_launcher_with_gadget_view(id, request);
-                }
-                // The table honours nothing else at a shortcut, so nothing
-                // reaches this arm.
-                other => dropped.add(other.name()),
-            }
-        }
-        dropped.record(&console, "a shortcut", NO_MEANING);
     }
 }
 

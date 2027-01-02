@@ -5,6 +5,7 @@
 //! Running the action of a row or of the inline view, and recording its use.
 
 use crate::GadgetHost;
+use crate::effects::UserCall;
 use crate::lifecycle::find_dispatch_target;
 use crate::search::CurrentSearch;
 use torchsnap_base::console::{Level, urls_without_secrets};
@@ -80,7 +81,11 @@ impl GadgetHost {
             .wants(Level::Debug)
             .then(|| self.current.title(entry))
             .flatten();
-        let answer = self.run_command(source, &command, stamp)?;
+        let call = UserCall::Entry {
+            item: item_id,
+            slot,
+        };
+        let answer = self.run_command(source, call, &command, stamp)?;
         if let Some(title) = title {
             torchsnap_base::record!(
                 self.console.for_gadget(source.as_str()),
@@ -94,16 +99,19 @@ impl GadgetHost {
         Ok(answer)
     }
 
-    /// Hand `command` to `source`'s gadget and carry out what it answers.
+    /// Hand the `command` of `call` to `source`'s gadget and carry out what
+    /// it answers. That the gadget is off or unknown is a failure of the call
+    /// like any other.
     fn run_command(
         &self,
         source: &GadgetId,
+        call: UserCall<'_>,
         command: &str,
         stamp: Option<UserStamp>,
     ) -> anyhow::Result<ActionAnswer> {
-        let gadget_slot = find_dispatch_target(&self.slots, source)?;
-        let outcome = gadget_slot.gadget.execute(command, stamp)?;
-        self.effects().answer_action(source, outcome)
+        let outcome = find_dispatch_target(&self.slots, source)
+            .and_then(|slot| slot.gadget.execute(command, stamp));
+        self.effects().finish(source, call, outcome)
     }
 
     /// Run the action in `slot` of the inline view `(source, key, serial)`:
@@ -145,7 +153,8 @@ impl GadgetHost {
                 return Ok(ActionAnswer::NothingRan(NothingRan::EmptySlot));
             }
         };
-        let answer = self.run_command(source, &command, stamp)?;
+        let answer =
+            self.run_command(source, UserCall::InlineView { key, slot }, &command, stamp)?;
         torchsnap_base::record!(
             self.console.for_gadget(source.as_str()),
             Debug,

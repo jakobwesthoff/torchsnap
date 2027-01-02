@@ -308,7 +308,10 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
     // The host drops an extension it does not know, so the test sees what
     // the host would act on.
     let value = without_unknown_extensions(done.value);
-    if matches!(entry, Entry::Result | Entry::SettingsAction) {
+    if matches!(
+        entry,
+        Entry::Result | Entry::Shortcut | Entry::SettingsAction
+    ) {
         fail_on_a_message_beside_effects(&value.effects());
     }
     for effect in &value.effects() {
@@ -1002,10 +1005,9 @@ pub(super) fn fail_on_drops(dropped: &[Dropped]) {
     }
 }
 
-/// The host shows the `show_message` of a result action, and the settings
-/// page that of a settings action, as the action's failure, and a failed
-/// action carries no other effect. A message next
-/// to another effect loses that effect on the host, so the test fails
+/// The `show_message` of a result action, a shortcut or a settings action is
+/// its failure, and a failed action carries no other effect. A message next
+/// to another effect loses one of the two on the host, so the test fails
 /// instead of passing on an effect the user never gets.
 fn fail_on_a_message_beside_effects(effects: &[torchsnap_gadget_ui::Effect]) {
     use torchsnap_gadget_ui::Effect;
