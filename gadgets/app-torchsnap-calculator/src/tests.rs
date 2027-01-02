@@ -8,7 +8,7 @@ use crate::history::*;
 use crate::view::*;
 use serde_json::json;
 use std::time::Duration;
-use torchsnap_gadget_sdk::logging::Level;
+use torchsnap_gadget_sdk::logging::{Level, field};
 use torchsnap_gadget_sdk::sql_storage::SqlValue;
 use torchsnap_gadget_sdk::testing::{self, Fakes, FromWire};
 use torchsnap_gadget_sdk::ui::primitives::{
@@ -702,6 +702,30 @@ fn the_retention_setting_decides_which_rows_the_tick_deletes() {
     Fakes::current().set_setting("retention_days", "7");
     let _ = testing::tick(&mut gadget, "retention-cleanup");
     assert!(history_titles(&gadget).is_empty());
+}
+
+#[test]
+fn a_cleanup_records_how_many_entries_it_deleted() {
+    let mut gadget = started();
+    insert_expired_rows(2, 1);
+    Fakes::current().take_logs();
+
+    let _ = testing::tick(&mut gadget, "retention-cleanup");
+    let _ = testing::tick(&mut gadget, "retention-cleanup");
+
+    let records: Vec<_> = Fakes::current()
+        .take_logs()
+        .into_iter()
+        .map(|log| (log.level, log.message, log.fields))
+        .collect();
+    assert_eq!(
+        records,
+        [(
+            Level::Debug,
+            "Deleted 2 entries older than 30 days".to_owned(),
+            vec![field("entries", &2_u64), field("days", &30_u32)]
+        )]
+    );
 }
 
 #[test]

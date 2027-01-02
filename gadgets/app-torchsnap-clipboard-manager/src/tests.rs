@@ -9,7 +9,7 @@ use torchsnap_gadget_sdk::images::{ImageError, ImageFormat, ImageSize, Transform
 use torchsnap_gadget_manifest::{GadgetIcon, Manifest};
 use torchsnap_gadget_sdk::blobs::Blob;
 use torchsnap_gadget_sdk::clipboard::ClipFormat;
-use torchsnap_gadget_sdk::logging::Level;
+use torchsnap_gadget_sdk::logging::{Level, field};
 use torchsnap_gadget_sdk::sql_storage::{self, SqlError, SqlHandle, SqlValue};
 use torchsnap_gadget_sdk::testing::{
     self, ClipboardCopy, Fakes, StartedRequest, TestGadget, TestSession,
@@ -283,6 +283,30 @@ fn the_retention_timer_deletes_the_expired_entries_and_tells_the_views() {
 
     let_the_clean_up_run(&mut gadget);
     assert!(indexed(&db, "жщю"), "the timer starts no clean-up");
+}
+
+#[test]
+fn the_retention_timer_records_how_many_entries_it_deleted() {
+    let (mut gadget, db) = started();
+    copied_days_ago(&db, 40, "old");
+    Fakes::current().take_logs();
+
+    drop(testing::tick(&mut gadget, "retention"));
+    drop(testing::tick(&mut gadget, "retention"));
+
+    let records: Vec<_> = Fakes::current()
+        .take_logs()
+        .into_iter()
+        .map(|log| (log.level, log.message, log.fields))
+        .collect();
+    assert_eq!(
+        records,
+        [(
+            Level::Debug,
+            "Deleted 1 entry older than 30 days".to_owned(),
+            vec![field("entries", &1_u64), field("days", &30_u64)]
+        )]
+    );
 }
 
 #[test]

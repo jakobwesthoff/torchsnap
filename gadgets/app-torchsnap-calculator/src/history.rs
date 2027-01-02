@@ -45,6 +45,14 @@ pub(crate) fn cleanup_expired_history(retention_days: u32) -> Result<(), String>
             &[SqlValue::Text(format!("-{days} days"))],
         )
         .map_err(|e| format!("delete expired: {e}"))?;
+    if deleted > 0 {
+        let entries = if deleted == 1 { "entry" } else { "entries" };
+        debug!(
+            entries = deleted,
+            days = days;
+            "Deleted {deleted} {entries} older than {days} days"
+        );
+    }
     if deleted >= VACUUM_AFTER_DELETED_ROWS {
         db.vacuum().map_err(|e| format!("vacuum: {e}"))?;
     }

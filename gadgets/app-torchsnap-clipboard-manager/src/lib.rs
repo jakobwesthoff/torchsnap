@@ -167,10 +167,15 @@ impl ClipboardGadget {
             notify::<StatisticsView>(&Changed);
         }
 
-        let before = clear.unwrap_or_else(|| {
-            let days = settings::get(RETENTION_KEY).unwrap_or(DEFAULT_RETENTION_DAYS);
-            history::expired_before(days, time::now_unix_seconds())
-        });
+        // A requested clear deletes whatever the age, so it has no days.
+        let (before, days) = match clear {
+            Some(before) => (before, None),
+            None => {
+                let days = settings::get(RETENTION_KEY).unwrap_or(DEFAULT_RETENTION_DAYS);
+                let before = history::expired_before(days, time::now_unix_seconds());
+                (before, Some(days))
+            }
+        };
         let deleted = match history::delete_part(&db, before, part) {
             Ok(deleted) => deleted,
             Err(error) if clear.is_some() => return self.clear_stopped(&error),
@@ -180,6 +185,18 @@ impl ClipboardGadget {
             }
         };
         if deleted > 0 {
+            let entries = if deleted == 1 { "entry" } else { "entries" };
+            match days {
+                Some(days) => debug!(
+                    entries = deleted,
+                    days = days;
+                    "Deleted {deleted} {entries} older than {days} days"
+                ),
+                None => debug!(
+                    entries = deleted;
+                    "Deleted {deleted} {entries} of the cleared history"
+                ),
+            }
             history_changed();
         }
         self.expiring = deleted == part.unsigned_abs();
