@@ -122,8 +122,10 @@ fn failure_of(status: &GadgetStatusStore) -> Option<String> {
 // enable_gadget
 // -----------------------------------------------------
 
+/// The gadget's own start writes the record that says why, so a second one
+/// here would report one failure twice.
 #[test]
-fn a_failed_enable_is_logged_at_its_gadget() {
+fn a_failed_enable_writes_no_record_of_its_own() {
     let gadget = TestGadget::failing("no clipboard");
     let active = AtomicBool::new(true);
     let status = GadgetStatusStore::default();
@@ -132,15 +134,7 @@ fn a_failed_enable_is_logged_at_its_gadget() {
         enable_gadget(&gadget, &active, &status);
     });
 
-    let [record] = records.as_slice() else {
-        panic!("one record expected: {records:?}");
-    };
-    assert_eq!(record.level, log::Level::Error);
-    assert_eq!(
-        record.message,
-        "gadget broken: enable failed: start the gadget: no clipboard"
-    );
-    assert_eq!(record.gadget.as_deref(), Some("broken"));
+    assert!(records.is_empty(), "{records:?}");
 }
 
 #[test]

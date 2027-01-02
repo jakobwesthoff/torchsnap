@@ -227,6 +227,18 @@ pub(super) fn requests_bridge_with_clipboard(
     (bridge, receiver)
 }
 
+/// The target and message of every Error the host wrote.
+pub(super) fn host_errors(collector: &torchsnap_base::console::Collector) -> Vec<(String, String)> {
+    collector
+        .records()
+        .into_iter()
+        .filter(|record| {
+            record.level == Level::Error && record.origin == torchsnap_base::console::Origin::Host
+        })
+        .map(|record| (record.target.to_string(), record.message.clone()))
+        .collect()
+}
+
 /// What is left of a gadget whose enable failed after its guest started.
 pub(super) fn assert_start_undone(bridge: &WasmGadgetBridge) {
     assert!(!bridge.instance_is_some(), "the instance is gone");

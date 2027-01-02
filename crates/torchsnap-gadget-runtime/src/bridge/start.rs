@@ -119,15 +119,15 @@ impl WasmGadgetBridge {
                     anyhow::bail!(QUIT_WHILE_STARTING);
                 }
                 Err(error) => {
-                    let error = error.context("open the gadget's database");
-                    self.log(Level::Error, "gadget.enable", format!("{error:#}"));
-                    return Err(error);
+                    return Err(error.context("open the gadget's database"));
                 }
             },
             None => None,
         };
 
-        // `gadget.compile` writes the error when preparing fails.
+        // Each way a start fails writes one Error, where its cause is known:
+        // the database open, the preparing and each guest call in their own
+        // operations, and `could_not_start` for what the host refuses.
         let instance = self.slot.start_instance(database)?;
 
         if self.slot.abort_requested.load(Ordering::SeqCst) {
@@ -136,12 +136,11 @@ impl WasmGadgetBridge {
         }
 
         if let Err(error) = instance.exports.check_manifest(&self.manifest) {
+            self.could_not_start(&format_args!("{error:#}"));
             self.slot.fail_start(instance, false);
             return Err(error);
         }
 
-        // The instance wrote the `gadget.enable` record, an Error
-        // when the guest failed.
         if let Err(e) = instance.enable() {
             self.slot.fail_start(instance, false);
             return Err(e);
@@ -217,12 +216,17 @@ impl WasmGadgetBridge {
         let _ended = MigrationWatchEnd(Arc::clone(&watch));
         self.slot.probe.before_database(self);
         let opened = cap.open_cut_by(Some(&self.slot.abort_requested));
-        watch.finish(&opened, self.slot.abort_requested.load(Ordering::SeqCst));
-        // The error of a failed open reaches the console through `start_up`.
-        let name = &self.slot.gadget_name;
+        let cut = self.slot.abort_requested.load(Ordering::SeqCst);
+        watch.finish(&opened, cut);
+        op.field("path", cap.db_path());
         match &opened {
-            Ok(_) => op.finish_at(Level::Debug, format!("Opened the database of {name}")),
-            Err(_) => op.finish_at(Level::Debug, format!("Did not open the database of {name}")),
+            Ok(_) => op.finish_at(Level::Debug, "Opened the gadget's database"),
+            // A cut is the user quitting, not a failure of the database.
+            Err(_) if cut => op.finish_at(
+                Level::Debug,
+                "Stopped opening the gadget's database: Torchsnap quit",
+            ),
+            Err(error) => op.fail("Could not open the gadget's database", error),
         }
         opened
     }
@@ -245,7 +249,8 @@ impl WasmGadgetBridge {
             Vec::new()
         };
         check_described_prefixes(&described, self.prefix_context.as_ref())
-            .context("check the prefixes the gadget describes")?;
+            .context("check the prefixes the gadget describes")
+            .inspect_err(|error| self.could_not_start(&format_args!("{error:#}")))?;
         // A component without `ui` has no views.
         let views: Vec<ViewInfo> = if instance.exports.ui.is_some() {
             instance
@@ -261,7 +266,8 @@ impl WasmGadgetBridge {
             Vec::new()
         };
         prefix_rules::check_views(&described, &views, self.prefix_context.as_ref())
-            .context("check the views the gadget describes")?;
+            .context("check the views the gadget describes")
+            .inspect_err(|error| self.could_not_start(&format_args!("{error:#}")))?;
         *self.slot.prefixes.write().expect("prefixes not poisoned") = Arc::from(described);
         *self.slot.views.write().expect("views not poisoned") = Arc::from(views);
 
@@ -286,7 +292,19 @@ impl WasmGadgetBridge {
     /// The error that tells the user about a gadget API mismatch. The
     /// developer's wording goes to the log.
     fn api_mismatch_error(&self, mismatch: &api::ApiMismatch) -> anyhow::Error {
-        self.log(Level::Warn, "gadget.enable", mismatch.to_string());
+        self.could_not_start(mismatch);
         anyhow::anyhow!(mismatch.user_message(&self.slot.gadget_name))
+    }
+
+    /// Writes the Error of a start the host refuses, which no operation of
+    /// the start covers.
+    fn could_not_start(&self, reason: &dyn std::fmt::Display) {
+        torchsnap_base::record!(
+            self.slot.console,
+            Error,
+            "gadget.enable",
+            reason = reason.to_string();
+            "Could not start the gadget: {reason}"
+        );
     }
 }

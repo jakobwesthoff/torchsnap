@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answers, such as a refused catalog.
 - The developer console and the log file name the service of a gadget's call
   that failed, such as an HTTP request or an SQL statement.
+- A gadget that does not start writes one error with its cause, instead of two
+  or three records of one failure.
 
 ## [0.19.0-beta.2] - 2026-12-31
 

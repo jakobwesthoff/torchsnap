@@ -19,6 +19,9 @@ use torchsnap_gadget_services::images::image_pool::ImagePool;
 /// Start `gadget` and keep its failure, if any. Returns whether
 /// `enable()` failed.
 ///
+/// No record is written here: `enable()` writes the one Error of its
+/// failure, where the cause is known.
+///
 /// A retry in flight is not a failure, so the earlier record goes
 /// before `enable()` runs. A failure is recorded only while the
 /// gadget is still meant to run. While `enable()` runs, only the crash
@@ -35,7 +38,6 @@ pub(super) fn enable_gadget(
     let Err(e) = gadget.enable() else {
         return false;
     };
-    log::error!(gadget = id.as_str(); "gadget {id}: enable failed: {e:#}");
     if active
         .compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst)
         .is_ok()

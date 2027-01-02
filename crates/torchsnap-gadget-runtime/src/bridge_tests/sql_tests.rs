@@ -602,7 +602,7 @@ fn a_start_whose_database_cannot_be_opened_fails_and_names_the_database() {
     let sql_folder = tmp.path().join("sql");
     std::fs::write(&sql_folder, b"a file where the folder belongs")
         .expect("block the database folder");
-    let (bridge, _collector) = sql_transaction_bridge(&sql_folder);
+    let (bridge, collector) = sql_transaction_bridge(&sql_folder);
 
     let error = bridge.enable().expect_err("the database cannot be opened");
 
@@ -612,6 +612,9 @@ fn a_start_whose_database_cannot_be_opened_fails_and_names_the_database() {
         "{message}"
     );
     assert!(!bridge.instance_is_some(), "no instance was built");
+    let errors = host_errors(&collector);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].0, "gadget.database");
 }
 
 #[test]
@@ -678,13 +681,16 @@ fn a_start_whose_migration_never_ends_fails_with_the_time_limit() {
         "{message}"
     );
     assert!(!bridge.instance_is_some(), "no instance was built");
-    let records: Vec<_> = collector
-        .records()
-        .into_iter()
-        .filter(|record| record.target == "gadget.enable")
-        .map(|record| (record.level, record.message.clone()))
-        .collect();
-    assert_eq!(records, [(Level::Error, message)]);
+    let cause = message
+        .strip_prefix("open the gadget's database: ")
+        .expect("checked above");
+    assert_eq!(
+        host_errors(&collector),
+        [(
+            "gadget.database".to_owned(),
+            format!("Could not open the gadget's database: {cause}")
+        )]
+    );
 }
 
 /// The SQL transaction fixture whose one migration never ends and may
@@ -735,14 +741,7 @@ fn assert_migrations_were_cut(
         "Torchsnap quit while the gadget started"
     );
     assert_start_undone(bridge);
-    assert!(
-        !collector
-            .records()
-            .iter()
-            .any(|record| record.target == "gadget.enable" && record.level == Level::Error),
-        "{:#?}",
-        collector.records()
-    );
+    assert_eq!(host_errors(collector), Vec::<(String, String)>::new());
 }
 
 #[test]

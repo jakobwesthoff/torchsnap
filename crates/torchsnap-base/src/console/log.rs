@@ -405,7 +405,8 @@ impl Operation {
     }
 
     /// End with an Error record: `<message> (<failed step>): <error
-    /// chain>`, the step only when a `try_time` step failed.
+    /// chain>`, the step only when a `try_time` step failed. The chain is
+    /// also the field `reason`.
     pub fn fail(mut self, message: impl Display, error: &dyn Display) {
         if self.inner.is_none() && !self.log.wants(Level::Error) {
             self.ended = true;
@@ -415,10 +416,12 @@ impl Operation {
             Some(progress) => progress.failed_step.clone(),
             None => self.cold().failed_step.clone(),
         };
+        let reason = format!("{error:#}");
         let text = match step {
-            Some(step) => format!("{message} ({step}): {error:#}"),
-            None => format!("{message}: {error:#}"),
+            Some(step) => format!("{message} ({step}): {reason}"),
+            None => format!("{message}: {reason}"),
         };
+        self.field("reason", reason);
         self.write_end(Level::Error, text);
     }
 

@@ -116,11 +116,18 @@ impl InstanceSlot {
         database: Option<GuestDatabase>,
     ) -> anyhow::Result<Arc<WasmGadgetInstance>> {
         let mut slot = self.instance.lock().expect("instance slot not poisoned");
-        anyhow::ensure!(
-            slot.is_none(),
-            "the gadget `{}` has an instance already",
-            self.gadget_id
-        );
+        if slot.is_some() {
+            // A fault of the host, and no operation of the start covers it.
+            let reason = format!("the gadget `{}` has an instance already", self.gadget_id);
+            torchsnap_base::record!(
+                self.console,
+                Error,
+                "gadget.enable",
+                reason = reason.as_str();
+                "Could not start the gadget: {reason}"
+            );
+            anyhow::bail!(reason);
+        }
 
         let (instance, lane) = self.build_live(database)?;
 

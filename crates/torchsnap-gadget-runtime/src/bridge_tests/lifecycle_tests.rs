@@ -77,10 +77,14 @@ fn enabling_a_gadget_built_for_an_older_api_tells_the_user_to_update_the_gadget(
         "the component is not instantiated"
     );
     assert_eq!(
-        warnings(&collector),
-        [format!(
-            "built for gadget API 0.2, this Torchsnap needs {}, rebuild the gadget against the current SDK",
-            api::GADGET_PACKAGE_API.track()
+        host_errors(&collector),
+        [(
+            "gadget.enable".to_owned(),
+            format!(
+                "Could not start the gadget: built for gadget API 0.2, this Torchsnap needs {}, \
+                 rebuild the gadget against the current SDK",
+                api::GADGET_PACKAGE_API.track()
+            )
         )],
         "developers find the versions in the log"
     );
@@ -97,11 +101,15 @@ fn enabling_a_gadget_built_for_a_newer_api_tells_the_user_to_update_torchsnap() 
         "Minimal Test Gadget needs a newer version of Torchsnap. Update Torchsnap."
     );
     assert_eq!(
-        warnings(&collector),
-        [format!(
-            "built for gadget API {}, this Torchsnap supports up to {}, update Torchsnap",
-            api::GADGET_PACKAGE_API.newer_track(),
-            api::GADGET_PACKAGE_API.track()
+        host_errors(&collector),
+        [(
+            "gadget.enable".to_owned(),
+            format!(
+                "Could not start the gadget: built for gadget API {}, this Torchsnap supports \
+                 up to {}, update Torchsnap",
+                api::GADGET_PACKAGE_API.newer_track(),
+                api::GADGET_PACKAGE_API.track()
+            )
         )]
     );
 }
@@ -132,6 +140,32 @@ fn the_effects_held_from_start_arrive_with_the_first_update() {
     assert_eq!(gadget, "async-gadget");
     assert_eq!(stamp, None);
     assert_eq!(effects, vec![Effect::RerunQuery]);
+}
+
+#[test]
+fn each_way_a_start_fails_writes_one_error_with_its_cause() {
+    for (fixture, target, cause) in [
+        ("failing-enable-gadget", "gadget.enable", "enable"),
+        ("describe-trap-gadget", "gadget.describe", "describe"),
+        (
+            "first-update-fails-gadget",
+            "gadget.update",
+            "intentionally fails",
+        ),
+        ("bad-prefix-gadget", "gadget.enable", "prefix"),
+        ("bad-views-gadget", "gadget.enable", "`twin` is used twice"),
+    ] {
+        let (bridge, collector) = test_bridge_collecting(fixture);
+
+        Gadget::enable(&bridge).expect_err("the fixture does not start");
+
+        let errors = host_errors(&collector);
+        let [(written_under, message)] = errors.as_slice() else {
+            panic!("{fixture}: one error expected: {errors:?}");
+        };
+        assert_eq!(written_under, target, "{fixture}");
+        assert!(message.contains(cause), "{fixture}: {message}");
+    }
 }
 
 #[test]

@@ -423,7 +423,8 @@ fn an_operation_started_while_on_still_reaches_the_file_when_the_console_goes_of
         records[0].fields,
         [
             ("query".to_owned(), "secret-query".to_owned()),
-            ("trap".to_owned(), "backtrace".to_owned())
+            ("trap".to_owned(), "backtrace".to_owned()),
+            ("reason".to_owned(), "why".to_owned())
         ]
     );
     assert!(records[0].duration.is_some(), "a live operation is timed");
@@ -440,7 +441,7 @@ fn an_operation_with_the_console_on_writes_one_ring_record_and_one_file_record()
     assert_eq!(written(&seen).len(), 1);
     assert_eq!(
         last(&collector).fields.len(),
-        1,
+        2,
         "the ring keeps every field"
     );
 }
@@ -737,7 +738,10 @@ fn an_inert_operation_writes_its_threads_to_the_file() {
 
     assert_eq!(
         written(&seen)[0].fields,
-        [("thread".to_owned(), "request:12,session:3".to_owned())]
+        [
+            ("reason".to_owned(), "why".to_owned()),
+            ("thread".to_owned(), "request:12,session:3".to_owned())
+        ]
     );
     assert!(!collector.holds_buffer());
 }
