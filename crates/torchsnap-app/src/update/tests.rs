@@ -142,8 +142,8 @@ fn the_first_due_check_waits_for_the_delay_and_then_follows_every_tick(cx: &mut 
 /// A welcome that opened at start and has not finished.
 fn pending_welcome(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        crate::welcome::init(Arc::default(), cx);
-        crate::welcome::set_pending(cx);
+        crate::windows::welcome::lifecycle::init(Arc::default(), cx);
+        crate::windows::welcome::lifecycle::set_pending(cx);
     });
 }
 
@@ -188,7 +188,7 @@ fn a_finished_welcome_starts_the_first_check_after_its_delay(cx: &mut TestAppCon
     schedule(model, cx);
 
     cx.update(|cx| {
-        crate::welcome::announce_finished(Some(Duration::from_secs(60)), cx);
+        crate::windows::welcome::lifecycle::announce_finished(Some(Duration::from_secs(60)), cx);
     });
     cx.executor().advance_clock(Duration::from_secs(59));
     cx.run_until_parked();
@@ -206,7 +206,7 @@ fn a_welcome_finished_with_checks_off_leaves_the_startup_delay(cx: &mut TestAppC
     pending_welcome(cx);
     schedule(model, cx);
 
-    cx.update(|cx| crate::welcome::announce_finished(None, cx));
+    cx.update(|cx| crate::windows::welcome::lifecycle::announce_finished(None, cx));
     cx.executor().advance_clock(Duration::from_secs(11));
     cx.run_until_parked();
     assert_eq!(fake.calls(), ["check_if_due 86400"]);

@@ -171,5 +171,5 @@ fn carry_out(finish: Option<Finish>, cx: &mut App) -> bool {
 }
 
 #[cfg(test)]
-#[path = "welcome_tests.rs"]
+#[path = "lifecycle_tests.rs"]
 mod tests;

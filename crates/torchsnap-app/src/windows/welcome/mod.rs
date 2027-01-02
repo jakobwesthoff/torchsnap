@@ -15,7 +15,7 @@
 //! valid way through. The forward button sits centred below the content
 //! and names the next page, a back arrow sits top left from the second
 //! page on, and every page fades in. The window cannot be closed before
-//! it finished (see [`crate::welcome`]).
+//! it finished (see [`lifecycle`]).
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -45,8 +45,9 @@ use torchsnap_ui::layout::{SwitchRow, selectable};
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme::{self, Metrics, Theme};
 
+use self::components::preview;
 use self::model::{Page, WelcomeModel};
-use self::pages::{PAGE_FADE_DURATION, fade_step};
+use self::words::{PAGE_FADE_DURATION, fade_step};
 use crate::app_state::{self, AppState};
 use crate::mascot::figure;
 use crate::models::settings::SettingsModel;
@@ -60,10 +61,11 @@ use crate::shell::registry;
 use crate::shell::spec::WindowId;
 use crate::shortcuts;
 
+mod components;
+pub mod lifecycle;
 pub mod model;
-mod pages;
-mod preview;
 mod window;
+mod words;
 
 #[cfg(test)]
 mod tests;
@@ -124,7 +126,7 @@ impl Welcome {
         let platform = &cx.global::<AppState>().platform;
         let features = platform.features;
         let login_item = features.login_item.then(|| platform.login_item.clone());
-        let state = crate::welcome::state(cx);
+        let state = lifecycle::state(cx);
         let model = cx.new(|cx| WelcomeModel::new(state, login_item, stored_checks, cx));
 
         let shortcuts_model = shortcuts::model(cx);
@@ -313,7 +315,7 @@ impl Render for Welcome {
             .child(
                 window_chrome(WindowId::Welcome)
                     .title(Page::Welcome.heading())
-                    .closable(crate::welcome::state(cx).may_close())
+                    .closable(lifecycle::state(cx).may_close())
                     .child(content),
             );
         root.focus_cycling(cx)
@@ -403,7 +405,7 @@ impl Welcome {
                 .mt(px(20.)),
             )
             .child(
-                prose("intro", pages::INTRO, TextSize::Base, Color::TextSecondary)
+                prose("intro", words::INTRO, TextSize::Base, Color::TextSecondary)
                     .mt(px(8.))
                     .max_w(px(448.)),
             )
@@ -434,7 +436,7 @@ impl Welcome {
     /// shortcut.
     fn shortcut_intro(&self) -> AnyElement {
         let text = match self.shortcut {
-            Some(_) => pages::SHORTCUT_INTRO,
+            Some(_) => words::SHORTCUT_INTRO,
             None => DESKTOP_SHORTCUT,
         };
         let intro = prose("shortcut-intro", text, TextSize::Base, Color::TextSecondary)
@@ -458,10 +460,10 @@ impl Welcome {
             SwitchRow::new(
                 "welcome-login-row",
                 "welcome-login-switch",
-                pages::LOGIN_LABEL,
+                words::LOGIN_LABEL,
                 login == Some(true),
             )
-            .description(pages::LOGIN_DESCRIPTION)
+            .description(words::LOGIN_DESCRIPTION)
             .selector("welcome-login-switch")
             .disabled(login.is_none())
             .on_change(move |enabled, _, cx| {
@@ -471,10 +473,10 @@ impl Welcome {
         let checks_row = SwitchRow::new(
             "welcome-checks-row",
             "welcome-checks-switch",
-            pages::CHECKS_LABEL,
+            words::CHECKS_LABEL,
             checks,
         )
-        .description(pages::CHECKS_DESCRIPTION)
+        .description(words::CHECKS_DESCRIPTION)
         .selector("welcome-checks-switch")
         .on_change(move |enabled, _, cx| {
             checks_model.update(cx, |model, cx| model.set_automatic_checks(enabled, cx));
@@ -501,9 +503,9 @@ impl Welcome {
                 prose(
                     "choices-note",
                     if has_login_item {
-                        pages::CHOICES_NOTE
+                        words::CHOICES_NOTE
                     } else {
-                        pages::CHOICES_NOTE_UPDATES_ONLY
+                        words::CHOICES_NOTE_UPDATES_ONLY
                     },
                     TextSize::Sm,
                     Color::TextMuted,
@@ -548,13 +550,13 @@ impl Welcome {
                     .debug_selector(|| "welcome-open-launcher".into())
                     .mt(px(20.))
                     .child(
-                        Button::new("welcome-open-launcher-button", pages::OPEN_LAUNCHER)
+                        Button::new("welcome-open-launcher-button", words::OPEN_LAUNCHER)
                             .small()
                             .on_click(|_, cx| {
                                 // The click runs inside the window that
                                 // finishing closes.
                                 cx.defer(|cx| {
-                                    crate::welcome::finish_from_link(cx);
+                                    lifecycle::finish_from_link(cx);
                                 });
                             }),
                     ),
@@ -568,7 +570,7 @@ impl Welcome {
             .child(
                 prose(
                     "done-before-keys",
-                    pages::DONE_BEFORE_KEYS,
+                    words::DONE_BEFORE_KEYS,
                     TextSize::Base,
                     Color::TextSecondary,
                 )
@@ -586,7 +588,7 @@ impl Welcome {
             .child(
                 prose(
                     "done-after-keys",
-                    pages::DONE_AFTER_KEYS,
+                    words::DONE_AFTER_KEYS,
                     TextSize::Base,
                     Color::TextSecondary,
                 )
@@ -613,7 +615,7 @@ impl Welcome {
                     .debug_selector(|| "welcome-go-back-to-shortcut".into())
                     .mt(px(16.))
                     .child(
-                        Button::new("welcome-go-back-button", pages::GO_BACK_TO_SHORTCUT)
+                        Button::new("welcome-go-back-button", words::GO_BACK_TO_SHORTCUT)
                             .kind(ButtonKind::Filled(Scale::Accent))
                             .on_click(move |_, cx| {
                                 model.update(cx, |model, cx| model.back_to_shortcut(cx));
@@ -630,7 +632,7 @@ fn desktop_instruction() -> impl IntoElement {
         "welcome-desktop-instruction",
         prose(
             "done-desktop-shortcut",
-            pages::DONE_DESKTOP_SHORTCUT,
+            words::DONE_DESKTOP_SHORTCUT,
             TextSize::Base,
             Color::TextSecondary,
         )
@@ -703,7 +705,7 @@ fn dots(page: Page, cx: &App) -> impl IntoElement {
 fn page_status(page: Page, shortcut_works: bool, features: Features) -> impl IntoElement {
     Accessible::labelled(
         Role::Status,
-        pages::announcement(page, shortcut_works, features),
+        words::announcement(page, shortcut_works, features),
     )
     .apply(
         div()

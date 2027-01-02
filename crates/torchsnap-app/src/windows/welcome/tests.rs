@@ -77,7 +77,7 @@ fn app_on(
         });
         cx.set_global(state);
         crate::shortcuts::init(shortcuts_port, cx);
-        crate::welcome::init(shared_state, cx);
+        lifecycle::init(shared_state, cx);
         init(cx);
         cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
         registry::register_launcher_control(
@@ -1009,7 +1009,7 @@ fn the_launcher_shortcut_finishes_the_welcome_from_the_last_page(cx: &mut TestAp
     go_to(4, handle, &mut visual);
     drop(visual);
 
-    assert!(cx.update(crate::welcome::launcher_shortcut_pressed));
+    assert!(cx.update(lifecycle::launcher_shortcut_pressed));
     cx.run_until_parked();
 
     assert!(!is_open(cx));
@@ -1026,7 +1026,7 @@ fn the_launcher_shortcut_does_not_finish_the_welcome_before_the_last_page(cx: &m
     go_to(3, handle, &mut visual);
     drop(visual);
 
-    assert!(!cx.update(crate::welcome::launcher_shortcut_pressed));
+    assert!(!cx.update(lifecycle::launcher_shortcut_pressed));
     assert!(is_open(cx));
     assert!(rig.settings.writes().is_empty());
 }
@@ -1092,7 +1092,7 @@ fn a_finished_window_releases_its_models_and_resets_the_state(cx: &mut TestAppCo
         .expect("the window is open");
     drop(visual);
 
-    assert!(cx.update(crate::welcome::finish_from_link));
+    assert!(cx.update(lifecycle::finish_from_link));
     cx.run_until_parked();
 
     weak.assert_released();
@@ -1107,7 +1107,7 @@ fn a_reopened_welcome_starts_on_its_first_page(cx: &mut TestAppContext) {
     let mut visual = visual;
     go_to(4, handle, &mut visual);
     drop(visual);
-    assert!(cx.update(crate::welcome::finish_from_link));
+    assert!(cx.update(lifecycle::finish_from_link));
     cx.run_until_parked();
     assert_eq!(answer_handed_over(&rig.state), None);
 

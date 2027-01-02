@@ -201,11 +201,11 @@ fn schedule_after_welcome(
     tick: Duration,
     cx: &mut App,
 ) {
-    if !crate::welcome::is_pending(cx) {
+    if !crate::windows::welcome::lifecycle::is_pending(cx) {
         run_schedule(model(cx), startup_delay, interval, tick, cx);
         return;
     }
-    crate::welcome::on_finished(
+    crate::windows::welcome::lifecycle::on_finished(
         move |first_check, cx| {
             let delay = first_check.unwrap_or(startup_delay);
             run_schedule(model(cx), delay, interval, tick, cx);

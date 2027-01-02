@@ -104,5 +104,5 @@ pub fn fade_step(progress: f32) -> (f32, f32) {
 }
 
 #[cfg(test)]
-#[path = "pages_tests.rs"]
+#[path = "words_tests.rs"]
 mod tests;

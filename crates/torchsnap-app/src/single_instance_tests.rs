@@ -149,9 +149,9 @@ fn app_with_counting_launcher(welcome_pending: bool, cx: &mut TestAppContext) {
     SHOWN.set(0);
     TOGGLED.set(0);
     cx.update(|cx| {
-        crate::welcome::init(std::sync::Arc::default(), cx);
+        crate::windows::welcome::lifecycle::init(std::sync::Arc::default(), cx);
         if welcome_pending {
-            crate::welcome::set_pending(cx);
+            crate::windows::welcome::lifecycle::set_pending(cx);
         }
         registry::register_launcher_control(
             LauncherControl {

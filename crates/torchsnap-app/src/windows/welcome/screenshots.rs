@@ -21,7 +21,7 @@ use torchsnap_platform::fake::Fake;
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
 
-use super::{WINDOW_SIZE, Welcome, keys};
+use super::{WINDOW_SIZE, Welcome, keys, lifecycle};
 use crate::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
@@ -83,7 +83,7 @@ fn install_fixture(variant: Variant, resources: std::path::PathBuf, cx: &mut App
         Variant::Plain | Variant::LoginRefused | Variant::WithMascot => Vec::new(),
     };
     crate::shortcuts::init(FakeShortcuts::new(problems), cx);
-    crate::welcome::init(Arc::default(), cx);
+    lifecycle::init(Arc::default(), cx);
     crate::test_support::app::on_test_executor(cx);
 }
 

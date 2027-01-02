@@ -305,7 +305,8 @@ impl ShellServices for GpuiHostServices {
     }
 
     fn on_launcher_shortcut(&self) {
-        self.main_thread.post(crate::welcome::toggle_launcher);
+        self.main_thread
+            .post(crate::windows::welcome::lifecycle::toggle_launcher);
     }
 
     /// Core calls this on the main thread during start and from its

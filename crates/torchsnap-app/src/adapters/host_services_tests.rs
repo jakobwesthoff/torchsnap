@@ -219,7 +219,7 @@ fn app_with_welcome(ready: bool, cx: &mut TestAppContext) {
         state.ready_to_finish(true);
     }
     cx.update(|cx| {
-        crate::welcome::init(state, cx);
+        crate::windows::welcome::lifecycle::init(state, cx);
         registry::register_launcher_control(
             registry::LauncherControl {
                 show: |_| {},

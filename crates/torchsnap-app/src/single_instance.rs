@@ -104,7 +104,7 @@ fn deliver_to(action: LaunchAction, intake: &OpenIntake, cx: &mut App) {
             crate::shortcuts::trigger(gadget, shortcut, cx);
         }
         LaunchAction::ShowLauncher => registry::show_launcher_when_ready(cx),
-        LaunchAction::Toggle => crate::welcome::toggle_launcher(cx),
+        LaunchAction::Toggle => crate::windows::welcome::lifecycle::toggle_launcher(cx),
     }
 }
 
@@ -123,7 +123,7 @@ pub fn start(cx: &mut App) {
 /// A first start shows the launcher or triggers a shortcut only when asked
 /// to, and not over the welcome, which opened in the step before.
 fn start_with(action: LaunchAction, cx: &mut App) {
-    if crate::welcome::is_pending(cx) {
+    if crate::windows::welcome::lifecycle::is_pending(cx) {
         return;
     }
     match action {

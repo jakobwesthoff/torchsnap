@@ -6,7 +6,7 @@
 
 use gpui::{App, Context, Window, WindowOptions};
 
-use super::{MINIMUM_SIZE, WINDOW_SIZE, Welcome};
+use super::{MINIMUM_SIZE, WINDOW_SIZE, Welcome, lifecycle};
 use crate::shell::chrome::auxiliary_options;
 use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
 
@@ -34,7 +34,7 @@ impl WindowSpec for Welcome {
     /// is disabled, the drawn bar shows none, Cmd+W and the system's close
     /// go through here as well, and quitting forces it.
     fn may_close(&self, cx: &App) -> bool {
-        crate::welcome::state(cx).may_close()
+        lifecycle::state(cx).may_close()
     }
 
     fn snapshot(&self, cx: &App) -> serde_json::Value {

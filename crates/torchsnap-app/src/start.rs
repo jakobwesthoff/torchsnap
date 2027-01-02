@@ -36,8 +36,7 @@ use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
 use crate::{
-    dock, install, keymap, models, platform, shortcuts, single_instance, tray, update, welcome,
-    windows,
+    dock, install, keymap, models, platform, shortcuts, single_instance, tray, update, windows,
 };
 
 /// One method per step of the start, in the order [`run`] calls them.
@@ -230,7 +229,7 @@ impl StartSteps for AppStart {
             windows::console::init(console, cx);
         }
         if let Some(state) = self.welcome.take() {
-            welcome::init(state, cx);
+            windows::welcome::lifecycle::init(state, cx);
             windows::welcome::init(cx);
         }
     }
@@ -273,7 +272,7 @@ impl StartSteps for AppStart {
     }
 
     fn welcome(&mut self, cx: &mut App) {
-        welcome::maybe_open(cx);
+        windows::welcome::lifecycle::maybe_open(cx);
     }
 
     fn command_line(&mut self, cx: &mut App) {
