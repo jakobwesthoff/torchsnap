@@ -71,6 +71,10 @@ Cranelift since `9e63b0184` (ADR 0017), which took `:k` in the view bench on a M
    14.3 ms at `:e` and 16.8 ms at `:`), or narrowing from the previous
    key's hits while the query only grows. Size: small to medium for the
    narrowing, medium for the index.
+   A word index is an in-memory list of the words in shortcodes, names and
+   keywords, matched by whole word, word start and, from three characters,
+   part of a word. The prototype searched `k` in 0.14 ms instead of the
+   Matcher's 2.2 ms (WASM on Linux) and built its index in 12 ms per start.
 
 ## Sources
 
@@ -81,7 +85,3 @@ Attached to this todo: `rank-redesign-mac-results.md` (the Mac tables), `rank-re
 A gadget view feels sluggish while typing, or a view with heavier cells or
 a larger list arrives. Then measure the isolated call with Cranelift
 first.
-
-## Relations
-
-- Relates to: [Decide whether the Emoji Picker searches a word index instead of fuzzy matching](01M9B4XHRREHR4XTMN5NS7M2DQ-decide-whether-the-emoji-picker-searches-a-word-index-instead-of-fuzzy.md), option 2
