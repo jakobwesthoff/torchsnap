@@ -752,6 +752,37 @@ conditions that held), `recent` and `excluded` (the characters left out as
 recently shown) and `decode`, the time it took to decode. Filter the
 console for `mascot` to see them.
 
+### How a message reads
+
+Somebody reads a record to learn what happened, often from the file alone.
+So a message says what came of something, not only that a call ran:
+`Searched 7 gadgets`, `Checked for updates: 0.19.0 is the newest`,
+`Skipped version 1.2.0 of the gadget: it runs on macOS only`.
+
+- Start with a verb in the past tense and a capital letter: `Opened`,
+  `Dropped`, `Skipped`. A proper name may stand first. A failure starts
+  with `Could not`: `Could not read the icon file /a.png: permission
+  denied`.
+- Name the thing, and give the reason where a reader would ask why:
+  `Passed over a clipboard copy marked as secret`.
+- Write every name, id, count and reason as a field too, even when the
+  text says it, so a reader can filter by it:
+
+  ```rust
+  log::warn!(
+      path:% = path.display(), reason:% = error;
+      "Could not read the icon file {}: {error}", path.display()
+  );
+  ```
+
+- Leave the gadget's name out of the text. The record of a gadget shows
+  its id as the source.
+- One failure is one record, and an Error record carries the cause. Where
+  an `Operation` covers the work, fail the operation and write nothing
+  beside it.
+- Use the words a user knows, such as "open view" for a view session.
+- Read or compute nothing only for a record that nobody takes.
+
 ### Rules for a new record
 
 What reaches the log file, `torchsnap.log`, follows a few rules
