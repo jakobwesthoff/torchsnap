@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use super::*;
+use crate::console::Level;
 use crate::settings::{Durability, FileSettingsStore};
 
 fn store_with(value: Option<bool>) -> (tempfile::TempDir, FileSettingsStore) {

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_base::settings::keys::FrecencyEnabled;
 use torchsnap_base::settings::memory::MemorySettings;
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
@@ -464,8 +465,7 @@ fn disabled_store_is_noop() {
     let db = SqlStorage::open(db_path, schema::MIGRATIONS).expect("open test db");
 
     let notifier = SettingsNotifier::new();
-    let enabled =
-        notifier.watch_with_initial::<bool>("frecency.enabled", serde_json::Value::Bool(false));
+    let enabled = notifier.watch_with_initial::<FrecencyEnabled>(serde_json::Value::Bool(false));
 
     let store = FrecencyStore {
         db,

@@ -13,7 +13,9 @@
 // `SettingsNotifier` is the app-wide layer that manages watch
 // channels per full key (e.g., `frecency.enabled`). Used by
 // non-gadget subsystems like FrecencyStore, control socket,
-// and WebsiteMetadataService.
+// and WebsiteMetadataService. They watch host keys only, so
+// each channel knows the type and the default of its key from
+// the table in `keys`.
 // =========================================================
 
 use std::collections::HashMap;
@@ -23,12 +25,14 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::watch;
 
+use super::keys::{self, SettingKey};
+
 // =========================================================
 // SettingsWatch — typed receiver wrapper
 // =========================================================
 
 /// A typed wrapper around `watch::Receiver<Value>` that
-/// deserializes the stored `serde_json::Value` into `T` on
+/// deserializes the channel's `serde_json::Value` into `T` on
 /// each read.
 ///
 /// Consumers never deal with raw JSON — they get `T` directly.
@@ -38,16 +42,12 @@ pub struct SettingsWatch<T> {
 }
 
 impl<T: DeserializeOwned> SettingsWatch<T> {
-    /// Read the current value, deserializing from the stored JSON.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the stored value cannot be deserialized into `T`.
-    /// This should not happen if defaults were initialized correctly
-    /// via `SettingsInit`.
+    /// Read the current value. It is the key's default while the key is
+    /// missing or holds a value of another type.
     pub fn get(&self) -> T {
         let value = self.rx.borrow();
-        serde_json::from_value(value.clone()).expect("settings watch value deserializes to T")
+        serde_json::from_value(value.clone())
+            .expect("a channel holds only values of its key's type")
     }
 
     /// Wait for the value to change, then return the new value.
@@ -93,9 +93,32 @@ impl<T> Clone for SettingsWatch<T> {
 /// (`watch_with_initial`) or notifying (`notify`). This keeps
 /// the core free of a store dependency for testability.
 pub struct SettingsNotifier {
-    /// Map from full key to the watch sender. Each sender
-    /// holds the latest `serde_json::Value` for that key.
-    channels: Mutex<HashMap<String, watch::Sender<Value>>>,
+    /// Map from full key to its channel.
+    channels: Mutex<HashMap<&'static str, Channel>>,
+}
+
+struct Channel {
+    /// Holds the latest value of the key, as [`usable`] returns it.
+    tx: watch::Sender<Value>,
+    /// [`usable`] for the key's type.
+    usable: fn(Value) -> Value,
+}
+
+/// What the channel of `K` holds for `value`: the default of `K` for a
+/// missing key (`null`) and for a value of another type (ADR 3). The latter
+/// is logged here, so one bad value gives one warning however many
+/// subscribers read it.
+fn usable<K: SettingKey>(value: Value) -> Value {
+    let read = keys::read::<K>(Some(&value)).unwrap_or_else(|(default, wrong)| {
+        log::warn!(
+            setting:% = wrong.key, found:% = wrong.found;
+            "Used the default of the setting {}: it holds {}, which is not of its type",
+            wrong.key,
+            wrong.found
+        );
+        default
+    });
+    keys::to_stored::<K>(&read)
 }
 
 impl Default for SettingsNotifier {
@@ -111,24 +134,25 @@ impl SettingsNotifier {
         }
     }
 
-    /// Subscribe to changes for a specific key, seeding the
-    /// channel with the given initial value.
+    /// Subscribe to changes of the key `K`, seeding the
+    /// channel with the given initial value as the store holds it,
+    /// `null` for none.
     ///
     /// If a channel for this key already exists, the initial
     /// value is ignored and a new receiver is returned on the
     /// existing channel.
-    pub fn watch_with_initial<T: DeserializeOwned>(
-        &self,
-        key: &str,
-        initial: Value,
-    ) -> SettingsWatch<T> {
+    pub fn watch_with_initial<K: SettingKey>(&self, initial: Value) -> SettingsWatch<K::Value> {
         let mut channels = self.channels.lock().expect("channels not poisoned");
 
-        let rx = if let Some(tx) = channels.get(key) {
-            tx.subscribe()
+        let rx = if let Some(channel) = channels.get(K::KEY) {
+            channel.tx.subscribe()
         } else {
-            let (tx, rx) = watch::channel(initial);
-            channels.insert(key.to_string(), tx);
+            let (tx, rx) = watch::channel(usable::<K>(initial));
+            let channel = Channel {
+                tx,
+                usable: usable::<K>,
+            };
+            channels.insert(K::KEY, channel);
             rx
         };
 
@@ -144,11 +168,14 @@ impl SettingsNotifier {
     pub fn notify(&self, key: &str, value: Value) {
         let channels = self.channels.lock().expect("channels not poisoned");
 
-        if let Some(tx) = channels.get(key) {
+        if let Some(channel) = channels.get(key) {
             // send() only fails if all receivers are dropped,
             // which is fine — the channel will be recreated if
             // someone watches again.
-            crate::best_effort::discard(tx.send(value), "the receiver may be gone");
+            crate::best_effort::discard(
+                channel.tx.send((channel.usable)(value)),
+                "the receiver may be gone",
+            );
         }
     }
 }

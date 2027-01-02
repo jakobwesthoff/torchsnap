@@ -14,6 +14,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use torchsnap_base::recurring::{RecurringRun, RecurringWork};
 use torchsnap_base::settings::SettingsStore;
+use torchsnap_base::settings::keys::FrecencyEnabled;
 use torchsnap_base::time::now_unix_ms;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 
@@ -110,7 +111,7 @@ impl FrecencyStore {
         let initial = store
             .get("frecency.enabled")
             .unwrap_or(serde_json::Value::Bool(true));
-        let enabled = notifier.watch_with_initial::<bool>("frecency.enabled", initial);
+        let enabled = notifier.watch_with_initial::<FrecencyEnabled>(initial);
 
         let frecency = Self {
             db,
@@ -535,8 +536,7 @@ impl FrecencyStore {
         let db = SqlStorage::open(db_path, schema::MIGRATIONS).expect("open test db");
 
         let notifier = SettingsNotifier::new();
-        let enabled =
-            notifier.watch_with_initial::<bool>("frecency.enabled", serde_json::Value::Bool(true));
+        let enabled = notifier.watch_with_initial::<FrecencyEnabled>(serde_json::Value::Bool(true));
 
         (
             FrecencyStore {

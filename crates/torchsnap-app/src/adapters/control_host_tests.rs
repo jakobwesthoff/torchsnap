@@ -832,6 +832,9 @@ fn an_unregistered_command_is_unknown(cx: &mut TestAppContext) {
 // The view trace follows its two switches
 // =========================================================
 
+const CHANNEL_SETTING: &str = ControlChannelEnabled::KEY;
+const TRACE_SETTING: &str = ControlChannelViewTrace::KEY;
+
 /// Follows the switches from `initial` and hands back the notifier and the
 /// recording states the follower applies, in order.
 fn follower(initial: Switches) -> (SettingsNotifier, tokio::sync::mpsc::UnboundedReceiver<bool>) {

@@ -15,14 +15,17 @@ impact: low
 ```rust
 pub fn notify(&self, key: &str, value: Value) {
     let channels = self.channels.lock().expect("channels not poisoned");
-    if let Some(tx) = channels.get(key) {
-        torchsnap_base::best_effort::discard(tx.send(value), "the receiver may be gone");
+    if let Some(channel) = channels.get(key) {
+        crate::best_effort::discard(
+            channel.tx.send((channel.usable)(value)),
+            "the receiver may be gone",
+        );
     }
 }
 ```
 
-Subscribers create the channel via `watch_with_initial(key,
-initial)` where `initial` is a value the *caller* read from the
+Subscribers create the channel via
+`watch_with_initial::<K>(initial)`, where `initial` is a value the *caller* read from the
 store beforehand (`SettingsNotifier::watch_with_initial`, same file, around lines 121-143).
 The function creates the channel under the lock. Between the caller's
 store read and that channel insertion, a concurrent change can fire

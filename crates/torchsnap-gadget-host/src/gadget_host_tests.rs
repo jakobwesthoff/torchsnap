@@ -8,6 +8,7 @@ use crate::test_support::host_fixture::*;
 use crate::test_support::mock_gadget::MockGadget;
 use crate::test_support::recording_gadget::wait_until;
 use std::sync::Arc;
+use torchsnap_base::settings::keys::ControlChannelEnabled;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_manifest::test_support::gid;
@@ -99,7 +100,7 @@ fn a_gadgets_slow_start_holds_up_no_other_setting() {
     }));
     let store = Arc::clone(&fixture.store);
     let notifier = Arc::new(SettingsNotifier::new());
-    let mut watch = notifier.watch_with_initial::<bool>("other.setting", serde_json::json!(false));
+    let mut watch = notifier.watch_with_initial::<ControlChannelEnabled>(serde_json::json!(false));
     let host = Arc::new(fixture.host);
     crate::settings_dispatch::spawn_settings_dispatch(&store, notifier, Arc::clone(&host));
     let wait = std::time::Duration::from_secs(10);
@@ -107,8 +108,8 @@ fn a_gadgets_slow_start_holds_up_no_other_setting() {
     store.notify("enabled.slow");
     entered.recv_timeout(wait).expect("the start began");
 
-    store.set("other.setting", serde_json::json!(true));
-    store.notify("other.setting");
+    store.set("control_channel.enabled", serde_json::json!(true));
+    store.notify("control_channel.enabled");
 
     // Far below the time the gate holds the start.
     let changed = torchsnap_base::runtime::block_on(async {

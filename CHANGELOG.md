@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with "bug:" to the developer console and the log file.
 - A command whose output Torchsnap cannot read fails, where the gadget was told
   that it succeeded and wrote nothing.
+- A value of the wrong type in `settings.json`, such as a word where a switch
+  belongs, could stop a part of Torchsnap, for example the control channel,
+  until the next start. That part uses the default now, and the log says so.
 
 ## [0.19.0-beta.3] - 2027-01-02
 

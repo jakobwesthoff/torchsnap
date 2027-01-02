@@ -73,9 +73,6 @@ pub fn register_command(
 // The view trace follows its two switches
 // =========================================================
 
-const CHANNEL_SETTING: &str = ControlChannelEnabled::KEY;
-const TRACE_SETTING: &str = ControlChannelViewTrace::KEY;
-
 /// The two settings the view trace records under.
 #[derive(Debug, Clone, Copy)]
 pub struct Switches {
@@ -114,34 +111,21 @@ fn follow_settings(
     // and apply the result under one lock, so the state applied last is
     // the one both switches are in.
     let shared = Arc::new(Mutex::new((initial, apply)));
-    watch_switch(
-        notifier,
-        CHANNEL_SETTING,
-        initial.channel,
-        &shared,
-        |switches, on| {
-            switches.channel = on;
-        },
-    );
-    watch_switch(
-        notifier,
-        TRACE_SETTING,
-        initial.trace,
-        &shared,
-        |switches, on| {
-            switches.trace = on;
-        },
-    );
+    watch_switch::<ControlChannelEnabled, _>(notifier, initial.channel, &shared, |switches, on| {
+        switches.channel = on;
+    });
+    watch_switch::<ControlChannelViewTrace, _>(notifier, initial.trace, &shared, |switches, on| {
+        switches.trace = on;
+    });
 }
 
-fn watch_switch<A: Fn(bool) + Send + 'static>(
+fn watch_switch<K: SettingKey<Value = bool>, A: Fn(bool) + Send + 'static>(
     notifier: &SettingsNotifier,
-    key: &str,
     initial: bool,
     shared: &Arc<Mutex<(Switches, A)>>,
     set: fn(&mut Switches, bool),
 ) {
-    let mut watch = notifier.watch_with_initial::<bool>(key, serde_json::json!(initial));
+    let mut watch = notifier.watch_with_initial::<K>(serde_json::json!(initial));
     let shared = Arc::clone(shared);
     torchsnap_base::runtime::spawn(async move {
         while let Some(on) = watch.changed().await {

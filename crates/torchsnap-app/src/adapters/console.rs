@@ -14,7 +14,7 @@ use gpui::{App, Global};
 use jiff::civil::DateTime;
 use torchsnap_base::console::{Batch, Collector, Level, Record, Stack, Value, View};
 use torchsnap_base::settings::SettingsStore;
-use torchsnap_base::settings::keys::{self, SettingKey as _};
+use torchsnap_base::settings::keys;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 
 use crate::logging::log::RecordSink;
@@ -227,10 +227,8 @@ impl Global for ConsoleHandle {}
 /// Core's own follower switches the collector; this one switches the
 /// logger, which has to format at every level while collection is on.
 fn follow_setting(notifier: &SettingsNotifier, initial: bool) {
-    let mut watch = notifier.watch_with_initial::<bool>(
-        torchsnap_base::settings::console_start::SETTING_KEY,
-        serde_json::json!(initial),
-    );
+    let mut watch =
+        notifier.watch_with_initial::<keys::DevConsoleEnabled>(serde_json::json!(initial));
     torchsnap_base::runtime::spawn(async move {
         while let Some(enabled) = watch.changed().await {
             crate::logging::log::set_collecting(enabled);
@@ -239,9 +237,7 @@ fn follow_setting(notifier: &SettingsNotifier, initial: bool) {
 }
 
 /// Follows `log_file.level` for the logger, whose `log` macros format down
-/// to the level the file takes. Core's follower sets the collector's. The
-/// value is watched as plain JSON: a typed watch panics on a value that is
-/// no level, which would end this task and leave the level where it was.
+/// to the level the file takes. Core's follower sets the collector's.
 fn follow_file_level(
     notifier: &SettingsNotifier,
     initial: Option<Level>,
@@ -249,14 +245,9 @@ fn follow_file_level(
 ) {
     let initial = serde_json::to_value(initial.map_or(keys::FileLevel::Off, keys::FileLevel::from))
         .unwrap_or_default();
-    let mut watch =
-        notifier.watch_with_initial::<serde_json::Value>(keys::LogFileLevel::KEY, initial);
+    let mut watch = notifier.watch_with_initial::<keys::LogFileLevel>(initial);
     torchsnap_base::runtime::spawn(async move {
-        while let Some(value) = watch.changed().await {
-            // A value that is no level reads as the default; core's own
-            // follower reports it, so this one stays quiet.
-            let level = keys::read::<keys::LogFileLevel>(Some(&value))
-                .unwrap_or_else(|(default, _wrong)| default);
+        while let Some(level) = watch.changed().await {
             apply(level.level());
         }
     });

@@ -5,12 +5,12 @@
 //! Building the collector at process start from the stored console
 //! setting, and following the setting afterwards (ADR 87).
 
-use serde_json::json;
+use serde_json::{Value, json};
 
-use crate::console::{Collector, Level};
+use crate::console::Collector;
 
 use super::SettingsStore;
-use super::keys::{self, LogFileLevel, SettingKey as _};
+use super::keys::{DevConsoleEnabled, LogFileLevel, SettingKey as _};
 use super::notifier::SettingsNotifier;
 
 /// The settings key of the console's switch on the Developer page of
@@ -30,48 +30,25 @@ pub fn start(store: &dyn SettingsStore, notifier: &SettingsNotifier) -> Collecto
         .and_then(|value| value.as_bool())
         .unwrap_or(false);
     let collector = Collector::new(stored);
-    let stored_level = store.get(LogFileLevel::KEY);
-    collector.set_file_level(file_level(stored_level.as_ref()));
+    let mut level_watch = notifier
+        .watch_with_initial::<LogFileLevel>(store.get(LogFileLevel::KEY).unwrap_or(Value::Null));
+    collector.set_file_level(level_watch.get().level());
 
-    let mut watch = notifier.watch_with_initial::<bool>(SETTING_KEY, json!(stored));
+    let mut watch = notifier.watch_with_initial::<DevConsoleEnabled>(json!(stored));
     let followed = collector.clone();
     crate::runtime::spawn(async move {
         while let Some(enabled) = watch.changed().await {
             followed.set_enabled(enabled);
         }
     });
-    // The level is watched as plain JSON: a typed watch panics on a value
-    // it cannot read, which would end this task for the rest of the run.
-    let mut level_watch = notifier.watch_with_initial::<serde_json::Value>(
-        LogFileLevel::KEY,
-        stored_level.unwrap_or(serde_json::Value::Null),
-    );
     let level_followed = collector.clone();
     crate::runtime::spawn(async move {
-        while let Some(value) = level_watch.changed().await {
-            level_followed.set_file_level(file_level(Some(&value)));
+        while let Some(level) = level_watch.changed().await {
+            level_followed.set_file_level(level.level());
         }
     });
     collector.spawn_watchdog();
     collector
-}
-
-/// The level a stored value names, `None` for off. A value that is no
-/// level reads as the default, and the first read of it is reported.
-fn file_level(stored: Option<&serde_json::Value>) -> Option<Level> {
-    match keys::read::<LogFileLevel>(stored) {
-        Ok(level) => level.level(),
-        Err((level, wrong)) => {
-            log::warn!(
-                setting:% = wrong.key, found:% = wrong.found, used = level.label();
-                "Used {2} for the setting {0}: it holds {1}, which is no log level",
-                wrong.key,
-                wrong.found,
-                level.label()
-            );
-            level.level()
-        }
-    }
 }
 
 #[cfg(test)]

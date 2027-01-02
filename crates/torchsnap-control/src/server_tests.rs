@@ -9,6 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::*;
 use crate::host::testing::MockControlHost;
+use torchsnap_base::settings::keys::ControlChannelEnabled;
 use torchsnap_base::settings::{Durability, FileSettingsStore};
 
 /// Send one request line over the socket and read the response line.
@@ -218,7 +219,7 @@ async fn run_reactor_to_its_end(
     changes: &[bool],
 ) {
     let notifier = SettingsNotifier::new();
-    let watch = notifier.watch_with_initial("control_channel.enabled", json!(enabled));
+    let watch = notifier.watch_with_initial::<ControlChannelEnabled>(json!(enabled));
     for change in changes {
         notifier.notify("control_channel.enabled", json!(change));
     }
@@ -314,7 +315,7 @@ async fn a_stop_after_a_panicking_start_does_not_panic() {
         panic!("the host fails while the server starts")
     }));
     let notifier = SettingsNotifier::new();
-    let watch = notifier.watch_with_initial("control_channel.enabled", json!(true));
+    let watch = notifier.watch_with_initial::<ControlChannelEnabled>(json!(true));
     let handle = ControlHandle::new();
     let task = torchsnap_base::runtime::spawn(run_reactor(
         handle.clone(),

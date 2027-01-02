@@ -14,6 +14,7 @@ use serde_json::Value;
 use url::Url;
 
 use crate::network::{GuardedResolver, Http, HttpBuilder, system_lookup};
+use torchsnap_base::settings::keys::WebsiteMetadataCacheTtlDays;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_storage::SqlStorage;
 
@@ -254,10 +255,8 @@ impl WebsiteMetadataService {
 
         // Watch for TTL changes from the settings UI.
         let ttl_for_thread = Arc::clone(&cache_ttl_days);
-        let mut ttl_watch = notifier.watch_with_initial::<u32>(
-            "website_metadata.cache_ttl_days",
-            Value::from(initial_ttl_days),
-        );
+        let mut ttl_watch = notifier
+            .watch_with_initial::<WebsiteMetadataCacheTtlDays>(Value::from(initial_ttl_days));
         std::thread::spawn(move || {
             while let Some(val) = ttl_watch.blocking_changed() {
                 ttl_for_thread.store(val.max(1), Ordering::Relaxed);

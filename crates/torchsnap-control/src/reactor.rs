@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use torchsnap_base::settings::SettingsStore;
+use torchsnap_base::settings::keys::ControlChannelEnabled;
 use torchsnap_base::settings::notifier::{SettingsNotifier, SettingsWatch};
 
 use crate::handler::HandlerRegistry;
@@ -117,7 +118,7 @@ pub fn start_control_server_reactor(
         .unwrap_or(false);
 
     let enabled_watch: SettingsWatch<bool> =
-        notifier.watch_with_initial("control_channel.enabled", Value::from(initial_enabled));
+        notifier.watch_with_initial::<ControlChannelEnabled>(Value::from(initial_enabled));
 
     let handle = ControlHandle::new();
     torchsnap_base::runtime::spawn(run_reactor(

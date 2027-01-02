@@ -16,6 +16,7 @@ use serde_json::json;
 use tokio::sync::broadcast;
 
 use super::*;
+use torchsnap_base::settings::keys::ControlChannelEnabled;
 use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 
@@ -178,7 +179,7 @@ fn an_announced_change_reaches_the_notifier_watchers() {
         services.clone(),
         services,
     ));
-    let mut watch = notifier.watch_with_initial::<bool>("control_channel.enabled", json!(false));
+    let mut watch = notifier.watch_with_initial::<ControlChannelEnabled>(json!(false));
     spawn_settings_dispatch(&store, Arc::clone(&notifier), host);
 
     store.set("control_channel.enabled", json!(true));
