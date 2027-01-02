@@ -16,7 +16,7 @@ use torchsnap_platform::Rect;
 use super::mascot_lifecycle::PreparedMascot;
 use super::snow::{Stand, StandingFigure};
 use super::{
-    CARD_TOP_OFFSET, CARD_WIDTH, Launcher, WINDOW_WIDTH, mascot_lifecycle, placement, session,
+    CARD_TOP_OFFSET, CARD_WIDTH, Launcher, WINDOW_WIDTH, lifecycle, mascot_lifecycle, placement,
     snow, unplaced_window_height,
 };
 use crate::mascot::figure;
@@ -107,7 +107,7 @@ impl WindowSpec for Launcher {
         launcher.mascot = mascot_lifecycle::pick(scale, cx);
         let figure = launcher.mascot.as_ref().map(standing);
         launcher.snow = snow::begin(figure, scale as f32, window, cx);
-        if let Some(query) = session::take_pending_query(cx) {
+        if let Some(query) = lifecycle::take_pending_query(cx) {
             launcher.set_query(&query, window, cx);
         }
         launcher.prepare_show(window, cx);
@@ -136,12 +136,12 @@ impl WindowSpec for Launcher {
     /// window it cannot tell whether the input has focus, so it reports
     /// none.
     fn snapshot(&self, cx: &App) -> serde_json::Value {
-        serde_json::to_value(self.snapshot_with(session::is_visible(cx), false, cx))
+        serde_json::to_value(self.snapshot_with(lifecycle::is_visible(cx), false, cx))
             .expect("a launcher snapshot serializes")
     }
 
     fn snapshot_in_window(&self, window: &Window, cx: &App) -> serde_json::Value {
-        serde_json::to_value(self.snapshot(session::is_visible(cx), window, cx))
+        serde_json::to_value(self.snapshot(lifecycle::is_visible(cx), window, cx))
             .expect("a launcher snapshot serializes")
     }
 }

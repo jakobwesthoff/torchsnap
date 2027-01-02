@@ -502,7 +502,7 @@ fn an_open_view_that_fails_in_the_gadget_goes_back_to_the_list_and_says_why(
 fn a_shortcuts_view_shows_the_launcher_on_it_with_its_argument_and_query(cx: &mut TestAppContext) {
     let port = stack_port();
     let (handle, _fake) = shown_launcher(&port, cx);
-    cx.update(session::hide);
+    cx.update(lifecycle::hide);
     cx.run_until_parked();
     port.calls();
 
@@ -517,9 +517,9 @@ fn a_shortcuts_view_shows_the_launcher_on_it_with_its_argument_and_query(cx: &mu
     });
     cx.run_until_parked();
 
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
     // The show came inside the fade-out, so the view is in a new window.
-    let replacement = cx.update(|cx| session::launcher_window(cx).expect("the window is open"));
+    let replacement = cx.update(|cx| lifecycle::launcher_window(cx).expect("the window is open"));
     assert_ne!(replacement, handle, "the fading window came back");
     let mut window = VisualTestContext::from_window(replacement.into(), cx);
     let launcher = replacement.root(&mut window).expect("the root view");
@@ -565,7 +565,7 @@ fn a_close_at_a_shortcut_view_dismisses_only_with_the_latest_stamp(cx: &mut Test
     );
     window.run_until_parked();
     assert!(
-        cx.update(|cx| session::is_visible(cx)),
+        cx.update(|cx| lifecycle::is_visible(cx)),
         "a stale close stays"
     );
 
@@ -581,7 +581,7 @@ fn a_close_at_a_shortcut_view_dismisses_only_with_the_latest_stamp(cx: &mut Test
         ),
     );
     window.run_until_parked();
-    assert!(!cx.update(|cx| session::is_visible(cx)));
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 #[gpui::test]
@@ -598,7 +598,7 @@ fn a_dismiss_of_the_latest_interaction_hides_the_launcher(cx: &mut TestAppContex
         view_update(1, 1, None, vec![Effect::Dismiss], Origin::User(stale)),
     );
     window.run_until_parked();
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
 
     let stamp = stamp_of(&launcher, 0, &mut window);
     port.deliver(
@@ -606,5 +606,5 @@ fn a_dismiss_of_the_latest_interaction_hides_the_launcher(cx: &mut TestAppContex
         view_update(1, 1, None, vec![Effect::Dismiss], Origin::User(stamp)),
     );
     window.run_until_parked();
-    assert!(!cx.update(|cx| session::is_visible(cx)));
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
 }

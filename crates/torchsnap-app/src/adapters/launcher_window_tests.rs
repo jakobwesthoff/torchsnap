@@ -27,7 +27,7 @@ use crate::ports::launcher::{
     SearchSink, ViewHandle, ViewMessage, ViewSink, ViewTree,
 };
 use crate::windows::launcher::Launcher;
-use crate::windows::launcher::session::LauncherServices;
+use crate::windows::launcher::lifecycle::LauncherServices;
 
 // =========================================================
 // A port that hands the host's messages over on request

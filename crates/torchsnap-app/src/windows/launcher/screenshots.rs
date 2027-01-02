@@ -45,8 +45,8 @@ use torchsnap_ui_kit::{
     Action as KitAction, Actions, Dimensions, Edges, Icon, Primitive, Size, Space,
 };
 
+use super::lifecycle::LauncherServices;
 use super::mascot_lifecycle::PreparedMascot;
-use super::session::LauncherServices;
 use super::{Launcher, WINDOW_WIDTH, unplaced_window_height};
 use crate::mascot::data::{MascotData, ORIGINAL};
 use crate::mascot::figure::{self, MascotMode};
@@ -338,7 +338,7 @@ fn launcher_inline(
             for _ in 0..rows {
                 handle
                     .update(cx, |launcher, _, cx| {
-                        launcher.move_selection(super::actions::ViewSelectionMove::Next);
+                        launcher.move_selection(super::keys::ViewSelectionMove::Next);
                         cx.notify();
                     })
                     .expect("the window is open");
@@ -1312,8 +1312,8 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         handle
                             .update(cx, |_, window, cx| {
                                 window.dispatch_action(
-                                    Box::new(super::actions::MoveSelection(
-                                        super::actions::ViewSelectionMove::Next,
+                                    Box::new(super::keys::MoveSelection(
+                                        super::keys::ViewSelectionMove::Next,
                                     )),
                                     cx,
                                 );
@@ -1353,8 +1353,8 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         handle
                             .update(cx, |_, window, cx| {
                                 window.dispatch_action(
-                                    Box::new(super::actions::MoveSelection(
-                                        super::actions::ViewSelectionMove::PageDown,
+                                    Box::new(super::keys::MoveSelection(
+                                        super::keys::ViewSelectionMove::PageDown,
                                     )),
                                     cx,
                                 );
@@ -1462,8 +1462,8 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         handle
                             .update(cx, |_, window, cx| {
                                 window.dispatch_action(
-                                    Box::new(super::actions::MoveSelection(
-                                        super::actions::ViewSelectionMove::Right,
+                                    Box::new(super::keys::MoveSelection(
+                                        super::keys::ViewSelectionMove::Right,
                                     )),
                                     cx,
                                 );
@@ -1901,7 +1901,7 @@ fn launcher_save_scene(appearance: WindowAppearance, retrying: bool) -> RgbaImag
                     launcher.set_query("ca", window, cx)
                 })
                 .expect("the window is open");
-            let settings = cx.update(|cx| super::session::services(cx).settings.clone());
+            let settings = cx.update(|cx| super::lifecycle::services(cx).settings.clone());
             cx.update(|cx| {
                 settings.update(cx, |settings, cx| {
                     settings.set_raw("frecency.enabled", serde_json::json!(false), cx);

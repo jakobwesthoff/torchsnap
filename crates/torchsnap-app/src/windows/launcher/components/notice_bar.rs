@@ -16,9 +16,9 @@ use crate::models::gadgets::{
 use crate::models::settings::{RETRYING_SAVE, SaveState};
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
-use crate::windows::launcher::actions::CONTENT_FOCUS;
 use crate::windows::launcher::components::LauncherNotice;
-use crate::windows::launcher::{Launcher, reveal_in_finder, session};
+use crate::windows::launcher::keys::CONTENT_FOCUS;
+use crate::windows::launcher::{Launcher, lifecycle, reveal_in_finder};
 
 /// The most rows the notices take. Every row costs the results 40 points,
 /// and the number of gadgets has no bound.
@@ -173,7 +173,7 @@ fn open_gadget_settings(_: &mut Window, cx: &mut App) {
     }
     // A Settings window that is already key does not take the key from the
     // launcher, so nothing else hides it.
-    cx.defer(session::dismiss);
+    cx.defer(lifecycle::dismiss);
 }
 
 impl Launcher {
@@ -181,7 +181,7 @@ impl Launcher {
     /// notified when they changed, as the models notify on every switch and
     /// setting.
     pub(in crate::windows::launcher) fn refresh_notices(&mut self, cx: &mut Context<Self>) {
-        let services = session::services(cx);
+        let services = lifecycle::services(cx);
         let session = self.session.read(cx);
         let save = services.settings.read(cx).save_state();
         let save = (save.failure.is_some() && !session.save_failure_dismissed()).then_some(save);
@@ -286,7 +286,7 @@ impl Launcher {
         let session = self.session.clone();
         let notice = match &save.failure {
             Some(error) if !save.retrying => {
-                let settings = session::services(cx).settings.clone();
+                let settings = lifecycle::services(cx).settings.clone();
                 let description = format!(
                     "{error}. Torchsnap tries again with the next change and when it quits. \
                      Changes that still cannot be saved are lost when it quits."

@@ -518,7 +518,7 @@ fn the_fading_launcher_keeps_its_card_and_view_and_closes_the_session_once_when_
         .debug_bounds("launcher-card")
         .expect("the card is drawn");
 
-    cx.update(session::dismiss);
+    cx.update(lifecycle::dismiss);
     window.run_until_parked();
 
     assert_eq!(
@@ -552,10 +552,10 @@ fn a_show_during_the_fade_closes_the_views_session_once_before_the_new_window_op
     type_query(&launcher, "=2", &mut window);
     port.calls();
 
-    cx.update(session::hide);
+    cx.update(lifecycle::hide);
     window.run_until_parked();
     assert_eq!(closes_of(&port.calls()), 0);
-    cx.update(session::show);
+    cx.update(lifecycle::show);
     cx.run_until_parked();
     let calls = port.calls();
     assert_eq!(closes_of(&calls), 1, "{calls:?}");
@@ -575,14 +575,14 @@ fn a_dismissed_view_opens_again_on_the_next_show(cx: &mut TestAppContext) {
     let launcher = handle.root(&mut window).expect("the root view");
     type_query(&launcher, "=", &mut window);
 
-    cx.update(session::dismiss);
+    cx.update(lifecycle::dismiss);
     cx.executor()
         .advance_clock(crate::windows::launcher::window::FADE_OUT_DURATION * 2);
     cx.run_until_parked();
-    cx.update(session::show);
+    cx.update(lifecycle::show);
     cx.run_until_parked();
     port.calls();
-    let handle = cx.update(|cx| session::launcher_window(cx).expect("the window is open"));
+    let handle = cx.update(|cx| lifecycle::launcher_window(cx).expect("the window is open"));
     let mut window = VisualTestContext::from_window(handle.into(), cx);
     let launcher = handle.root(&mut window).expect("the root view");
     type_query(&launcher, "=", &mut window);
@@ -605,12 +605,12 @@ fn a_view_hidden_past_the_fade_opens_again_with_the_kept_query(cx: &mut TestAppC
     let launcher = handle.root(&mut window).expect("the root view");
     type_query(&launcher, "=2", &mut window);
 
-    cx.update(session::hide);
+    cx.update(lifecycle::hide);
     cx.executor()
         .advance_clock(crate::windows::launcher::window::FADE_OUT_DURATION * 2);
     cx.run_until_parked();
     assert!(port.calls().contains(&ViewCall::Close(session(1))));
-    cx.update(session::show);
+    cx.update(lifecycle::show);
     cx.run_until_parked();
 
     assert_eq!(opened_query(&port.calls()), [("calc".into(), "2".into())]);
@@ -626,15 +626,15 @@ fn a_view_hidden_and_shown_within_the_fade_opens_again_in_a_new_window_with_the_
     type_query(&launcher, "=2", &mut window);
     port.calls();
 
-    cx.update(session::hide);
+    cx.update(lifecycle::hide);
     window.run_until_parked();
-    cx.update(session::show);
+    cx.update(lifecycle::show);
     cx.run_until_parked();
 
     let calls = port.calls();
     assert_eq!(closes_of(&calls), 1, "{calls:?}");
     assert_eq!(opened_query(&calls), [("calc".into(), "2".into())]);
-    let replacement = cx.update(|cx| session::launcher_window(cx).expect("the window is open"));
+    let replacement = cx.update(|cx| lifecycle::launcher_window(cx).expect("the window is open"));
     assert_ne!(replacement, handle, "the fading window came back");
     let mut window = VisualTestContext::from_window(replacement.into(), cx);
     let launcher = replacement.root(&mut window).expect("the root view");
@@ -655,13 +655,13 @@ fn a_dismissed_view_shown_within_the_fade_opens_a_new_empty_launcher(cx: &mut Te
     type_query(&launcher, "=2", &mut window);
     port.calls();
 
-    cx.update(session::dismiss);
+    cx.update(lifecycle::dismiss);
     window.run_until_parked();
-    cx.update(session::show);
+    cx.update(lifecycle::show);
     cx.run_until_parked();
 
     assert_eq!(port.calls(), [ViewCall::Close(session(1))]);
-    let replacement = cx.update(|cx| session::launcher_window(cx).expect("the window is open"));
+    let replacement = cx.update(|cx| lifecycle::launcher_window(cx).expect("the window is open"));
     let mut window = VisualTestContext::from_window(replacement.into(), cx);
     let launcher = replacement.root(&mut window).expect("the root view");
     assert_eq!(field(&launcher, &mut window), "");

@@ -292,5 +292,5 @@ pub fn snapshot(cx: &mut App) -> LauncherSnapshot {
 }
 
 #[cfg(test)]
-#[path = "session_tests.rs"]
+#[path = "lifecycle_tests.rs"]
 mod tests;

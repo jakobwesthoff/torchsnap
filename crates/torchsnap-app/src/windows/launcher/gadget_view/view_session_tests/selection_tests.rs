@@ -7,7 +7,7 @@
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::SessionId;
-use crate::windows::launcher::actions::LEFT_RIGHT_TAKEN;
+use crate::windows::launcher::keys::LEFT_RIGHT_TAKEN;
 use crate::windows::launcher::{CHANGE_DELAY, Launcher};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;

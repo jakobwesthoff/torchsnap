@@ -27,7 +27,7 @@ use gpui::{TestAppContext, WindowHandle};
 use torchsnap_base::error::SharedError;
 use torchsnap_ui::theme::Theme;
 
-use super::session::LauncherServices;
+use super::lifecycle::LauncherServices;
 use super::*;
 use crate::ports::launcher::{Action, IconBytes, SearchSink};
 use crate::shared::icons::IconState;
@@ -192,7 +192,7 @@ fn setup_with(
 
 fn open(cx: &mut TestAppContext) -> WindowHandle<Launcher> {
     crate::shell::testing::open(OpenRequest::Launcher, cx).expect("the launcher opens");
-    cx.update(|cx| session::launcher_window(cx).expect("the window is open"))
+    cx.update(|cx| lifecycle::launcher_window(cx).expect("the window is open"))
 }
 
 /// Starts the probe's action from the launcher in `handle`, without
@@ -520,12 +520,12 @@ async fn a_key_the_cache_evicted_leaves_the_ask_again_set_and_a_loading_one_stay
 // =========================================================
 
 fn is_visible(cx: &mut TestAppContext) -> bool {
-    cx.update(|cx| session::is_visible(cx))
+    cx.update(|cx| lifecycle::is_visible(cx))
 }
 
 fn kept_query(cx: &mut TestAppContext) -> Option<String> {
     cx.update(|cx| {
-        session::services(cx)
+        lifecycle::services(cx)
             .session
             .read(cx)
             .kept_query()
@@ -549,7 +549,7 @@ fn a_dismiss_applies_while_its_launcher_is_live(cx: &mut TestAppContext) {
     setup(port, true, cx);
     let handle = open(cx);
     cx.update(|cx| {
-        let kept = session::services(cx).session.clone();
+        let kept = lifecycle::services(cx).session.clone();
         kept.update(cx, |session, cx| session.keep_query("kept".into(), cx));
     });
 
@@ -590,7 +590,7 @@ fn full_snow_slides_off_after_an_action_too(cx: &mut TestAppContext) {
     setup(port, true, cx);
     with_the_fade_on(cx);
     cx.update(|cx| {
-        let settings = session::services(cx).settings.clone();
+        let settings = lifecycle::services(cx).settings.clone();
         let january = || {
             "2027-01-10T20:00:00+01:00[+01:00]"
                 .parse()
@@ -624,7 +624,7 @@ fn a_late_dismiss_leaves_a_newer_launcher_alone(cx: &mut TestAppContext) {
     let first = open(cx);
     start_action(first, cx);
     // Nothing has run yet: the launcher goes away before its result.
-    cx.update(session::dismiss);
+    cx.update(lifecycle::dismiss);
     let second = open(cx);
     type_into(second, "typed", cx);
 
@@ -642,7 +642,7 @@ fn a_late_dismiss_does_not_wipe_the_query_a_hide_kept(cx: &mut TestAppContext) {
     let handle = open(cx);
     type_into(handle, "typed", cx);
     start_action(handle, cx);
-    cx.update(session::hide);
+    cx.update(lifecycle::hide);
     assert_eq!(kept_query(cx).as_deref(), Some("typed"));
 
     cx.run_until_parked();
@@ -666,8 +666,8 @@ fn a_late_dismiss_leaves_a_launcher_alone_that_replaced_its_fading_window(cx: &m
     start_action(handle, cx);
     // Nothing has run yet: the launcher hides and is shown again before
     // its result.
-    cx.update(session::hide);
-    cx.update(session::show);
+    cx.update(lifecycle::hide);
+    cx.update(lifecycle::show);
 
     cx.run_until_parked();
 
@@ -687,8 +687,8 @@ fn a_late_dismiss_leaves_the_query_typed_after_a_dismissed_launcher_was_replaced
     with_the_fade_on(cx);
     let handle = open(cx);
     start_action(handle, cx);
-    cx.update(session::dismiss);
-    cx.update(session::show);
+    cx.update(lifecycle::dismiss);
+    cx.update(lifecycle::show);
     let replacement = open(cx);
     type_into(replacement, "new", cx);
 
@@ -707,7 +707,7 @@ fn a_late_dismiss_does_nothing_to_a_launcher_that_is_only_fading(cx: &mut TestAp
     let handle = open(cx);
     type_into(handle, "typed", cx);
     start_action(handle, cx);
-    cx.update(session::hide);
+    cx.update(lifecycle::hide);
 
     cx.run_until_parked();
 
@@ -732,8 +732,8 @@ fn a_late_open_view_leaves_a_launcher_alone_that_was_dismissed_and_replaced(
     let handle = open(cx);
     type_into(handle, "typed", cx);
     start_action(handle, cx);
-    cx.update(session::dismiss);
-    cx.update(session::show);
+    cx.update(lifecycle::dismiss);
+    cx.update(lifecycle::show);
 
     cx.run_until_parked();
 
@@ -776,7 +776,7 @@ fn a_footer_result_after_dismissal_is_dropped_without_panic(cx: &mut TestAppCont
     setup(port, true, cx);
     let first = open(cx);
     start_action(first, cx);
-    cx.update(session::dismiss);
+    cx.update(lifecycle::dismiss);
     let second = open(cx);
 
     cx.run_until_parked();
@@ -807,7 +807,7 @@ fn a_closed_launcher_starts_no_pending_icon_load(cx: &mut TestAppContext) {
             .expect("the window exists");
     });
     // The request is queued and not polled yet: the window goes first.
-    cx.update(session::dismiss);
+    cx.update(lifecycle::dismiss);
 
     cx.run_until_parked();
 

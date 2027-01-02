@@ -26,7 +26,7 @@ use crate::windows::launcher::escape::{self, Activation, EscapeMode, EscapeOutco
 
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
-use crate::windows::launcher::{Launcher, Stop, session};
+use crate::windows::launcher::{Launcher, Stop, lifecycle};
 
 /// The most view levels the stack keeps below the view that shows. A
 /// fifth replaces the top one.
@@ -95,14 +95,14 @@ pub fn show_with_view(gadget: GadgetId, request: ViewRequest, cx: &mut gpui::App
 }
 
 fn open_shortcut_view(gadget: GadgetId, request: ViewRequest, cx: &mut gpui::App) {
-    let Some(handle) = session::launcher_window(cx) else {
+    let Some(handle) = lifecycle::launcher_window(cx) else {
         log::warn!(
             gadget:% = gadget, view:% = request.view; "Could not show the view {}: there is no launcher window",
             request.view
         );
         return;
     };
-    let stamp = session::interaction(cx).bump();
+    let stamp = lifecycle::interaction(cx).bump();
     torchsnap_ui::released::ignore_released(handle.update(cx, |launcher, window, cx| {
         launcher.open_requested_view(
             RequestedView {
@@ -174,7 +174,7 @@ impl Launcher {
     /// The user's Escape setting, read from the settings model so a choice
     /// made a moment ago counts before it is saved.
     fn escape_mode(cx: &App) -> EscapeMode {
-        session::services(cx)
+        lifecycle::services(cx)
             .settings
             .read(cx)
             .get::<keys::LauncherEscape>()
@@ -276,7 +276,7 @@ impl Launcher {
                 self.input
                     .update(cx, |input, cx| input.set_text("", window, cx));
             }
-            EscapeOutcome::Dismiss => cx.defer(session::dismiss),
+            EscapeOutcome::Dismiss => cx.defer(lifecycle::dismiss),
             EscapeOutcome::Back => self.go_back(window, cx),
             EscapeOutcome::CloseOverlay if self.confirm.is_some() => self.cancel_confirmation(cx),
             EscapeOutcome::CloseOverlay => self.dismiss_painted_overlay(window, cx),
@@ -505,7 +505,7 @@ impl Launcher {
     /// The prefix that routes to `gadget`'s view `view`, when the gadget
     /// holds one: `route` of that prefix finds this very view.
     fn view_prefix(&self, gadget: &GadgetId, view: &str, cx: &Context<Self>) -> Option<String> {
-        let port = &session::services(cx).port;
+        let port = &lifecycle::services(cx).port;
         let prefix = port.view_prefix(gadget, view)?;
         match port.route(&prefix) {
             crate::ports::launcher::Route::View {

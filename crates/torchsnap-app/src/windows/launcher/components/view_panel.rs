@@ -28,9 +28,9 @@ use crate::ports::launcher::ViewTree;
 use crate::shared::icons::{IconKey, IconState};
 use crate::view_trace::{self, Detail, Step};
 use crate::views::owner::{self, IconPictures, Selection, ViewOwner};
-use crate::windows::launcher::actions::{Cancel, ScrollDetail};
 use crate::windows::launcher::components::LauncherFooter;
 use crate::windows::launcher::gadget_view::handler::LauncherHandler;
+use crate::windows::launcher::keys::{Cancel, ScrollDetail};
 use crate::windows::launcher::{
     FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, slots,
 };

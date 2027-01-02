@@ -269,7 +269,7 @@ fn back_from_a_view_opened_view_rebuilds_the_previous_view_once_without_routing(
     open_from(&launcher, request("entry", ""), OpenOrigin::View, cx);
     port.calls();
     let routes = port.state().routes_asked;
-    let counter = launcher.update(cx, |_, cx| session::interaction(cx).current());
+    let counter = launcher.update(cx, |_, cx| lifecycle::interaction(cx).current());
 
     escape(cx);
 
@@ -287,7 +287,7 @@ fn back_from_a_view_opened_view_rebuilds_the_previous_view_once_without_routing(
     );
     assert_eq!(port.state().routes_asked, routes, "no route");
     assert_eq!(
-        launcher.update(cx, |_, cx| session::interaction(cx).current()),
+        launcher.update(cx, |_, cx| lifecycle::interaction(cx).current()),
         counter,
         "the counter stays"
     );

@@ -21,7 +21,7 @@ use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 use super::*;
 
 use super::components::results_panel::results_accessible;
-use super::session::LauncherServices;
+use super::lifecycle::LauncherServices;
 use crate::models::settings::SaveState;
 use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
 use crate::shell::spec::OpenRequest;
@@ -764,12 +764,12 @@ fn escape_on_an_empty_query_dismisses_the_launcher(cx: &mut TestAppContext) {
 
     window.simulate_keystrokes("escape");
     assert!(
-        cx.update(|cx| session::is_visible(cx)),
+        cx.update(|cx| lifecycle::is_visible(cx)),
         "the first escape only clears the query"
     );
     window.simulate_keystrokes("escape");
     window.run_until_parked();
-    assert!(!cx.update(|cx| session::is_visible(cx)));
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 #[gpui::test]
@@ -1114,7 +1114,7 @@ fn recovered(cx: &mut TestAppContext) -> (Entity<Launcher>, &mut VisualTestConte
 
 fn session_recovery(cx: &mut VisualTestContext) -> Option<PathBuf> {
     cx.update(|_, cx| {
-        session::services(cx)
+        lifecycle::services(cx)
             .session
             .read(cx)
             .settings_recovery()
@@ -1210,7 +1210,7 @@ async fn a_panicking_opener_leaves_the_launcher_usable(cx: &mut TestAppContext) 
 /// run.
 fn change_a_setting(value: bool, cx: &mut VisualTestContext) {
     cx.update(|_, cx| {
-        let settings = session::services(cx).settings.clone();
+        let settings = lifecycle::services(cx).settings.clone();
         settings.update(cx, |settings, cx| {
             settings.set_raw("frecency.enabled", serde_json::json!(value), cx);
         });
@@ -1590,7 +1590,7 @@ fn a_crashed_gadget_that_is_always_on_gets_the_same_notice(cx: &mut TestAppConte
     };
     fake.set_gadgets(vec![commands]);
     cx.update(|_, cx| {
-        let gadgets = session::services(cx).gadgets.clone();
+        let gadgets = lifecycle::services(cx).gadgets.clone();
         gadgets.update(cx, |model, cx| model.reread_list(cx));
     });
     fake.set_crashes([("commands", "wasm trap")]);
@@ -2564,7 +2564,7 @@ fn a_dismiss_with_the_stamp_of_the_latest_interaction_hides_the_launcher(cx: &mu
         cx,
     );
 
-    assert!(!cx.update(|cx| session::is_visible(cx)));
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 #[gpui::test]
@@ -2580,7 +2580,7 @@ fn a_dismiss_after_a_later_interaction_leaves_the_launcher(cx: &mut TestAppConte
         cx,
     );
 
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 #[gpui::test]
@@ -2593,7 +2593,7 @@ fn a_dismiss_without_a_stamp_leaves_the_launcher(cx: &mut TestAppContext) {
         cx,
     );
 
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 #[gpui::test]
@@ -2616,13 +2616,13 @@ fn an_effect_a_background_call_cannot_have_is_dropped_with_the_rest_applied(
         cx,
     );
 
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
     let footer = cx.update(|cx| handle.read(cx).expect("open").footer_text());
     assert_eq!(footer, None, "nothing of them reached the footer");
 
     apply_background(Some(stamp), vec![Effect::RerunQuery, Effect::Dismiss], cx);
     assert!(
-        !cx.update(|cx| session::is_visible(cx)),
+        !cx.update(|cx| lifecycle::is_visible(cx)),
         "the dismiss after a dropped effect still applies"
     );
 }
@@ -2630,7 +2630,7 @@ fn an_effect_a_background_call_cannot_have_is_dropped_with_the_rest_applied(
 #[gpui::test]
 fn effects_for_a_hidden_launcher_do_nothing(cx: &mut TestAppContext) {
     let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
-    cx.update(session::dismiss);
+    cx.update(lifecycle::dismiss);
     cx.run_until_parked();
     let stamp = interactions(cx).bump();
 
@@ -2645,16 +2645,16 @@ fn effects_for_a_hidden_launcher_do_nothing(cx: &mut TestAppContext) {
         cx,
     );
 
-    assert!(!cx.update(|cx| session::is_visible(cx)));
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 #[gpui::test]
 fn a_launcher_shown_again_ignores_the_stamp_taken_before_it_was_hidden(cx: &mut TestAppContext) {
     let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
     let stamp = interactions(cx).bump();
-    cx.update(session::dismiss);
+    cx.update(lifecycle::dismiss);
     cx.run_until_parked();
-    cx.update(session::show);
+    cx.update(lifecycle::show);
     cx.run_until_parked();
 
     apply_background(
@@ -2669,10 +2669,10 @@ fn a_launcher_shown_again_ignores_the_stamp_taken_before_it_was_hidden(cx: &mut 
     );
 
     assert!(
-        cx.update(|cx| session::is_visible(cx)),
+        cx.update(|cx| lifecycle::is_visible(cx)),
         "the late dismiss must not close the reopened launcher"
     );
-    let handle = cx.update(|cx| session::launcher_window(cx).expect("open"));
+    let handle = cx.update(|cx| lifecycle::launcher_window(cx).expect("open"));
     let footer = cx.update(|cx| handle.read(cx).expect("open").footer_text());
     assert_eq!(
         footer, None,
@@ -2686,7 +2686,7 @@ fn dismissing_the_launcher_is_an_interaction(cx: &mut TestAppContext) {
     let counter = interactions(cx);
     let before = counter.current();
 
-    cx.update(session::dismiss);
+    cx.update(lifecycle::dismiss);
 
     assert!(counter.current() > before);
 }
@@ -2697,7 +2697,7 @@ fn hiding_the_launcher_is_an_interaction(cx: &mut TestAppContext) {
     let counter = interactions(cx);
     let before = counter.current();
 
-    cx.update(session::hide);
+    cx.update(lifecycle::hide);
 
     assert!(counter.current() > before);
 }
@@ -2804,7 +2804,7 @@ fn open_launcher(
         registry::register::<Launcher>(cx);
     });
     crate::shell::testing::open(OpenRequest::Launcher, cx).expect("the launcher opens");
-    let handle = cx.update(|cx| session::launcher_window(cx).expect("the window is open"));
+    let handle = cx.update(|cx| lifecycle::launcher_window(cx).expect("the window is open"));
     cx.update(|cx| {
         handle
             .update(cx, |_, window, _| window.activate_window())
@@ -2828,15 +2828,15 @@ fn opening_the_launcher_never_activates_the_app(cx: &mut TestAppContext) {
 #[gpui::test]
 fn losing_key_status_closes_the_launcher_through_the_registry(cx: &mut TestAppContext) {
     let (_, _fake) = open_launcher(backend(Vec::new()), cx);
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
 
     // Another window taking key status takes it from the launcher.
     let other = cx.add_empty_window();
     other.update(|window, _| window.activate_window());
     cx.run_until_parked();
 
-    assert!(!cx.update(|cx| session::is_visible(cx)));
-    assert!(cx.update(|cx| session::launcher_window(cx)).is_none());
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::launcher_window(cx)).is_none());
 }
 
 #[gpui::test]
@@ -2854,7 +2854,7 @@ fn a_mouse_down_outside_the_card_dismisses_and_resets(cx: &mut TestAppContext) {
     );
     window.run_until_parked();
 
-    assert!(!cx.update(|cx| session::is_visible(cx)));
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 #[gpui::test]
@@ -2867,7 +2867,7 @@ fn a_mouse_down_inside_the_card_keeps_the_launcher_open(cx: &mut TestAppContext)
         gpui::Modifiers::none(),
     );
     window.run_until_parked();
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 /// The window of `open_launcher` as a context that keys and mouse
@@ -2893,9 +2893,9 @@ fn a_successful_action_dismisses_the_launcher_and_empties_it(cx: &mut TestAppCon
     window.simulate_keystrokes("enter");
     window.run_until_parked();
 
-    assert!(!cx.update(|cx| session::is_visible(cx)));
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
     // The session keeps no query: the next show starts empty.
-    let snapshot = cx.update(session::snapshot);
+    let snapshot = cx.update(lifecycle::snapshot);
     assert_eq!(snapshot.query, "");
 }
 
@@ -2910,12 +2910,12 @@ fn hiding_clears_the_footer_error(cx: &mut TestAppContext) {
         assert!(launcher.footer_line.is_some())
     });
 
-    cx.update(session::hide);
-    cx.update(session::show);
+    cx.update(lifecycle::hide);
+    cx.update(lifecycle::show);
     cx.run_until_parked();
 
     let reopened = cx.update(|cx| {
-        session::launcher_window(cx)
+        lifecycle::launcher_window(cx)
             .expect("the launcher shows again")
             .read(cx)
             .expect("open")
@@ -3257,12 +3257,12 @@ fn status_reports_a_hidden_and_a_shown_launcher(cx: &mut TestAppContext) {
         registry::register::<Launcher>(cx);
     });
 
-    let hidden = cx.update(session::status);
+    let hidden = cx.update(lifecycle::status);
     assert!((hidden.visible, hidden.focused, hidden.ready) == (false, false, true));
 
-    cx.update(session::show);
+    cx.update(lifecycle::show);
     cx.run_until_parked();
-    let shown = cx.update(session::status);
+    let shown = cx.update(lifecycle::status);
     assert!(shown.visible);
 }
 
@@ -3279,7 +3279,7 @@ fn the_snapshot_reports_query_results_and_selection(cx: &mut TestAppContext) {
     type_query(&launcher, "alpha", &mut window);
     window.simulate_keystrokes("down");
 
-    let snapshot = cx.update(session::snapshot);
+    let snapshot = cx.update(lifecycle::snapshot);
     assert_eq!(snapshot.query, "alpha");
     assert!(!snapshot.searching);
     let titles: Vec<&str> = snapshot
@@ -3309,10 +3309,10 @@ fn the_snapshot_names_each_entrys_icon_and_filled_slots(cx: &mut TestAppContext)
     with_icons[2].icon = Some(EntryIcon::Emoji("x".into()));
     let (_window, _fake) = open_launcher(backend(with_icons), cx);
 
-    cx.update(|cx| session::set_query("alpha".into(), cx));
+    cx.update(|cx| lifecycle::set_query("alpha".into(), cx));
     cx.run_until_parked();
 
-    let results = cx.update(session::snapshot).results;
+    let results = cx.update(lifecycle::snapshot).results;
     let icons: Vec<Option<&str>> = results.iter().map(|entry| entry.icon.as_deref()).collect();
     assert_eq!(
         icons,
@@ -3331,10 +3331,10 @@ fn the_snapshot_names_each_entrys_icon_and_filled_slots(cx: &mut TestAppContext)
 fn a_query_set_through_the_control_channel_runs_its_search(cx: &mut TestAppContext) {
     let (_window, _fake) = open_launcher(backend(entries(&[("alpha one", &[])])), cx);
 
-    cx.update(|cx| session::set_query("alpha".into(), cx));
+    cx.update(|cx| lifecycle::set_query("alpha".into(), cx));
     cx.run_until_parked();
 
-    let snapshot = cx.update(session::snapshot);
+    let snapshot = cx.update(lifecycle::snapshot);
     assert_eq!(snapshot.query, "alpha");
     assert_eq!(snapshot.results.len(), 1);
 }
@@ -3350,16 +3350,16 @@ fn without_a_window_a_query_waits_and_the_snapshot_shows_it(cx: &mut TestAppCont
         cx.set_global(services);
     });
 
-    cx.update(|cx| session::set_query("waiting".into(), cx));
-    let snapshot = cx.update(session::snapshot);
+    cx.update(|cx| lifecycle::set_query("waiting".into(), cx));
+    let snapshot = cx.update(lifecycle::snapshot);
     assert_eq!(snapshot.query, "waiting");
     assert!(!snapshot.content_visible && !snapshot.input_focused);
     assert!(snapshot.results.is_empty());
-    assert!(!cx.update(|cx| session::status(cx).visible));
+    assert!(!cx.update(|cx| lifecycle::status(cx).visible));
 
     // Dismissing a launcher that is not open drops the waiting query.
-    cx.update(session::dismiss);
-    assert_eq!(cx.update(session::snapshot).query, "");
+    cx.update(lifecycle::dismiss);
+    assert_eq!(cx.update(lifecycle::snapshot).query, "");
 }
 
 #[gpui::test]
@@ -3368,15 +3368,15 @@ fn hide_keeps_the_query_and_dismiss_drops_it(cx: &mut TestAppContext) {
     let (launcher, mut window) = window_of(handle, cx);
     type_query(&launcher, "alpha", &mut window);
 
-    cx.update(session::hide);
-    assert!(!cx.update(|cx| session::is_visible(cx)));
-    assert_eq!(cx.update(session::snapshot).query, "alpha");
+    cx.update(lifecycle::hide);
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
+    assert_eq!(cx.update(lifecycle::snapshot).query, "alpha");
 
-    cx.update(session::show);
+    cx.update(lifecycle::show);
     cx.run_until_parked();
-    cx.update(session::dismiss);
-    assert!(!cx.update(|cx| session::is_visible(cx)));
-    assert_eq!(cx.update(session::snapshot).query, "");
+    cx.update(lifecycle::dismiss);
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
+    assert_eq!(cx.update(lifecycle::snapshot).query, "");
 }
 
 #[gpui::test]
@@ -3385,10 +3385,10 @@ fn dismissing_twice_removes_the_window_once(cx: &mut TestAppContext) {
     // nothing to remove and does not draw a second mascot.
     let (_, _fake) = open_launcher(backend(Vec::new()), cx);
     cx.update(|cx| {
-        session::dismiss(cx);
-        session::dismiss(cx);
+        lifecycle::dismiss(cx);
+        lifecycle::dismiss(cx);
     });
-    assert!(!cx.update(|cx| session::is_visible(cx)));
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
     cx.executor().advance_clock(window::FADE_OUT_DURATION * 2);
     cx.run_until_parked();
     assert!(
@@ -3396,7 +3396,7 @@ fn dismissing_twice_removes_the_window_once(cx: &mut TestAppContext) {
             .iter()
             .all(|window| window.downcast::<Launcher>().is_none())
     );
-    assert!(!cx.update(|cx| session::is_visible(cx)));
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 fn windows_of_the_launcher(cx: &TestAppContext) -> usize {
@@ -3416,8 +3416,8 @@ fn shown(fake: &torchsnap_platform::fake::Fake) -> usize {
 #[gpui::test]
 fn hiding_fades_the_window_out_before_removing_it(cx: &mut TestAppContext) {
     let (_, _fake) = open_launcher(backend(Vec::new()), cx);
-    cx.update(session::hide);
-    assert!(!cx.update(|cx| session::is_visible(cx)), "hidden at once");
+    cx.update(lifecycle::hide);
+    assert!(!cx.update(|cx| lifecycle::is_visible(cx)), "hidden at once");
     assert_eq!(windows_of_the_launcher(cx), 1, "still drawn while it fades");
 
     cx.executor().advance_clock(window::FADE_OUT_DURATION / 2);
@@ -3432,7 +3432,7 @@ fn hiding_fades_the_window_out_before_removing_it(cx: &mut TestAppContext) {
 fn reduce_motion_removes_the_window_at_once(cx: &mut TestAppContext) {
     let (_, _fake) = open_launcher(backend(Vec::new()), cx);
     cx.update(|cx| theme::Theme::set_reduce_motion(true, cx));
-    cx.update(session::hide);
+    cx.update(lifecycle::hide);
     cx.run_until_parked();
     assert_eq!(windows_of_the_launcher(cx), 0);
 }
@@ -3443,10 +3443,10 @@ fn a_show_during_the_fade_out_opens_a_new_window_and_removes_the_fading_one(
 ) {
     let (handle, fake) = open_launcher(backend(Vec::new()), cx);
     let before = shown(&fake);
-    cx.update(session::hide);
-    cx.update(session::show);
+    cx.update(lifecycle::hide);
+    cx.update(lifecycle::show);
     cx.run_until_parked();
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
     assert_eq!(
         cx.update(|cx| registry::created_count(crate::shell::spec::WindowId::Launcher, cx)),
         2,
@@ -3458,7 +3458,7 @@ fn a_show_during_the_fade_out_opens_a_new_window_and_removes_the_fading_one(
         1,
         "the fading window is still there"
     );
-    let replacement = cx.update(|cx| session::launcher_window(cx).expect("open"));
+    let replacement = cx.update(|cx| lifecycle::launcher_window(cx).expect("open"));
     assert_ne!(replacement, handle, "the fading window came back");
 
     cx.executor().advance_clock(window::FADE_OUT_DURATION * 3);
@@ -3468,16 +3468,16 @@ fn a_show_during_the_fade_out_opens_a_new_window_and_removes_the_fading_one(
         1,
         "the fade-out of the removed window closed the new one"
     );
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 #[gpui::test]
 fn a_toggle_during_the_fade_out_shows_the_launcher(cx: &mut TestAppContext) {
     let (_, _fake) = open_launcher(backend(Vec::new()), cx);
-    cx.update(session::hide);
-    cx.update(session::toggle);
+    cx.update(lifecycle::hide);
+    cx.update(lifecycle::toggle);
     cx.run_until_parked();
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 /// A window the user's focus can move to.
@@ -3515,15 +3515,15 @@ fn a_toggle_right_after_a_focus_loss_keeps_the_launcher_hidden(cx: &mut TestAppC
     fake.state().focus_loss_toggle_grace = SHORTCUT_GRACE;
     move_focus_away(cx);
     assert!(
-        !cx.update(|cx| session::is_visible(cx)),
+        !cx.update(|cx| lifecycle::is_visible(cx)),
         "the focus loss hides the launcher"
     );
 
-    cx.update(session::toggle);
+    cx.update(lifecycle::toggle);
     cx.run_until_parked();
 
     assert!(
-        !cx.update(|cx| session::is_visible(cx)),
+        !cx.update(|cx| lifecycle::is_visible(cx)),
         "the toggle that follows the focus loss keeps the launcher hidden"
     );
 }
@@ -3535,10 +3535,10 @@ fn a_toggle_right_after_a_focus_loss_without_a_grace_shows_the_launcher(cx: &mut
     let (_, _fake) = open_launcher(backend(Vec::new()), cx);
     move_focus_away(cx);
 
-    cx.update(session::toggle);
+    cx.update(lifecycle::toggle);
     cx.run_until_parked();
 
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 #[gpui::test]
@@ -3546,12 +3546,12 @@ fn a_second_toggle_after_a_focus_loss_shows_the_launcher(cx: &mut TestAppContext
     let (_, fake) = open_launcher(backend(Vec::new()), cx);
     fake.state().focus_loss_toggle_grace = SHORTCUT_GRACE;
     move_focus_away(cx);
-    cx.update(session::toggle);
+    cx.update(lifecycle::toggle);
 
-    cx.update(session::toggle);
+    cx.update(lifecycle::toggle);
     cx.run_until_parked();
 
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 #[gpui::test]
@@ -3561,10 +3561,10 @@ fn a_toggle_after_the_grace_shows_the_launcher(cx: &mut TestAppContext) {
     move_focus_away(cx);
     cx.executor().advance_clock(SHORTCUT_GRACE * 2);
 
-    cx.update(session::toggle);
+    cx.update(lifecycle::toggle);
     cx.run_until_parked();
 
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 #[gpui::test]
@@ -3573,10 +3573,10 @@ fn a_kept_query_stays_on_screen_when_the_launcher_returns(cx: &mut TestAppContex
     let (launcher, mut window) = window_of(handle, cx);
     type_query(&launcher, "alpha", &mut window);
 
-    cx.update(session::hide);
-    cx.update(session::show);
+    cx.update(lifecycle::hide);
+    cx.update(lifecycle::show);
     cx.run_until_parked();
-    let snapshot = cx.update(session::snapshot);
+    let snapshot = cx.update(lifecycle::snapshot);
     assert_eq!(snapshot.query, "alpha");
     assert_eq!(snapshot.results.len(), 1, "the results were emptied");
 }
@@ -3587,15 +3587,15 @@ fn a_dismissed_launcher_shown_during_the_fade_out_opens_empty(cx: &mut TestAppCo
     let (launcher, mut window) = window_of(handle, cx);
     type_query(&launcher, "alpha", &mut window);
 
-    cx.update(session::dismiss);
+    cx.update(lifecycle::dismiss);
     // The fading window keeps what it showed.
     assert_eq!(
         launcher.read_with(&window, |launcher, _| launcher.query.clone()),
         "alpha"
     );
-    cx.update(session::show);
+    cx.update(lifecycle::show);
     cx.run_until_parked();
-    let snapshot = cx.update(session::snapshot);
+    let snapshot = cx.update(lifecycle::snapshot);
     assert_eq!(snapshot.query, "");
     assert!(snapshot.results.is_empty());
 }
@@ -3607,7 +3607,7 @@ fn a_launcher_that_fades_out_runs_no_action_and_takes_no_input(cx: &mut TestAppC
     let (launcher, mut window) = window_of(handle, cx);
     type_query(&launcher, "alpha", &mut window);
 
-    cx.update(session::hide);
+    cx.update(lifecycle::hide);
     window.simulate_keystrokes("enter");
     window.simulate_input("x");
     window.run_until_parked();
@@ -3633,12 +3633,12 @@ fn a_query_that_waited_for_the_window_is_in_the_new_window(cx: &mut TestAppConte
                 .on_test_executor();
         cx.set_global(services);
         registry::register::<Launcher>(cx);
-        session::set_query("waiting".into(), cx);
-        session::show(cx);
+        lifecycle::set_query("waiting".into(), cx);
+        lifecycle::show(cx);
     });
     cx.run_until_parked();
     let query = cx.update(|cx| {
-        let handle = session::launcher_window(cx).expect("open");
+        let handle = lifecycle::launcher_window(cx).expect("open");
         handle.read(cx).expect("open").query.clone()
     });
     assert_eq!(query, "waiting");
@@ -3924,7 +3924,7 @@ fn a_click_on_the_list_outside_the_card_runs_the_row_and_keeps_the_launcher(
     window.run_until_parked();
 
     assert!(!executed(&backend).is_empty(), "the click ran the slot");
-    assert!(cx.update(|cx| session::is_visible(cx)));
+    assert!(cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
 #[gpui::test]

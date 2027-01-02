@@ -12,7 +12,7 @@ use torchsnap_gadget_services::host_api::commands::types::Effect;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 use super::FooterLine;
-use super::session;
+use super::lifecycle;
 
 /// Acts on the effects of a background call of `gadget_id`, on the main
 /// thread. Nothing happens while the launcher is hidden: the user has
@@ -23,15 +23,15 @@ use super::session;
 /// started has moved the count, and the launcher then belongs to what
 /// they are doing now.
 pub fn apply(gadget_id: &GadgetId, stamp: Option<UserStamp>, effects: Vec<Effect>, cx: &mut App) {
-    if !session::is_visible(cx) {
+    if !lifecycle::is_visible(cx) {
         log::debug!(gadget:% = gadget_id; "Dropped the effects of a call: the launcher is hidden");
         return;
     }
-    let latest = session::interaction(cx).current();
+    let latest = lifecycle::interaction(cx).current();
     let current = stamp.is_some_and(|stamp| stamp.value == latest);
     for effect in effects {
         match effect {
-            Effect::Dismiss if current => session::dismiss(cx),
+            Effect::Dismiss if current => lifecycle::dismiss(cx),
             Effect::ShowMessage(text) if current => show_message(gadget_id, text, cx),
             Effect::Dismiss | Effect::ShowMessage(_) => {
                 log::debug!(
@@ -50,7 +50,7 @@ pub fn apply(gadget_id: &GadgetId, stamp: Option<UserStamp>, effects: Vec<Effect
 /// The name the launcher heads a gadget's line with: its display name, or
 /// its id when the gadgets model does not know it.
 pub(super) fn gadget_name(gadget_id: &GadgetId, cx: &App) -> String {
-    session::services(cx)
+    lifecycle::services(cx)
         .gadgets
         .read(cx)
         .gadgets()
@@ -63,7 +63,7 @@ pub(super) fn gadget_name(gadget_id: &GadgetId, cx: &App) -> String {
 /// The footer line of the launcher, headed by the gadget's name.
 fn show_message(gadget_id: &GadgetId, text: String, cx: &mut App) {
     let name = gadget_name(gadget_id, cx);
-    let Some(window) = session::launcher_window(cx) else {
+    let Some(window) = lifecycle::launcher_window(cx) else {
         return;
     };
     let line = FooterLine::from_gadget(&name, &text);

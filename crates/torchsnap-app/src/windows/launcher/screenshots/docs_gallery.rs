@@ -30,7 +30,7 @@ mod text_blocks;
 mod views;
 mod web;
 
-use super::super::actions::{MoveSelection, ViewSelectionMove};
+use super::super::keys::{MoveSelection, ViewSelectionMove};
 use super::super::mascot_lifecycle::PreparedMascot;
 use super::super::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
 use super::*;
@@ -293,7 +293,7 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
                 let mut launcher = Launcher::new(window, cx);
                 launcher.mascot = Some(shown);
                 if let Some(budget) = decode_budget {
-                    let jobs = super::super::session::services(cx).jobs.clone();
+                    let jobs = super::super::lifecycle::services(cx).jobs.clone();
                     launcher.content_images = cx
                         .new(|_| ContentImages::with_limits(jobs, MAX_GADGET_CACHE_BYTES, budget));
                 }

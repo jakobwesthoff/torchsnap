@@ -47,13 +47,13 @@ use crate::views::activation::UserActivation;
 use crate::views::content_images::ImageRequest;
 use crate::views::keyboard::ViewKeyboard;
 use crate::views::owner;
-use crate::windows::launcher::actions::ViewSelectionMove;
 use crate::windows::launcher::confirm::{ConfirmTarget, Confirmation};
 use crate::windows::launcher::escape::{self, Activation, EscapeOutcome, EscapeState};
+use crate::windows::launcher::keys::ViewSelectionMove;
 use crate::windows::launcher::results::HoverGate;
 use crate::windows::launcher::slots::{self, FooterState};
 use crate::windows::launcher::{
-    CHANGE_DELAY, FooterLine, Launcher, gadget_effects, notify_after_draw, session,
+    CHANGE_DELAY, FooterLine, Launcher, gadget_effects, lifecycle, notify_after_draw,
 };
 
 /// How long a view may work on what the user sent before the launcher
@@ -691,7 +691,7 @@ impl Launcher {
             self.send_view_query(text, window, cx);
             return;
         }
-        let route = session::services(cx).port.route(&text);
+        let route = lifecycle::services(cx).port.route(&text);
         match route {
             Route::View {
                 gadget,
@@ -709,7 +709,7 @@ impl Launcher {
                 } else {
                     // Typing the prefix is an interaction, as typing a
                     // query is.
-                    let stamp = session::interaction(cx).bump();
+                    let stamp = lifecycle::interaction(cx).bump();
                     self.close_view(cx);
                     self.stack.clear();
                     self.open_view_with(
@@ -783,7 +783,7 @@ impl Launcher {
             query: Some(query.clone()),
             ..Detail::default()
         });
-        let opened = session::services(cx).port.open_view(
+        let opened = lifecycle::services(cx).port.open_view(
             &gadget,
             request,
             Box::new(move |message| {
@@ -888,7 +888,7 @@ impl Launcher {
     }
 
     fn send_view_query(&mut self, query: String, window: &Window, cx: &mut Context<Self>) {
-        let stamp = session::interaction(cx).bump();
+        let stamp = lifecycle::interaction(cx).bump();
         let now = cx.background_executor().now();
         let Some(open) = self.view.as_mut() else {
             return;
@@ -1017,7 +1017,7 @@ impl Launcher {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let stamp = session::interaction(cx).bump();
+        let stamp = lifecycle::interaction(cx).bump();
         let now = cx.background_executor().now();
         if self.confirm.is_some() {
             return;
@@ -1081,7 +1081,7 @@ impl Launcher {
             return;
         }
         open.user_moved_selection(now);
-        let stamp = session::interaction(cx).bump();
+        let stamp = lifecycle::interaction(cx).bump();
         self.tell_view_selection(Some(stamp), window, cx);
         cx.notify();
     }
@@ -1124,7 +1124,7 @@ impl Launcher {
             clippy::disallowed_methods,
             reason = "the click is the user's input that runs the view's action"
         )]
-        let activation = UserActivation::from_user_input(session::interaction(cx).bump());
+        let activation = UserActivation::from_user_input(lifecycle::interaction(cx).bump());
         self.run_view_action(
             (version, &tree),
             &ui_tree_path,
@@ -1157,7 +1157,7 @@ impl Launcher {
             clippy::disallowed_methods,
             reason = "Escape is the user's input that closes the view's overlay"
         )]
-        let activation = UserActivation::from_user_input(session::interaction(cx).bump());
+        let activation = UserActivation::from_user_input(lifecycle::interaction(cx).bump());
         let Some(open) = self.view.as_ref() else {
             return;
         };
@@ -1392,7 +1392,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         use torchsnap_gadget_ui::Effect;
-        let latest = session::interaction(cx).current();
+        let latest = lifecycle::interaction(cx).current();
         let current = stamp.is_some_and(|stamp| stamp.value == latest);
         for effect in effects {
             let Some(open) = self.view.as_ref().filter(|open| open.session.id() == id) else {
@@ -1416,7 +1416,7 @@ impl Launcher {
                 Effect::Select(target) if current => {
                     self.select_asked(&target, gadget_initiated, window, cx);
                 }
-                Effect::Dismiss if current => cx.defer(session::dismiss),
+                Effect::Dismiss if current => cx.defer(lifecycle::dismiss),
                 Effect::OpenSettings if current => {
                     cx.defer(move |cx| {
                         // `open` logs a failure itself.
@@ -1475,7 +1475,7 @@ impl Launcher {
         });
         match outcome {
             EscapeOutcome::Back => self.go_back(window, cx),
-            EscapeOutcome::Dismiss if current => cx.defer(session::dismiss),
+            EscapeOutcome::Dismiss if current => cx.defer(lifecycle::dismiss),
             EscapeOutcome::RemovePrefix if current => {
                 self.input
                     .update(cx, |input, cx| input.set_text("", window, cx));
@@ -1592,7 +1592,7 @@ impl Launcher {
         open.user_input(now);
         // Read from the settings model, so a switch flipped a moment ago
         // counts before it is saved.
-        let asks = session::services(cx)
+        let asks = lifecycle::services(cx)
             .settings
             .read(cx)
             .get::<torchsnap_base::settings::keys::ConfirmDestructive>();
@@ -1679,7 +1679,7 @@ impl Launcher {
             clippy::disallowed_methods,
             reason = "the click is the user's input that runs the view's action"
         )]
-        let activation = UserActivation::from_user_input(session::interaction(cx).bump());
+        let activation = UserActivation::from_user_input(lifecycle::interaction(cx).bump());
         let Some(open) = self.view.as_ref() else {
             return;
         };

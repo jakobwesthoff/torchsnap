@@ -31,7 +31,7 @@ use crate::windows::launcher::components::LauncherFooter;
 use crate::windows::launcher::gadget_view::inline_owner::InlineOwner;
 use crate::windows::launcher::results::{Hovered, ROW_HEIGHT};
 use crate::windows::launcher::{
-    FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, notify_after_draw, session,
+    FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, lifecycle, notify_after_draw,
 };
 
 /// What the card shows while a query has results: under a hairline the
@@ -168,7 +168,7 @@ impl Launcher {
                             && !on_it
                             && this.confirm.is_none()
                         {
-                            session::interaction(cx).bump();
+                            lifecycle::interaction(cx).bump();
                             this.user_moved = true;
                             this.stop = Stop::Row;
                             this.list.select(index, this.results.len());
@@ -279,7 +279,7 @@ impl Launcher {
                     && this.live_inline().is_some()
                     && this.confirm.is_none()
                 {
-                    session::interaction(cx).bump();
+                    lifecycle::interaction(cx).bump();
                     this.user_moved = true;
                     this.stop = Stop::Inline;
                     cx.notify();

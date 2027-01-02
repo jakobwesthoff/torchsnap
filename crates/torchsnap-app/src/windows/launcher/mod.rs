@@ -29,7 +29,7 @@ use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView}
 
 use self::components::root::LauncherRoot;
 use self::components::{inline_view, notice_bar};
-use torchsnap_base::settings::keys;
+use torchsnap_base::settings::keys as setting_keys;
 use torchsnap_base::time::local_time;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_ui::layout::{Card, HintAction, SearchRow};
@@ -62,7 +62,6 @@ use torchsnap_ui::text::time_format::{SystemClock, TimeSource};
 use torchsnap_ui::theme;
 use torchsnap_ui_kit::components::MAX_CARD_HEIGHT;
 
-mod actions;
 mod announce;
 mod components;
 mod confirm;
@@ -73,6 +72,8 @@ mod gadget_view;
 mod inline_tests;
 #[cfg(test)]
 mod jobs_tests;
+mod keys;
+pub mod lifecycle;
 mod mascot_lifecycle;
 pub mod placement;
 pub mod results;
@@ -80,16 +81,15 @@ pub mod results;
 mod row_confirm_tests;
 #[cfg(test)]
 mod screenshots;
-pub mod session;
 pub mod slots;
 mod snow;
 mod window;
 
-pub(crate) use actions::DETAIL_OVERFLOW;
-pub use actions::bindings;
-use actions::{LAUNCHER_CONTEXT, LEFT_RIGHT_TAKEN};
 pub use gadget_effects::apply as apply_gadget_effects;
 pub use gadget_view::stack::show_with_view;
+pub(crate) use keys::DETAIL_OVERFLOW;
+pub use keys::bindings;
+use keys::{LAUNCHER_CONTEXT, LEFT_RIGHT_TAKEN};
 
 // =========================================================
 // Geometry
@@ -474,8 +474,8 @@ impl Launcher {
         // Focus loss hides the launcher.
         let activation = cx.observe_window_activation(window, |_, window, cx| {
             // A window that is fading out has already been hidden.
-            if !window.is_window_active() && session::is_visible(cx) {
-                cx.defer(session::dismiss_after_focus_loss);
+            if !window.is_window_active() && lifecycle::is_visible(cx) {
+                cx.defer(lifecycle::dismiss_after_focus_loss);
             }
         });
 
@@ -504,7 +504,7 @@ impl Launcher {
             this.request_visible_icons(window, cx);
         });
 
-        let services = session::services(cx);
+        let services = lifecycle::services(cx);
         let session_model = services.session.clone();
         let settings = services.settings.clone();
         let gadgets = services.gadgets.clone();
@@ -628,7 +628,7 @@ impl Launcher {
     pub fn prepare_show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A show is an interaction: what a gadget started before the
         // launcher went away must not act on this one.
-        session::interaction(cx).bump();
+        lifecycle::interaction(cx).bump();
         self.rendered_since_show = false;
         // GPUI runs next-frame callbacks at the start of the next frame
         // request and draws that frame in the same main-thread turn, and
@@ -812,7 +812,7 @@ impl Launcher {
 
     fn start_search(&mut self, query: String, cx: &mut Context<Self>) {
         // A new query is an interaction; so is the reset a hide makes.
-        session::interaction(cx).bump();
+        lifecycle::interaction(cx).bump();
         // A question about a row of the old query ends unanswered.
         self.confirm = None;
         self.query = query.clone();
@@ -835,7 +835,7 @@ impl Launcher {
         self.settle_selection();
 
         let (sender, mut receiver) = futures::channel::mpsc::unbounded::<SearchMessage>();
-        let handle = session::services(cx).port.search(
+        let handle = lifecycle::services(cx).port.search(
             query,
             Box::new(move |message| {
                 // A send error means the search was superseded.
@@ -987,10 +987,10 @@ impl Launcher {
     fn merge_batch(&mut self, source: ResultSource, hits: Arc<Hits>, cx: &App) {
         // Read from the settings model, so a switch flipped a moment
         // ago counts before it is saved.
-        let console = session::services(cx)
+        let console = lifecycle::services(cx)
             .settings
             .read(cx)
-            .get::<keys::DevConsoleEnabled>();
+            .get::<setting_keys::DevConsoleEnabled>();
         let previous = self.selected_entry();
         self.results.apply_batch(source, hits, |gadget, item| {
             console || !is_developer_tools(gadget, item)
@@ -1095,10 +1095,10 @@ impl Launcher {
         // Read from the settings model, so a switch flipped a moment ago
         // counts before it is saved.
         let asks = action.destructive
-            && session::services(cx)
+            && lifecycle::services(cx)
                 .settings
                 .read(cx)
-                .get::<keys::ConfirmDestructive>();
+                .get::<setting_keys::ConfirmDestructive>();
         if asks && let Some(row) = row {
             self.ask(
                 confirm::Confirmation {
@@ -1131,11 +1131,11 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         self.footer_line = None;
-        let jobs = session::services(cx).jobs.clone();
+        let jobs = lifecycle::services(cx).jobs.clone();
         let origin = window.window_handle();
         // The action is an interaction of its own. Its number is taken
         // here, on the key press, and not when the job runs.
-        let stamp = session::interaction(cx).bump();
+        let stamp = lifecycle::interaction(cx).bump();
         cx.spawn_in(window, async move |this, cx| {
             let Ok(job) = cx.update(|_, cx| match &target.address {
                 Address::Row { entry } => jobs.execute(entry, slot, stamp, cx),
@@ -1151,7 +1151,7 @@ impl Launcher {
                     // Deferred, since `update` runs inside an update of the
                     // very window that a dismiss has to update.
                     return torchsnap_ui::released::ignore_released(cx.update(|_, cx| {
-                        cx.defer(move |cx| session::dismiss_if_current(origin, cx));
+                        cx.defer(move |cx| lifecycle::dismiss_if_current(origin, cx));
                     }));
                 }
                 Ok(PostAction::KeepOpen) => return,
@@ -1174,7 +1174,7 @@ impl Launcher {
                             // user turned to since: a hide, a new show or
                             // more input, each an interaction of its own,
                             // leaves the request unanswered.
-                            if session::interaction(cx).current() != stamp.value {
+                            if lifecycle::interaction(cx).current() != stamp.value {
                                 log::debug!(view:% = request.view; "Dropped a late request to open the view {}: the user did something since", request.view);
                                 return;
                             }
@@ -1492,7 +1492,7 @@ impl Render for Launcher {
             .track_focus(&self.focus_handle)
             .map(|root| Self::on_actions(root, cx))
             // A click on the transparent area around the card dismisses.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.defer(session::dismiss));
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.defer(lifecycle::dismiss));
         LauncherRoot {
             root,
             behind_overlay: self.overlay_open(),
@@ -1550,7 +1550,7 @@ fn confirmation_footer() -> FooterState {
             combo: torchsnap_ui::keys::Combo::key(torchsnap_ui::keys::PhysicalKey::Escape),
             also: None,
             label: escape::hint(escape::EscapeOutcome::CloseOverlay).to_owned(),
-            action: Some(HintAction::new(actions::Cancel)),
+            action: Some(HintAction::new(keys::Cancel)),
         }],
     }
 }
@@ -1668,7 +1668,7 @@ impl Launcher {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let jobs = session::services(cx).jobs.clone();
+        let jobs = lifecycle::services(cx).jobs.clone();
         let task = cx.spawn_in(window, {
             let key = key.clone();
             async move |this, cx| {
@@ -1738,7 +1738,7 @@ pub fn init(
     gadgets: Entity<GadgetsModel>,
     cx: &mut App,
 ) {
-    cx.set_global(session::LauncherServices::new(
+    cx.set_global(lifecycle::LauncherServices::new(
         port,
         launcher_session,
         settings.clone(),
@@ -1761,13 +1761,13 @@ pub fn init(
     registry::register::<Launcher>(cx);
     registry::register_launcher_control(
         LauncherControl {
-            show: session::show,
-            hide: session::hide,
-            toggle: session::toggle,
-            dismiss: session::dismiss,
-            set_query: session::set_query,
-            status: session::status,
-            snapshot: session::snapshot,
+            show: lifecycle::show,
+            hide: lifecycle::hide,
+            toggle: lifecycle::toggle,
+            dismiss: lifecycle::dismiss,
+            set_query: lifecycle::set_query,
+            status: lifecycle::status,
+            snapshot: lifecycle::snapshot,
         },
         cx,
     );
@@ -1784,11 +1784,11 @@ fn show_on_start(cx: &mut App) {
             .timer(std::time::Duration::from_millis(300))
             .await;
         cx.update(|cx| {
-            session::show(cx);
+            lifecycle::show(cx);
             // A launcher that is still being created gets the query from
             // the session when it is built.
             if let Some(query) = query {
-                session::set_query(query, cx);
+                lifecycle::set_query(query, cx);
             }
         });
     })

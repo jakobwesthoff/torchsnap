@@ -159,7 +159,7 @@ fn the_escape_hint_of_a_view_runs_cancel_when_clicked(cx: &mut TestAppContext) {
     assert_eq!(
         escape.action,
         Some(torchsnap_ui::layout::HintAction::new(
-            crate::windows::launcher::actions::Cancel
+            crate::windows::launcher::keys::Cancel
         ))
     );
 }
@@ -177,7 +177,7 @@ fn the_scroll_hint_of_a_view_runs_scroll_down_when_clicked(cx: &mut TestAppConte
     assert_eq!(
         scroll.action,
         Some(torchsnap_ui::layout::HintAction::new(
-            crate::windows::launcher::actions::ScrollDetail(true)
+            crate::windows::launcher::keys::ScrollDetail(true)
         ))
     );
 }

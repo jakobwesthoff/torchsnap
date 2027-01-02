@@ -25,8 +25,8 @@ use torchsnap_ui::keys::{key_system, runtime_binding};
 use torchsnap_ui::primitive::SCROLLER_FOCUS;
 use torchsnap_ui_kit::Slot;
 
+use super::lifecycle;
 use super::results::{self, PageTarget};
-use super::session;
 use super::{Launcher, Stop};
 use crate::views::activation::UserActivation;
 pub use crate::views::keyboard::ViewSelectionMove;
@@ -347,7 +347,7 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let stamp = session::interaction(cx).bump();
+        let stamp = lifecycle::interaction(cx).bump();
         // A key that moves the selection overrides a row a Back remembered.
         self.remembered_row = None;
         if self.view.is_some() {
@@ -460,7 +460,7 @@ impl Launcher {
     fn run_slot_key(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
         if self.view.is_some() {
             // The key press is the user's input that runs the view's action.
-            let stamp = session::interaction(cx).bump();
+            let stamp = lifecycle::interaction(cx).bump();
             #[expect(
                 clippy::disallowed_methods,
                 reason = "the key press is the user's input that runs the view's action"
@@ -474,5 +474,5 @@ impl Launcher {
 }
 
 #[cfg(test)]
-#[path = "actions_tests.rs"]
+#[path = "keys_tests.rs"]
 mod tests;

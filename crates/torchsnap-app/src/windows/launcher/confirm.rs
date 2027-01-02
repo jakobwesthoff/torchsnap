@@ -34,9 +34,9 @@ use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::tokens::Scale;
 use torchsnap_ui_kit::{Action, Icon, Primitive, Slot};
 
-use super::actions::{CONFIRM_CONTEXT, CONTENT_FOCUS};
 use super::gadget_view::node_at;
-use super::{Launcher, Runnable, session};
+use super::keys::{CONFIRM_CONTEXT, CONTENT_FOCUS};
+use super::{Launcher, Runnable, lifecycle};
 use crate::ports::launcher::SourcedEntry;
 use crate::views::activation::UserActivation;
 
@@ -413,7 +413,7 @@ impl Launcher {
                     clippy::disallowed_methods,
                     reason = "the key press is the user's input that confirms the view's action"
                 )]
-                let activation = UserActivation::from_user_input(session::interaction(cx).bump());
+                let activation = UserActivation::from_user_input(lifecycle::interaction(cx).bump());
                 self.confirm_view_action(confirmation.slot, (version, path), activation, cx);
             }
             ConfirmTarget::Row(entry) => {

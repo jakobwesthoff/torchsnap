@@ -9,7 +9,7 @@ use super::support::*;
 use crate::ports::launcher::CollectionExcerpt;
 use crate::test_support::views::ViewCall;
 use crate::windows::launcher::Launcher;
-use crate::windows::launcher::actions::LEFT_RIGHT_TAKEN;
+use crate::windows::launcher::keys::LEFT_RIGHT_TAKEN;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use torchsnap_ui_kit::primitives::DivProps;

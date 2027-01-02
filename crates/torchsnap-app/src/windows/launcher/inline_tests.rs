@@ -29,7 +29,7 @@ use torchsnap_ui_kit::text::Block;
 use torchsnap_ui_kit::tokens::{Align, Axis, Color, TextSize};
 
 use super::components::inline_view::FRAME_ID;
-use super::session::LauncherServices;
+use super::lifecycle::LauncherServices;
 use super::*;
 use crate::ports::launcher::{Action, IconBytes, SearchSink};
 use crate::windows::launcher::slots::ALL_SLOTS;

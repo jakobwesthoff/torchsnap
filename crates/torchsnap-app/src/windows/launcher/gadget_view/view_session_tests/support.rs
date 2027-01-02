@@ -15,8 +15,8 @@ use crate::test_support::ids::gid;
 use crate::test_support::views::{ViewCall, ViewRecorder, ViewSession};
 use crate::windows::launcher::escape::EscapeOutcome;
 use crate::windows::launcher::gadget_view::stack::{OpenOrigin, RequestedView};
+use crate::windows::launcher::lifecycle::LauncherServices;
 use crate::windows::launcher::notice_bar;
-use crate::windows::launcher::session::LauncherServices;
 use crate::windows::launcher::{CHANGE_DELAY, Launcher};
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 use std::collections::HashMap;
@@ -582,7 +582,7 @@ pub(super) fn set_escape_mode(
     cx: &mut VisualTestContext,
 ) {
     launcher.update(cx, |_, cx| {
-        let settings = session::services(cx).settings.clone();
+        let settings = lifecycle::services(cx).settings.clone();
         settings.update(cx, |settings, cx| settings.set::<LauncherEscape>(mode, cx));
     });
 }
@@ -633,7 +633,7 @@ pub(super) fn open_from(
     cx: &mut VisualTestContext,
 ) {
     launcher.update_in(cx, |launcher, window, cx| {
-        let stamp = session::interaction(cx).bump();
+        let stamp = lifecycle::interaction(cx).bump();
         launcher.open_requested_view(view, origin, stamp, window, cx);
     });
     cx.run_until_parked();
@@ -704,7 +704,7 @@ pub(super) fn stamp_of(
     back: u64,
     cx: &mut VisualTestContext,
 ) -> UserStamp {
-    let latest = launcher.update(cx, |_, cx| session::interaction(cx).current());
+    let latest = launcher.update(cx, |_, cx| lifecycle::interaction(cx).current());
     UserStamp {
         value: latest - back,
         user_event_at: Instant::now(),
@@ -712,7 +712,7 @@ pub(super) fn stamp_of(
 }
 
 pub(super) fn latest(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> u64 {
-    launcher.update(cx, |_, cx| session::interaction(cx).current())
+    launcher.update(cx, |_, cx| lifecycle::interaction(cx).current())
 }
 
 pub(super) fn press(cx: &mut VisualTestContext, keys: &str) {
@@ -817,7 +817,7 @@ pub(super) fn shown_launcher(
         registry::register::<Launcher>(cx);
     });
     crate::shell::testing::open(OpenRequest::Launcher, cx).expect("the launcher opens");
-    let handle = cx.update(|cx| session::launcher_window(cx).expect("the window is open"));
+    let handle = cx.update(|cx| lifecycle::launcher_window(cx).expect("the window is open"));
     cx.update(|cx| {
         handle
             .update(cx, |_, window, _| window.activate_window())
@@ -863,7 +863,7 @@ pub(super) fn set_confirm_destructive(
     cx: &mut VisualTestContext,
 ) {
     launcher.update(cx, |_, cx| {
-        let settings = session::services(cx).settings.clone();
+        let settings = lifecycle::services(cx).settings.clone();
         settings.update(cx, |settings, cx| {
             settings.set::<torchsnap_base::settings::keys::ConfirmDestructive>(on, cx);
         });

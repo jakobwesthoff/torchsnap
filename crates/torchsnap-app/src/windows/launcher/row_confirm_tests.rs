@@ -40,9 +40,9 @@ fn note(index: usize, title: &str) -> SourcedEntry {
 
 fn set_confirm_destructive(launcher: &Entity<Launcher>, on: bool, cx: &mut VisualTestContext) {
     launcher.update(cx, |_, cx| {
-        let settings = session::services(cx).settings.clone();
+        let settings = lifecycle::services(cx).settings.clone();
         settings.update(cx, |settings, cx| {
-            settings.set::<keys::ConfirmDestructive>(on, cx);
+            settings.set::<setting_keys::ConfirmDestructive>(on, cx);
         });
     });
 }
