@@ -40,10 +40,18 @@ failure. The function for it is `urls_without_secrets`.
 cause.** The errors in between are left out, as the HTTP client names the
 full URL there.
 
+**The events of a gadget are recorded in full.** An event tells a gadget what
+happened, for example that the user ran an action, changed a setting or typed
+in a view. The record of the call that hands the events over lists them as
+they arrived. So it can hold a whole URL, or a token that the user entered as
+a setting. The record has the level `debug`, and `error` when the call fails.
+After a failure it is in the file at the default level too.
+
 ## Consequences
 
 - New code that records something the user typed or worked with passes it
-  through `urls_without_secrets`, and never records the content of a copy.
+  through `urls_without_secrets`, and never records the content of a copy. The
+  events of a gadget are the exception.
 - The typed text itself stays in the record. A secret that is not part of a
   URL is not recognised.
 - Other records write a URL as it is (ADR 100). This includes what a gadget
