@@ -229,11 +229,53 @@ class ClientCase(unittest.TestCase):
 
 
 class VmScriptCase(unittest.TestCase):
-    def run_vm(self, *args):
-        env = dict(os.environ, TORCHSNAP_VM_DIR="/nonexistent-vm-dir")
+    def run_vm(self, *args, vm_dir="/nonexistent-vm-dir", path=None):
+        env = dict(os.environ, TORCHSNAP_VM_DIR=vm_dir or "")
+        if vm_dir is None:
+            del env["TORCHSNAP_VM_DIR"]
+        if path is not None:
+            env["PATH"] = f"{path}{os.pathsep}{env['PATH']}"
         return subprocess.run(
             [str(VM), *args], capture_output=True, text=True, env=env, check=False
         )
+
+    def test_commands_that_need_the_vm_folder_say_to_set_it(self):
+        calls = (
+            ("build", "gnome"),
+            ("start",),
+            ("stop",),
+            ("status",),
+            ("reset",),
+            ("ssh",),
+            ("copy-in", "file"),
+            ("screenshot", "shot.png"),
+            ("key", "a"),
+            ("keydown", "a"),
+            ("keyup", "a"),
+            ("type", "a"),
+            ("click", "1", "1"),
+        )
+        with tempfile.TemporaryDirectory() as stubs:
+            # Should the script go on after all, it meets these in place of
+            # the programs that would reach a running VM or remove files.
+            for tool in ("python3", "qemu-img", "qemu-system-x86_64", "rm", "scp", "ssh"):
+                stub = pathlib.Path(stubs, tool)
+                stub.write_text("#!/bin/sh\nexit 97\n")
+                stub.chmod(0o755)
+            for vm_dir in (None, ""):
+                for call in calls:
+                    with self.subTest(call=call, vm_dir=vm_dir):
+                        result = self.run_vm(*call, vm_dir=vm_dir, path=stubs)
+                        self.assertEqual(result.returncode, 1)
+                        self.assertEqual(
+                            result.stderr,
+                            "vm: set TORCHSNAP_VM_DIR to the folder the VMs live in\n",
+                        )
+
+    def test_help_needs_no_vm_folder(self):
+        result = self.run_vm("help", vm_dir=None)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("build <desktop>", result.stdout)
 
     def test_no_arguments_prints_usage_and_fails(self):
         result = self.run_vm()

@@ -8,8 +8,8 @@
 # plain QEMU. tools/linux-vm/README.md explains the setup and how to watch
 # the VM from a Mac.
 #
-# Everything lives in one directory, `$TORCHSNAP_VM_DIR` (default
-# /data/jakob/torchsnap-vms):
+# Everything lives in one directory, `$TORCHSNAP_VM_DIR`, which has to be
+# set for every command but `help`:
 #
 #   iso/             the installer ISO and its checksum file, downloaded once
 #   id_ed25519{,.pub} the key that logs in to the guests
@@ -28,7 +28,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-vm_dir=${TORCHSNAP_VM_DIR:-/data/jakob/torchsnap-vms}
+vm_dir=${TORCHSNAP_VM_DIR:-}
 run_dir=$vm_dir/run
 qmp_socket=$run_dir/qmp.sock
 pid_file=$run_dir/qemu.pid
@@ -448,6 +448,13 @@ cmd_build() {
 [ $# -ge 1 ] || usage_error "a subcommand is required"
 subcommand=$1
 shift
+
+# Stops here, before any command can look into or remove from a folder.
+case "$subcommand" in
+    build | start | stop | status | reset | ssh | copy-in | screenshot | key | keydown | keyup | type | click)
+        [ -n "$vm_dir" ] || die "set TORCHSNAP_VM_DIR to the folder the VMs live in"
+        ;;
+esac
 
 case "$subcommand" in
     help | -h | --help) usage ;;

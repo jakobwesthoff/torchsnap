@@ -35,10 +35,20 @@ lack `gnome-session-xsession`).
 | `tools/linux-vm/kickstart/desktop-cinnamon.ks` | Kickstart part for Cinnamon: packages, lightdm autologin, lock and power defaults |
 | `tools/tests/test_linux_vm.py` | Tests of the QMP message building and the argument checks |
 
-Everything the VM creates lives in `/data/jakob/torchsnap-vms` (override
-with `TORCHSNAP_VM_DIR`): `iso/`, the SSH key `id_ed25519`, `run/` for the
+## The VM folder
+
+The script keeps everything it creates in one folder that you choose.
+Before the first command, set `TORCHSNAP_VM_DIR` to that folder, best in
+your shell's profile:
+
+```
+export TORCHSNAP_VM_DIR=~/torchsnap-vms
+```
+
+The script fills it with `iso/`, the SSH key `id_ed25519`, `run/` for the
 pid file and QMP socket, and one directory per desktop with `disk.qcow2`
-and `vars.fd` (UEFI variables).
+and `vars.fd` (UEFI variables). The desktop images are large, so pick a
+disk with room for them.
 
 ## Host packages
 
@@ -69,8 +79,8 @@ The command
 4. boots the new system once, waits for the autologin session, shuts it
    down and takes the internal snapshot `clean`.
 
-To rebuild, delete `/data/jakob/torchsnap-vms/gnome` and run the build
-again. The ISO stays.
+To rebuild, delete `$TORCHSNAP_VM_DIR/gnome` and run the build again. The
+ISO stays.
 
 ## Start, stop, reset
 
@@ -87,11 +97,11 @@ sparse disk (`TORCHSNAP_VM_MEMORY`, `TORCHSNAP_VM_CPUS`,
 
 ## Watch from the Mac
 
-QEMU's VNC server listens on `127.0.0.1:5901` of "mother", with no
+QEMU's VNC server listens on `127.0.0.1:5901` of the VM host, with no
 password. It is reachable only through an SSH tunnel:
 
 ```
-ssh -N -L 5901:localhost:5901 mother.local
+ssh -N -L 5901:localhost:5901 <vm-host>
 ```
 
 Then connect TigerVNC Viewer (`brew install --cask tigervnc-viewer`) to
@@ -265,7 +275,7 @@ The guest has `python3` but not `socat`.
 
 ```
 tools/linux-vm/vm stop
-rm -rf /data/jakob/torchsnap-vms
+rm -rf "${TORCHSNAP_VM_DIR:?}"
 sudo dnf remove qemu-device-display-virtio-vga qemu-device-display-virtio-gpu
 sudo dnf remove qemu-system-x86-core qemu-img
 sudo dnf autoremove    # read the list first
