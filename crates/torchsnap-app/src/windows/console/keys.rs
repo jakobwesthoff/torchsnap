@@ -6,16 +6,49 @@
 //! the hint strip under the list both come from it, so a key shown is a
 //! key bound.
 
-use gpui::{App, KeyBinding, OperatingSystem};
+use gpui::{App, KeyBinding, OperatingSystem, actions};
 use torchsnap_base::console::Record;
 use torchsnap_ui::actions::focus_keys;
 use torchsnap_ui::keys::{Combo, Modifiers, PhysicalKey, runtime_binding};
 
-use super::{
-    CONTEXT, Clear, ClearNarrowing, CopyRecord, FilterByOperation, FilterBySource, FilterByThread,
-    FitSourceColumn, FocusFilter, LIST_CONTEXT, SelectFirst, SelectLast, SelectNext,
-    SelectPageNext, SelectPagePrevious, SelectPrevious, ToggleDetails,
-};
+use super::{CONTEXT, LIST_CONTEXT};
+
+actions!(
+    console,
+    [
+        /// Empties the buffer for everyone and the list.
+        Clear,
+        /// Moves focus to the text filter.
+        FocusFilter,
+        /// Selects the record above the selected one.
+        SelectPrevious,
+        /// Selects the record below the selected one.
+        SelectNext,
+        /// Selects the record a page above.
+        SelectPagePrevious,
+        /// Selects the record a page below.
+        SelectPageNext,
+        /// Selects the first record.
+        SelectFirst,
+        /// Selects the last record.
+        SelectLast,
+        /// Shows only the source of the selected record.
+        FilterBySource,
+        /// Shows only the operation of the selected record.
+        FilterByOperation,
+        /// Shows only a thread of the selected record: its first, and on
+        /// each further press the next one.
+        FilterByThread,
+        /// Shows every source, operation and thread again.
+        ClearNarrowing,
+        /// Shows or hides the details of the selected record's row.
+        ToggleDetails,
+        /// Copies the selected record's line.
+        CopyRecord,
+        /// Returns the Source column to the width of its content.
+        FitSourceColumn,
+    ]
+);
 
 /// Keys that share one hint, such as the two arrow keys of "Select".
 pub struct KeyGroup {

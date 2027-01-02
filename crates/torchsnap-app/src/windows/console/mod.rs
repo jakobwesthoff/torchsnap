@@ -12,6 +12,7 @@
 mod components;
 mod keys;
 pub mod model;
+mod window;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,8 +24,8 @@ use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     App, AppContext as _, ClipboardItem, Context, Div, ElementId, Entity, FocusHandle, Focusable,
-    Global, InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled,
-    Subscription, Window, WindowOptions, actions, div, px,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Subscription,
+    Window, div, px,
 };
 use torchsnap_base::console::{Level, Record, Source, View};
 use torchsnap_ui::a11y::{Accessible, Role};
@@ -44,13 +45,18 @@ use torchsnap_ui::theme;
 use self::components::rows;
 pub use self::components::rows::ClockZone;
 pub use self::keys::bindings;
+use self::keys::{
+    Clear, ClearNarrowing, CopyRecord, FilterByOperation, FilterBySource, FilterByThread,
+    FitSourceColumn, FocusFilter, SelectFirst, SelectLast, SelectNext, SelectPageNext,
+    SelectPagePrevious, SelectPrevious, ToggleDetails,
+};
 use self::model::{ConsoleEvent, ConsoleModel, RecordSelectionMove};
-use crate::app_state;
+pub use self::window::init;
 use crate::models::gadgets::GadgetsModel;
 use crate::ports::console::ConsolePort;
-use crate::shell::chrome::{auxiliary_options, window_chrome};
+use crate::shell::chrome::window_chrome;
 use crate::shell::registry;
-use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
+use crate::shell::spec::WindowId;
 use crate::tokens::AppColors;
 
 /// The key context of the window's root.
@@ -63,43 +69,6 @@ pub const MINIMUM_SIZE: (f32, f32) = (700.0, 400.0);
 /// The key context of the record list, which is one tab stop. The arrow
 /// keys move a selection inside it and letters act on the selected row.
 pub const LIST_CONTEXT: &str = "ConsoleList";
-
-actions!(
-    console,
-    [
-        /// Empties the buffer for everyone and the list.
-        Clear,
-        /// Moves focus to the text filter.
-        FocusFilter,
-        /// Selects the record above the selected one.
-        SelectPrevious,
-        /// Selects the record below the selected one.
-        SelectNext,
-        /// Selects the record a page above.
-        SelectPagePrevious,
-        /// Selects the record a page below.
-        SelectPageNext,
-        /// Selects the first record.
-        SelectFirst,
-        /// Selects the last record.
-        SelectLast,
-        /// Shows only the source of the selected record.
-        FilterBySource,
-        /// Shows only the operation of the selected record.
-        FilterByOperation,
-        /// Shows only a thread of the selected record: its first, and on
-        /// each further press the next one.
-        FilterByThread,
-        /// Shows every source, operation and thread again.
-        ClearNarrowing,
-        /// Shows or hides the details of the selected record's row.
-        ToggleDetails,
-        /// Copies the selected record's line.
-        CopyRecord,
-        /// Returns the Source column to the width of its content.
-        FitSourceColumn,
-    ]
-);
 
 /// The height a row has before it is measured. Rows run from one line to
 /// a few, and the list's scroll range is made of this value for every
@@ -120,21 +89,6 @@ const MAX_SOURCE_SHARE: f32 = 0.4;
 
 /// The value of the "All sources" option in the source select.
 const ALL_SOURCES: &str = "*all";
-
-/// The console's port, set by [`init`] for the windows [`build`] makes.
-///
-/// [`build`]: WindowSpec::build
-#[derive(Clone)]
-struct ConsolePortGlobal(Arc<dyn ConsolePort>);
-
-impl Global for ConsolePortGlobal {}
-
-/// Registers the window. The window opens only while the port collects.
-/// Its keys come with the app's key table.
-pub fn init(port: Arc<dyn ConsolePort>, cx: &mut App) {
-    cx.set_global(ConsolePortGlobal(port));
-    registry::register::<ConsoleWindow>(cx);
-}
 
 pub struct ConsoleWindow {
     model: Entity<ConsoleModel>,
@@ -455,49 +409,6 @@ impl ConsoleWindow {
 impl Focusable for ConsoleWindow {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
-    }
-}
-
-impl WindowSpec for ConsoleWindow {
-    const ID: WindowId = WindowId::Console;
-    const PRESENTATION: Presentation = Presentation::Activate;
-    type Params = ();
-
-    fn params(request: OpenRequest) -> Option<Self::Params> {
-        matches!(request, OpenRequest::Console).then_some(())
-    }
-
-    fn unavailable(cx: &App) -> Option<String> {
-        let port = cx.try_global::<ConsolePortGlobal>()?;
-        (!port.0.enabled()).then(|| "the developer console is off".to_owned())
-    }
-
-    fn options((): &Self::Params, cx: &App) -> WindowOptions {
-        auxiliary_options(Self::ID, WINDOW_SIZE, MINIMUM_SIZE, None, cx)
-    }
-
-    fn build((): Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let ConsolePortGlobal(port) = cx.global::<ConsolePortGlobal>().clone();
-        // The models exist from the `models` step on, before any window can
-        // open.
-        let gadgets = app_state::models(cx).gadgets;
-        Self::with_port(port, gadgets, window, cx)
-    }
-
-    fn reopen(&mut self, (): Self::Params, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus, cx);
-    }
-
-    fn snapshot(&self, cx: &App) -> serde_json::Value {
-        let model = self.model.read(cx);
-        let view = model.view();
-        serde_json::json!({
-            "shown": view.shown_count(),
-            "total": view.total_count(),
-            "missed": view.missed(),
-            "open": model.is_open(),
-            "text": view.text(),
-        })
     }
 }
 

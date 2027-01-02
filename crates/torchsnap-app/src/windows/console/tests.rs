@@ -7,7 +7,7 @@ use jiff::tz::TimeZone;
 use torchsnap_base::console::{Record, ThreadKey, ThreadKind};
 
 use super::*;
-use crate::shell::spec::ShellError;
+use crate::shell::spec::{OpenRequest, ShellError, WindowSpec};
 use crate::test_support::console::FakeConsole;
 use torchsnap_ui::keys::runtime_binding;
 use torchsnap_ui::layout::hint_bar::hints_accessible;
