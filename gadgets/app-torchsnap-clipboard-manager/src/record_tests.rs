@@ -4,6 +4,7 @@
 
 use torchsnap_gadget_sdk::blobs::Blob;
 use torchsnap_gadget_sdk::images::ImageFormat;
+use torchsnap_gadget_sdk::logging::{Level, field};
 use torchsnap_gadget_sdk::sql_storage::{BeginMode, SqlHandle};
 use torchsnap_gadget_sdk::testing::Fakes;
 
@@ -373,4 +374,44 @@ fn blobs_are_compared_to_their_last_byte_in_parts() {
     assert!(!same(b"apple pie", b"apple pi"));
     assert!(!same(b"apple pi", b"apple pie"));
     assert!(!same(b"appl", b"apple"));
+}
+
+#[test]
+fn what_came_of_a_copy_is_recorded_without_its_content() {
+    let db = database();
+    let both = || [text("apple"), content(ClipFormat::Html, b"<b>apple</b>")];
+    let recorded = |copied: &[ClipItem]| {
+        record(&db, copied, Some("org.example.Editor"), NOW).expect("the copy is recorded");
+        Fakes::current()
+            .take_logs()
+            .into_iter()
+            .map(|log| (log.level, log.message, log.fields))
+            .collect::<Vec<_>>()
+    };
+    let debug = |message: &str, formats: &str| {
+        vec![(
+            Level::Debug,
+            message.to_owned(),
+            vec![
+                field("formats", &formats),
+                field("source_app", &"org.example.Editor"),
+            ],
+        )]
+    };
+
+    assert_eq!(recorded(&both()), debug("Stored the copy", "text, html"));
+    assert_eq!(
+        recorded(&both()),
+        debug(
+            "Moved the copy to the front: the history holds it already",
+            "text, html"
+        )
+    );
+    assert_eq!(
+        recorded(&[text("apple")]),
+        debug(
+            "Left out the copy: it is a part of the newest entry",
+            "text"
+        )
+    );
 }

@@ -8,6 +8,7 @@ use std::io;
 
 use torchsnap_gadget_sdk::blobs::{Blob, BlobError};
 use torchsnap_gadget_sdk::clipboard::{ClipFormat, ClipItem};
+use torchsnap_gadget_sdk::debug;
 use torchsnap_gadget_sdk::images;
 use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
@@ -40,9 +41,19 @@ pub fn record(
     // Before the move, or an older entry that holds just this part would come
     // to the front.
     if is_part_of_newest(db, &id, contents)? {
+        report(
+            "Left out the copy: it is a part of the newest entry",
+            contents,
+            source_app,
+        );
         return Ok(None);
     }
     if history::copied_again(db, &id, now, source_app)? {
+        report(
+            "Moved the copy to the front: the history holds it already",
+            contents,
+            source_app,
+        );
         // A quit or a failure can have left the picture without a preview.
         // The stored preview is asked for first, as `info` reads the picture.
         if let Some(picture) = picture_to_preview(contents)
@@ -67,8 +78,23 @@ pub fn record(
         },
         contents,
     )?;
+    report("Stored the copy", contents, source_app);
     let wanted = readable && description.primary_format == Kind::Image;
     Ok(wanted.then_some(id))
+}
+
+/// A record of what came of a copy. It names the formats only: no record
+/// holds what was copied.
+fn report(outcome: &str, contents: &[ClipItem], source_app: Option<&str>) {
+    let formats: Vec<&str> = contents
+        .iter()
+        .map(|item| kind_name(Kind::of(item.format())))
+        .collect();
+    debug!(
+        formats = formats.join(", "),
+        source_app = source_app.unwrap_or("unknown");
+        "{outcome}"
+    );
 }
 
 /// The picture of a copy that makes an image entry. Copied files are a files
