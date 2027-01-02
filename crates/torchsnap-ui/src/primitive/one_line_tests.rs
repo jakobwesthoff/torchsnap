@@ -8,7 +8,7 @@
 //! test platform's glyphs have made-up metrics without kerning, so the
 //! pictures come from the real text system and the headless renderer.
 
-use gpui::{HeadlessAppContext, WindowHandle};
+use gpui::{HeadlessAppContext, IntoElement, ParentElement, WindowHandle};
 use torchsnap_ui_kit::components::{badge, spacer};
 use torchsnap_ui_kit::tokens::{Align, Weight};
 

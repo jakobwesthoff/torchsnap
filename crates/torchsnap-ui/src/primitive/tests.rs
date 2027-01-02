@@ -5,7 +5,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui::{AppContext, InteractiveElement, TestAppContext, VisualTestContext, px};
+use gpui::{
+    AppContext, InteractiveElement, IntoElement, ParentElement, TestAppContext, VisualTestContext,
+    px,
+};
 use torchsnap_ui_kit::primitives::{Layout, Sizing};
 use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::tokens::{Axis, Color, Overflow, OverflowMode, Step, TextSize};

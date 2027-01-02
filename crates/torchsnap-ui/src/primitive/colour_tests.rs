@@ -10,8 +10,8 @@
 use std::cell::Cell;
 
 use gpui::{
-    HeadlessAppContext, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, PlatformInput,
-    WindowHandle, point,
+    HeadlessAppContext, IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    ParentElement, PlatformInput, WindowHandle, point,
 };
 use torchsnap_ui_kit::primitives::TimeProps;
 use torchsnap_ui_kit::tokens::{IconSize, TimeStyle};

@@ -6,6 +6,8 @@
 //! the node's key path, so a new tree that moves unkeyed nodes around
 //! them, such as a banner that appears above, keeps it.
 
+use gpui::IntoElement;
+
 use super::*;
 
 /// A window that draws the tree in `tree` and fills `report`; a test swaps
