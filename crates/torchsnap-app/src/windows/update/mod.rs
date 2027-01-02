@@ -15,6 +15,8 @@
 //! only acts while no button has focus.
 
 mod components;
+mod keys;
+mod window;
 pub mod words;
 
 #[cfg(test)]
@@ -23,30 +25,26 @@ mod tests;
 #[cfg(test)]
 mod screenshots;
 
-use std::sync::Arc;
 use torchsnap_ui::flex::{h_flex, v_flex};
 
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, Global, InteractiveElement, IntoElement,
-    ParentElement, Render, ScrollHandle, Styled, Subscription, Window, WindowOptions, actions, px,
+    ParentElement, Render, ScrollHandle, Styled, Subscription, Window, px,
 };
-use serde_json::json;
-use torchsnap_platform::Opener;
-use torchsnap_ui::actions::{FocusCycling as _, focus_keys, keep_focus};
-use torchsnap_ui::key_table::{KeyTable, all};
+use torchsnap_ui::actions::{FocusCycling as _, keep_focus};
 use torchsnap_ui::theme;
 use torchsnap_updates::state::Phase;
 
 use self::components::body;
-use self::words::{
-    Choice, choices, download_progress, download_url, primary, retry_runs_install, state_name,
-    subtitle, title,
-};
+pub use self::keys::keys;
+use self::keys::{Dismiss, PressPrimary};
+pub use self::window::{init, init_with};
+use self::words::{Choice, choices, download_url, primary, retry_runs_install};
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::update::UpdateModel;
-use crate::shell::chrome::{auxiliary_options, window_chrome};
+use crate::shell::chrome::window_chrome;
 use crate::shell::registry;
-use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
+use crate::shell::spec::WindowId;
 
 /// The key context of the window root.
 pub const CONTEXT: &str = "UpdateWindow";
@@ -57,25 +55,6 @@ pub const CONTEXT: &str = "UpdateWindow";
 pub const WINDOW_SIZE: (f32, f32) = (640.0, 480.0);
 pub const MINIMUM_SIZE: (f32, f32) = (600.0, 360.0);
 
-actions!(
-    update_window,
-    [
-        /// Closes the window.
-        Dismiss,
-        /// Presses the button of the phase that Return stands for.
-        PressPrimary,
-    ]
-);
-
-#[rustfmt::skip]
-pub fn keys() -> KeyTable {
-    focus_keys(CONTEXT).append(
-        KeyTable::new()
-            .bind(all("escape"), Dismiss,      Some(CONTEXT))
-            .bind(all("enter"),  PressPrimary, Some(CONTEXT)),
-    )
-}
-
 /// What the window calls besides the model.
 #[derive(Clone)]
 struct Services {
@@ -83,24 +62,6 @@ struct Services {
 }
 
 impl Global for Services {}
-
-/// Registers the window. The model is the process-wide one of
-/// `update::init`.
-pub fn init(cx: &mut App) {
-    let opener = cx
-        .global::<crate::app_state::AppState>()
-        .platform
-        .opener
-        .clone();
-    init_with(opener, cx);
-}
-
-/// `init` with the opener the links and the download button use.
-pub fn init_with(opener: Arc<dyn Opener>, cx: &mut App) {
-    let opener = OpenerJobs::new(opener, cx);
-    cx.set_global(Services { opener });
-    registry::register::<UpdateWindow>(cx);
-}
 
 pub struct UpdateWindow {
     model: Entity<UpdateModel>,
@@ -193,50 +154,6 @@ fn open_url(opener: &OpenerJobs, url: &str, cx: &App) {
 impl Focusable for UpdateWindow {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
-    }
-}
-
-impl WindowSpec for UpdateWindow {
-    const ID: WindowId = WindowId::Update;
-    const PRESENTATION: Presentation = Presentation::Activate;
-    type Params = ();
-
-    fn params(request: OpenRequest) -> Option<Self::Params> {
-        matches!(request, OpenRequest::Update).then_some(())
-    }
-
-    fn options((): &Self::Params, cx: &App) -> WindowOptions {
-        auxiliary_options(Self::ID, WINDOW_SIZE, MINIMUM_SIZE, None, cx)
-    }
-
-    fn build((): Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::new(window, cx)
-    }
-
-    fn reopen(&mut self, (): Self::Params, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus, cx);
-    }
-
-    fn snapshot(&self, cx: &App) -> serde_json::Value {
-        let phase = self.model.read(cx).phase();
-        json!({
-            "state": state_name(phase),
-            "step": match phase {
-                Phase::Failed { step, .. } => Some(step.name()),
-                _ => None,
-            },
-            "title": title(phase),
-            "subtitle": subtitle(phase),
-            "choices": choices(phase).into_iter().map(Choice::label).collect::<Vec<_>>(),
-            "primary": primary(phase).map(Choice::label),
-            "releases": self.model.read(cx).notes().len(),
-            "progress": match phase {
-                Phase::Downloading { downloaded, total, .. } => {
-                    Some(download_progress(*downloaded, *total))
-                }
-                _ => None,
-            },
-        })
     }
 }
 

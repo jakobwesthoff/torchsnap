@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use torchsnap_base::error::SharedError;
+use torchsnap_platform::Opener;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::theme::Metrics;
@@ -21,6 +22,7 @@ use torchsnap_updates::state::{Available, FailedStep, InstallOutcome, Phase};
 
 use super::*;
 use crate::app_state::AppState;
+use crate::shell::spec::{OpenRequest, WindowSpec};
 use crate::shell::testing;
 use crate::test_support::update::{FakeUpdate, install_model};
 
