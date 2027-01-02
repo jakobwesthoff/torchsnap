@@ -4,6 +4,7 @@
 
 use std::io::Cursor;
 
+use super::super::FailureCause;
 use super::*;
 
 /// A kind with a text identity and text messages.
@@ -76,6 +77,7 @@ fn an_answer_and_a_failure_survive_the_round_trip() {
         Err(Failure {
             code: 7,
             text: "refused".to_owned(),
+            cause: Some(FailureCause("not today".to_owned())),
         }),
     ] {
         let payload = encode(&FrameRef::<Text>::Answer(&answer)).expect("encodes");

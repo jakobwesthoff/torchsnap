@@ -159,6 +159,7 @@ impl EchoServer {
             EchoRequest::Refuse => Err(Failure {
                 code: 7,
                 text: "refused".to_owned(),
+                cause: None,
             }),
             EchoRequest::Reverse | EchoRequest::StallInPayload => {
                 unreachable!("`handle` answers these")
@@ -453,7 +454,7 @@ fn a_failure_of_the_helper_is_returned_and_the_helper_serves_on() {
         .expect("serves on");
 
     assert!(
-        matches!(&error, CallError::Failed(Failure { code: 7, text }) if text == "refused"),
+        matches!(&error, CallError::Failed(Failure { code: 7, text, .. }) if text == "refused"),
         "{error:?}"
     );
     assert_eq!(after, "still here");

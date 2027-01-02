@@ -1222,6 +1222,28 @@ fn a_component_the_helper_cannot_compile_shows_wasmtimes_outer_message() {
     );
 }
 
+/// The line the user sees leaves the cause out, so the log is where it has
+/// to stand, as after a compile in this process.
+#[test]
+fn a_component_the_helper_cannot_compile_keeps_wasmtimes_cause_for_the_log() {
+    let chain_of = |runtime: Arc<WasmRuntime>| {
+        let tmp = tempfile::TempDir::new().expect("tempdir");
+        let mut cached = CachedComponent::new(
+            runtime,
+            quiet_console(),
+            invalid_component_source(tmp.path()),
+            tmp.path().join("compile-cache"),
+        );
+        let error = cached.acquire().expect_err("the component is invalid");
+        format!("{error:#}")
+    };
+
+    assert_eq!(
+        chain_of(helper_runtime("compile_entry", GuestLimits::default())),
+        chain_of(test_runtime())
+    );
+}
+
 /// The minimal fixture, whose component stream ends 10 bytes before the
 /// length it states, as when the file shrinks while it is read.
 struct ShortSource(Arc<dyn GadgetSource + Send + Sync>);

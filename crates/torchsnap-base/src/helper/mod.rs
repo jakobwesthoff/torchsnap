@@ -68,8 +68,18 @@ pub trait Helper: 'static {
 pub struct Failure {
     /// One value of the kind's own error enum.
     pub code: u16,
+    /// The error's own message, without its causes.
     pub text: String,
+    /// What caused it, for the log.
+    #[source]
+    pub cause: Option<FailureCause>,
 }
+
+/// The causes below a [`Failure`], joined to one text, as an error cannot
+/// cross to the other process.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, thiserror::Error)]
+#[error("{0}")]
+pub struct FailureCause(pub String);
 
 /// The raw bytes a request or an answer carries besides its message: a
 /// reader that yields exactly `length` bytes. The wire states the length

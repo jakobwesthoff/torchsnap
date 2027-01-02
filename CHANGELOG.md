@@ -116,6 +116,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A gadget that was built for a newer Torchsnap and names a system this version
   does not know is refused with the sentence that says to update Torchsnap, no
   longer with an error about the manifest's text.
+- When a gadget's code cannot be compiled, the developer console and the log
+  file also give the cause that the compiler named.
 
 ## [0.19.0-beta.2] - 2026-12-31
 

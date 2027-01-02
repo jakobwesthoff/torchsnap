@@ -19,7 +19,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde::{Deserialize, Serialize};
-use torchsnap_base::helper::{Failure, Helper, Payload, Serve};
+use torchsnap_base::helper::{Failure, FailureCause, Helper, Payload, Serve};
 use wasmtime::{Config, Engine, Strategy, WasmBacktraceDetails};
 
 /// The helper kind that compiles gadget components.
@@ -27,7 +27,7 @@ pub struct Compile;
 
 impl Helper for Compile {
     const NAME: &'static str = "compile";
-    const PROTOCOL: u32 = 2;
+    const PROTOCOL: u32 = 3;
     type Identity = EngineHash;
     /// The component's WASM bytes are the payload.
     type Request = ();
@@ -143,14 +143,24 @@ impl Serve<Compile> for CompileServer {
         let mut bytes = Vec::new();
         let compiled = wasm
             .read_to_end(&mut bytes)
-            .map_err(|error| format!("read the WASM: {error}"))
-            .and_then(|_| compile(&self.engine, &bytes).map_err(|error| error.to_string()))
-            .map_err(|text| Failure {
-                code: COMPILE_FAILED,
-                text,
+            .map_err(|error| failure(format!("read the WASM: {error}"), None))
+            .and_then(|_| {
+                compile(&self.engine, &bytes).map_err(|error| {
+                    let causes: Vec<_> = error.chain().skip(1).map(ToString::to_string).collect();
+                    let cause = (!causes.is_empty()).then(|| FailureCause(causes.join(": ")));
+                    failure(error.to_string(), cause)
+                })
             })?;
         let length = compiled.len() as u64;
         Ok(((), Payload::new(std::io::Cursor::new(compiled), length)))
+    }
+}
+
+fn failure(text: String, cause: Option<FailureCause>) -> Failure {
+    Failure {
+        code: COMPILE_FAILED,
+        text,
+        cause,
     }
 }
 

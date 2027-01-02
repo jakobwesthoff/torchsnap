@@ -57,20 +57,17 @@ fn the_server_answers_what_precompile_component_returns() {
 }
 
 #[test]
-fn invalid_wasm_fails_with_wasmtimes_outer_message() {
+fn invalid_wasm_fails_with_wasmtimes_outer_message_and_its_cause() {
     let mut server = CompileServer::new();
 
     let failure = server
         .handle((), &mut b"not a component".as_slice())
         .expect_err("nothing to compile");
 
-    assert_eq!(
-        failure,
-        Failure {
-            code: COMPILE_FAILED,
-            text: "failed to parse WebAssembly module".to_owned(),
-        }
-    );
+    assert_eq!(failure.code, COMPILE_FAILED);
+    assert_eq!(failure.text, "failed to parse WebAssembly module");
+    let cause = failure.cause.expect("wasmtime names a cause").0;
+    assert!(cause.contains("magic header not detected"), "{cause}");
 }
 
 /// What the helper compiles, an engine of the same config maps and runs.
