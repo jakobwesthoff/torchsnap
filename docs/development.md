@@ -491,9 +491,8 @@ The test checks more than dependencies. A few examples:
 - No gadget depends on `torchsnap-gadget-ui-host`. Only the SDK names it,
   behind its `testing` feature.
 - A window module under `torchsnap-app/src/windows/<name>/` names no
-  other window, no adapter and not the bridge. The one exception is
-  `windows::launcher::parts`, the pieces the launcher is drawn from, which
-  the welcome window uses for its preview.
+  other window, no adapter and not the bridge. What several windows draw
+  lies in `torchsnap-app/src/components/`.
 - `torchsnap-ui` doesn't use product words such as Torchsnap, gadget or
   launcher outside a few files, such as its theme, so its components
   take their strings as parameters.
