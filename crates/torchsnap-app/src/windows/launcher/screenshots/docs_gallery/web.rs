@@ -6,10 +6,9 @@
 //! the Calculator and Bangs, each with the Snappy the website chose for it.
 //!
 //! The docs show the bare card. The website shows the card as it floats on
-//! screen, with its shadow on a transparent margin, framed as the earlier
-//! pictures were (the Tauri app's, taken on 2026-05-05): the figure's head
-//! at the top edge, 52 points beside the card and 68 below it, so a picture
-//! is 1568 pixels wide as they are.
+//! screen, with its shadow on a transparent margin: the figure's head at the
+//! top edge, 52 points beside the card and 68 below it, so a picture is 1568
+//! pixels wide.
 //!
 //! The renderer draws the window over opaque black, which hides a dark
 //! shadow. The shadow is drawn a second time on its own: a window that
@@ -82,7 +81,7 @@ pub(super) const WEB_CALCULATOR: WebScene = WebScene {
 };
 
 /// The System Settings panes the Bangs picture lists below the bang: the
-/// ones the earlier picture showed, in its order.
+/// ones the picture shows, in its order.
 pub(super) static WEB_BANGS_SYSTEM: SystemFixture = SystemFixture {
     apps: &[],
     panes: &[
@@ -212,8 +211,7 @@ pub(super) fn write_stand_in(scene: &WebScene) {
 // The picture
 // =========================================================
 
-/// The room the picture leaves beside the card, in pixels: 52 points. The
-/// earlier pictures leave 51 points beside the card's one point border.
+/// The room the picture leaves beside the card, in pixels: 52 points.
 pub(super) const SIDE_MARGIN: u32 = 52 * SCALE;
 
 /// The room the picture leaves below the card, in pixels: 68 points, the

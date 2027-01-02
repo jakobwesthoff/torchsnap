@@ -7,9 +7,9 @@
 //! mascot when it is built (`mascot_lifecycle`) and drops it with itself.
 //!
 //! The window exists only while shown: hiding removes it, which frees its
-//! drawable and atlas, and the next show creates it again. In the
-//! experiment's benchmark that kept the process at about 44 MB idle,
-//! where ordering the window out grew it to about 79 MB.
+//! drawable and atlas, and the next show creates it again. In a
+//! measurement, that kept the process at about 44 MB idle, where ordering
+//! the window out grew it to about 79 MB.
 //!
 //! Everything here runs at the `App` level. Views call in through
 //! `cx.defer`, because these functions update the launcher's window and an

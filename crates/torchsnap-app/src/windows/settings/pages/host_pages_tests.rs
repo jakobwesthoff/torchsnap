@@ -231,7 +231,7 @@ fn the_mascot_choice_writes_the_stored_names_of_the_old_modes(cx: &mut TestAppCo
     assert_eq!(
         rig.stored("mascot_mode"),
         Some(json!("center")),
-        "Full is what the old page called center"
+        "Full is what releases up to 0.16 call center"
     );
 }
 

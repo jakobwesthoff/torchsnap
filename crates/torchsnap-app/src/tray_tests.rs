@@ -110,7 +110,7 @@ fn choose(cx: &mut TestAppContext, id: &str) {
 }
 
 #[gpui::test]
-fn the_menu_has_the_items_in_the_order_of_the_tauri_build(cx: &mut TestAppContext) {
+fn the_menu_has_its_items_in_order(cx: &mut TestAppContext) {
     let fake = installed(cx);
     let rows: Vec<_> = fake
         .state()

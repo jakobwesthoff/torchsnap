@@ -2,10 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The welcome window's tests and the
-//! behaviours of the old `src/welcome/WelcomeWindow.test.tsx` (at `7181e771`)
-//! that are not DOM
-//! details, over fake ports and the fake platform.
+//! The welcome window's tests, over fake ports and the fake platform.
 
 use std::cell::Cell;
 use std::sync::Arc;

@@ -7,8 +7,7 @@
 //!
 //! Which variant to show is decided elsewhere: the draw lives in
 //! `crate::mascot` and the launcher's lifecycle in
-//! `windows/launcher/mascot_lifecycle.rs`. Placement follows
-//! `src/launcher/placement.ts` at `7181e771`.
+//! `windows/launcher/mascot_lifecycle.rs`.
 
 use std::sync::Arc;
 

@@ -57,7 +57,7 @@ use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
 
-/// The bundle identifier whose directories the Tauri build uses.
+/// The bundle identifier whose directories releases up to 0.16 used.
 pub(crate) const APP_IDENTIFIER: &str = "app.torchsnap";
 
 /// Keeps the tokio runtime alive for the process.
@@ -67,7 +67,7 @@ struct CoreRuntime {
 
 impl Global for CoreRuntime {}
 
-/// The store opened in step 11, until `start` takes it.
+/// The store the `open_store` step opened, until `start` takes it.
 struct OpenedStore(Option<anyhow::Result<(AppDirs, Arc<dyn SettingsStore>)>>);
 
 impl Global for OpenedStore {}
@@ -98,8 +98,8 @@ pub struct StartedCore {
 }
 
 /// Opens `settings.json` in `dir` (the app config directory) and writes
-/// the defaults the Tauri build writes at start-up into keys that are
-/// missing. A file that does not parse is an error.
+/// the start-up defaults into keys that are missing. A file that does not
+/// parse is an error.
 pub fn open_settings(dir: &Path) -> anyhow::Result<Arc<dyn SettingsStore>> {
     open_in(dir, |path| open_file(path).map(|store| (store, None))).map(|(store, _)| store)
 }
@@ -456,8 +456,7 @@ pub fn start(
     })
 }
 
-/// What core leaves behind at quit, in the order of the 0.16 shutdown
-/// (`RunEvent::Exit` in `7181e771:src-tauri/src/lib.rs`).
+/// What core leaves behind at quit, listed in the order it is shut down.
 struct CoreShutdown {
     host: Arc<GadgetHost>,
     metadata: Arc<WebsiteMetadataService>,

@@ -539,7 +539,7 @@ impl OpenedView {
     }
 
     /// Whether running the selected stop at `now` is held back, as what it
-    /// shows may have changed under the user's key (R3's dwell). Only a
+    /// shows may have changed under the user's key (the dwell, ADR 5). Only a
     /// change the user did not cause counts: an update the gadget made on
     /// its own, less than [`CHANGE_DELAY`] ago, with no input of
     /// theirs since. It holds while the selected stop reads or runs
@@ -1337,7 +1337,7 @@ impl Launcher {
         }
     }
 
-    /// The effects of a call of session `id` (3.5.8). An effect with the
+    /// The effects of a call of session `id`. An effect with the
     /// stamp of an older interaction than the latest is dropped: the user
     /// has moved on. The counter is read once, so a `set-query` that does
     /// not count as an interaction leaves the next effect current. Once an

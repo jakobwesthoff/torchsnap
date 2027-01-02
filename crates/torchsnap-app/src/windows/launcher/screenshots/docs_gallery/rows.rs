@@ -100,8 +100,8 @@ pub(super) const MASCOT_SIDEKICK: RowsScene = RowsScene::empty("mascot-sidekick"
 // The rows of apps and settings panes
 //
 // Each scene lists the few apps and panes its picture needs. Ghostty is not
-// one of Apple's apps: the page on searching shows a third-party app, so the
-// picture needs it installed on the Mac that renders it.
+// one of Apple's apps: the docs site's start page shows a third-party app,
+// so the picture needs it installed on the Mac that renders it.
 // =========================================================
 
 static GHOSTTY_SYSTEM: SystemFixture = SystemFixture {

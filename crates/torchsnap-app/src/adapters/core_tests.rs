@@ -7,7 +7,7 @@ use torchsnap_base::settings::WriteTag;
 
 use super::*;
 
-/// A `settings.json` as Torchsnap 0.16 leaves it: the Tauri store's
+/// A `settings.json` as Torchsnap 0.16 leaves it: the Tauri store plugin's
 /// flat object with dotted keys, gadget keys and the update answer.
 const PROFILE_0_16: &str = r#"{
   "controlChannel.enabled": false,
@@ -143,7 +143,7 @@ fn a_migrated_profile_opens_as_it_is() {
 }
 
 #[test]
-fn a_new_profile_gets_the_defaults_of_the_tauri_build() {
+fn a_new_profile_gets_the_default_settings() {
     let dir = tempfile::tempdir().expect("tempdir");
     let app_config_dir = dir.path().join("app.torchsnap");
 

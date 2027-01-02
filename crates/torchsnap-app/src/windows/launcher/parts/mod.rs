@@ -12,9 +12,8 @@
 //! the theme global (`torchsnap_ui::theme::palette`). The mascot info overlay
 //! is an entity that keeps its phase and its timer across frames.
 //!
-//! Names and measurements follow the React components they replace (file
-//! named in each module). The shape follows Zed's `ui` crate (`ListItem`,
-//! `DiffStat`); that crate is GPL, so nothing here is taken from it.
+//! The shape follows Zed's `ui` crate (`ListItem`, `DiffStat`); that crate
+//! is GPL, so nothing here is taken from it.
 //!
 //! A component with a fixed height exports it as `HEIGHT`, and the
 //! launcher sizes its window from these constants.

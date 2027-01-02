@@ -301,8 +301,8 @@ fn the_launcher_shortcut_that_finishes_the_welcome_does_not_toggle_the_launcher(
     assert_eq!(TOGGLES.get(), 0);
 }
 
-/// Section 5.4: a gadget shortcut whose handler writes the clipboard
-/// runs entirely off the main thread.
+/// A gadget shortcut whose handler writes the clipboard runs entirely off
+/// the main thread.
 #[gpui::test]
 fn a_gadget_hotkey_that_writes_the_clipboard_never_reaches_the_main_thread(
     cx: &mut TestAppContext,
@@ -392,8 +392,8 @@ fn a_clipboard_that_cannot_be_watched_keeps_the_platforms_error() {
     );
 }
 
-/// The text a gadget and a log line carry is the platform's, as it was
-/// before the host services returned `HostError`.
+/// A failing platform service keeps its cause, and the gadget and the log
+/// line carry the platform's text.
 #[test]
 fn a_failing_platform_service_keeps_its_cause_and_its_text() {
     let fake = Fake::new();

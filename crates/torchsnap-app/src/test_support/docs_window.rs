@@ -15,9 +15,7 @@
 //! the frame needs none.
 //!
 //! The numbers come from two screenshots of a real macOS window with a
-//! standard title bar, the earlier Developer Tools window of this app,
-//! `src/assets/screenshots/devtools-console-{light,dark}.png` of the
-//! `torchsnap-docs` repository (2 pixels to a point): the window's corner
+//! standard title bar (2 pixels to a point): the window's corner
 //! radius, the buttons' diameter, pitch, colours and their position in a
 //! default title bar, and the edge lines and the shadow of each
 //! appearance.

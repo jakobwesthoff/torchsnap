@@ -42,7 +42,7 @@ pub fn model(cx: &App) -> Entity<UpdateModel> {
 }
 
 // =========================================================
-// Step 1: the hidden verify mode
+// The hidden verify mode
 // =========================================================
 
 /// The hidden `--verify-update` mode of `release-build`: verifies an
@@ -53,7 +53,7 @@ pub fn verify_mode() -> Option<i32> {
 }
 
 // =========================================================
-// Step 15: the model
+// The model
 // =========================================================
 
 /// Builds the update model over core's state machine and the feed
@@ -148,7 +148,7 @@ pub fn init_with(
 }
 
 // =========================================================
-// Step 20: the marker
+// The marker
 // =========================================================
 
 /// Takes `.show-launcher-after-update` and shows the launcher once.
@@ -178,7 +178,7 @@ pub fn take_marker_with(data_dir: &Path, show: impl FnOnce(&mut App), cx: &mut A
 }
 
 // =========================================================
-// Step 22: the schedule
+// The schedule
 // =========================================================
 
 /// Starts the automatic checks: the first one after the start-up delay,

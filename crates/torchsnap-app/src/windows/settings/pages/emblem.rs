@@ -48,7 +48,7 @@ const SOURCE: &[u8] = include_bytes!("../../../../../../assets/snappy-emblem-fea
 
 // The emblem file is a 1024 px square with the owl inside. The page shows
 // a window onto it, from a little above the ears down to a cut at the
-// beak, the framing of the Tauri build's `rising` emblem and the app icon.
+// beak, the framing of the app icon.
 // Whatever lies outside the window is clipped, so the owl rises out of its
 // frame and the cut stays on the bottom edge.
 

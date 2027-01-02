@@ -111,7 +111,7 @@ fn the_day_divider_text_reads_on_its_band_in_both_appearances() {
 
 /// The error, warn and info colours are one step of their scale in both
 /// appearances (the steps 9 to 11 are the solid and text steps; each of
-/// these is the one nearest the former Tailwind 400 colours in both
+/// these is the one nearest Tailwind's 400 colours in both
 /// appearances), and the light debug and trace colours are two steps of
 /// the neutral scale, trace the darker so that the two stay apart.
 #[test]
@@ -126,10 +126,10 @@ fn the_log_levels_are_steps_of_the_scales() {
     assert_eq!(light.log_trace, NEUTRAL.step(11, false));
 }
 
-/// The dark debug and trace are the text role at the translucency the
-/// console has always given them: 0x66 and 0x40 of 0xff.
+/// The dark debug and trace are the text role at alpha 0x66 and 0x40 of
+/// 0xff.
 #[test]
-fn the_dark_debug_and_trace_are_the_text_role_at_their_old_alpha() {
+fn the_dark_debug_and_trace_are_the_text_role_at_a_low_alpha() {
     let text = Colors::dark().text;
     let dark = AppColors::dark();
     assert_eq!(dark.log_debug, tint(text, f32::from(0x66_u8) / 255.0));
@@ -140,7 +140,7 @@ fn the_dark_debug_and_trace_are_the_text_role_at_their_old_alpha() {
     );
 }
 
-/// Trace is fainter than debug in dark and, as it always was, darker than
+/// Trace is fainter than debug in dark and darker than
 /// debug in light, so a level can be told from its neighbour in a row.
 #[test]
 fn debug_and_trace_differ_in_both_appearances() {

@@ -153,8 +153,8 @@ fn alerts_isolated(test_instance: &anyhow::Result<bool>) -> bool {
 }
 
 /// Sets how `application` starts, before its run loop does. On macOS that
-/// is the Accessory policy: no Dock icon and no menu bar, like the Tauri
-/// build (ADR 0004). `init` then shows the app as Regular for a moment so
+/// is the Accessory policy: no Dock icon and no menu bar (ADR 0004).
+/// `init` then shows the app as Regular for a moment so
 /// window managers attach to it. Elsewhere `application` starts as it is.
 /// Only macOS has an activation policy to hold back: on Linux, GPUI's
 /// headless means no display server at all, and the app has no code that

@@ -2,9 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The launcher's actions, their key bindings and their handlers
-//! (`useKeyboardNavigation.ts` and `actionSlots.ts` under `src/launcher/`
-//! at `7181e771`).
+//! The launcher's actions, their key bindings and their handlers.
 //!
 //! The slot keys come from the same table as the footer's key caps
 //! (`slots::slot_key`), so a key shown in the footer is the key that runs.

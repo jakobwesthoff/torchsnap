@@ -15,7 +15,7 @@
 //!   level of `log_file.level` up, by default `warn`, whether the console
 //!   is on or not (ADR 0040, [`crate::file_log`]).
 //!
-//! The collector lives in core and belongs to the console package. This
+//! The collector lives in core. This
 //! module only knows [`RecordSink`], which the console adapter implements
 //! over `Collector::record_log`, and the two switches it flips:
 //! [`attach_sink`] once the collector exists and [`set_collecting`] with

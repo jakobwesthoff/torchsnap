@@ -117,10 +117,11 @@ pub struct Startup {
     pub reopen_settings: bool,
 }
 
-/// The install steps that run before the gadget host starts (start
-/// step 12): finishes the uninstalls of the last session, moves the state
-/// of the renamed gadgets to their new ids, deletes the old clipboard
-/// history, takes the reopen marker and clears the staging directory.
+/// The install steps that run before the gadget host starts (the
+/// `install_startup` step): finishes the uninstalls of the last session,
+/// moves the state of the renamed gadgets to their new ids, deletes the old
+/// clipboard history, takes the reopen marker and clears the staging
+/// directory.
 /// Nothing runs yet that could hold what these remove or move.
 ///
 /// A step that fails is logged and the next one still runs: a gadget

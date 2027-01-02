@@ -3,9 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Action slots as the user sees them: the key of each slot, its label,
-//! and the footer built from an entry's filled slots. Ported from
-//! `src/launcher/actionSlots.ts` and `src/keybindings/platform.ts` at
-//! `7181e771` (macOS glyphs only).
+//! and the footer built from an entry's filled slots.
 
 use gpui::OperatingSystem;
 

@@ -37,8 +37,8 @@ pub const FRECENCY_CLEAR: &str = "frecency.clear";
 pub const WEBSITE_METADATA_STATS: &str = "website_metadata.stats";
 pub const WEBSITE_METADATA_CLEAR: &str = "website_metadata.clear";
 
-/// The stored values of `mascot_mode` are the old `center`, `sidekick`
-/// and `off`, so a profile from the Tauri build keeps working. The page
+/// The stored values of `mascot_mode` are `center`, `sidekick` and `off`, as
+/// releases up to 0.16 wrote them, so their profile keeps working. The page
 /// calls `center` "Full".
 const MASCOT_OFF: &str = "off";
 const MASCOT_FULL: &str = "center";
@@ -196,8 +196,7 @@ fn option(value: &str, label: &str) -> ChoiceOption {
     }
 }
 
-/// The theme row of the Tauri build is not here: the theme follows the
-/// system until a decision on a stored preference is made.
+/// There is no theme row: the theme follows the system.
 fn appearance() -> SettingsPage {
     SettingsPage {
         sections: vec![

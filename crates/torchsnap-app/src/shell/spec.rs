@@ -23,8 +23,8 @@ pub enum WindowId {
 }
 
 impl WindowId {
-    /// The label the control channel's `windows` lists, kept from the
-    /// Tauri build.
+    /// The label the control channel's `windows` lists, which its clients
+    /// rely on.
     pub fn label(self) -> &'static str {
         match self {
             Self::Launcher => "main",

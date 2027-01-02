@@ -22,8 +22,7 @@ use futures::channel::mpsc;
 use gpui::{App, Global};
 use torchsnap_base::error::SharedError;
 
-/// How long `ask` waits for the main thread, the same wait the 0.16
-/// launcher snapshot had.
+/// How long `ask` waits for the main thread.
 pub const ASK_TIMEOUT: Duration = Duration::from_secs(2);
 
 type Job = Box<dyn FnOnce(&mut App) + Send>;

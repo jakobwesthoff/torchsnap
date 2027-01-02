@@ -1429,8 +1429,6 @@ fn a_run_of_log_api_frames_with_and_without_positions_does_not_lead() {
     assert_first_frame(&stack, "the_logging_function (");
 }
 
-// Pins: they pass without the rule for positionless frames too.
-
 #[test]
 fn a_callers_own_fail_with_a_position_stays_on_the_stack() {
     let stack = file_stack(&backtrace_of(&[
@@ -1561,7 +1559,7 @@ fn the_anchor_in_a_symbol_path_ends_the_machinery() {
     assert_first_frame(&stack, "the_logging_function");
 }
 
-// A pin: passes without the new marker too. The marker names core's
+// The marker names core's
 // module `console::log`, so a caller's own function called `fail` stays.
 #[test]
 fn a_callers_symbol_path_ending_in_fail_stays_on_the_stack() {

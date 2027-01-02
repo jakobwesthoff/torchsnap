@@ -11,8 +11,8 @@ use std::collections::HashMap;
 // Fixtures
 // =========================================================
 
-/// mulberry32, the generator the React tests use, so the share tests
-/// see the same sequences.
+/// mulberry32, a small seeded generator, so the share tests see fixed
+/// sequences.
 fn seeded(seed: u32) -> impl FnMut() -> f64 {
     let mut state = seed;
     move || {
@@ -567,9 +567,8 @@ fn only_the_pools_eligible_characters_count() {
 }
 
 #[test]
-fn the_seeded_generator_matches_the_react_sequence() {
-    // The first values of the React tests' mulberry32(1), computed in
-    // Node, so the share tests here see the same stream.
+fn the_seeded_generator_is_mulberry32() {
+    // The first values of mulberry32(1), computed in Node.
     let mut random = seeded(1);
     assert_eq!(random(), 0.6270739405881613);
     assert_eq!(random(), 0.002735721180215478);

@@ -19,8 +19,8 @@ pub const GADGET_DOT_COUNT: usize = 16;
 pub struct AppColors {
     // The console's log levels. Error, warn and info are a step of the
     // danger, warning and info scales, the same step in both appearances:
-    // the one that is nearest the Tailwind 400 colours the console had
-    // before (`text-red-400`, `text-amber-400`, `text-blue-400`) in both.
+    // the one that is nearest Tailwind's 400 colours of red, amber and blue
+    // in both.
     // Debug and trace are the neutral scale in light and the text role at a
     // low alpha in dark.
     pub log_error: Hsla,
@@ -77,7 +77,7 @@ impl AppColors {
             log_error,
             log_warn,
             log_info,
-            // Trace is the darker of the two, as it was, so that the two
+            // Trace is the darker of the two, so that the two
             // stay apart: neutral 10 is next to 9 and would not be.
             log_debug: NEUTRAL.step(9, false),
             log_trace: NEUTRAL.step(11, false),

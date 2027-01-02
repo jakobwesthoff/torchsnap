@@ -57,7 +57,7 @@ pub fn state(cx: &App) -> Arc<WelcomeState> {
 }
 
 /// Opens the welcome window when its revision was not seen yet (start
-/// step 21).
+/// the `welcome` step of the start).
 pub fn maybe_open(cx: &mut App) {
     let stored = app_state::models(cx)
         .settings

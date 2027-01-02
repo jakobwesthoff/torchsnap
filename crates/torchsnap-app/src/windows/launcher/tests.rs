@@ -2271,7 +2271,7 @@ fn show_mascot_info(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) {
 #[gpui::test]
 fn the_mascot_info_covers_the_card_and_wraps_a_long_text(cx: &mut TestAppContext) {
     let (launcher, cx) = launcher(backend(entries(&[("app", &[Slot::Copy])])), cx);
-    // `text-sm`: 14 px text on 20 px lines.
+    // 14 px text on 20 px lines.
     let line = 20.0;
     for query in ["", "app"] {
         type_query(&launcher, query, cx);
@@ -2282,7 +2282,7 @@ fn the_mascot_info_covers_the_card_and_wraps_a_long_text(cx: &mut TestAppContext
             .expect("the overlay is drawn");
         assert_eq!(overlay, card, "query {query:?}");
 
-        // `px-8` keeps the text 32 px from the card's sides, and the
+        // The padding keeps the text 32 px from the card's sides, and the
         // 144 characters need more than one line of the 616 px left.
         let text = cx
             .debug_bounds("mascot-info-text")

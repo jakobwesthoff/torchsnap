@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Probe for `Window::use_keyed_state`: which lifetime does state created
-//! under an element id have? The rewrite's components rely on the answers
+//! under an element id have? The components rely on the answers
 //! pinned down here.
 
 use std::sync::Arc;

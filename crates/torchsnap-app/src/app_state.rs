@@ -4,8 +4,8 @@
 
 //! The process-wide handles every part of the app may read: the platform
 //! services, the process-wide models and what runs at quit. `MainThread`
-//! is a global of its own, since it exists before this state (start
-//! steps 9 and 10).
+//! is a global of its own, since it exists before this state (the
+//! `main_thread` and `platform` steps of the start).
 //!
 //! The quit path. GPUI gives async quit
 //! hooks 200 ms and then cuts them, so [`shutdown`] runs synchronously in

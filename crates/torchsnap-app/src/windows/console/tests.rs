@@ -64,8 +64,8 @@ fn feed(fake: &Arc<FakeConsole>, from: u64, count: u64, cx: &mut VisualTestConte
     cx.run_until_parked();
 }
 
-/// The row's text was 12 points on a 16 point line before it named a step;
-/// the column measurement and the line height follow the step.
+/// The row's text is 12 points on a 16 point line; the column measurement
+/// and the line height follow the step.
 #[test]
 fn the_row_text_is_12_points_on_a_16_point_line() {
     let step = torchsnap_ui::theme::Metrics::standard().text(rows::ROW_TEXT);

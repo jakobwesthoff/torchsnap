@@ -4,9 +4,10 @@
 
 //! The install model and the start-up steps of gadget installation:
 //! finishing last session's uninstalls, moving the state of the renamed
-//! gadgets and deleting the old clipboard history (step 12), handing
-//! archives that arrived through `OpenIntake` to the queue (step 18) and
-//! reopening Settings after "Restart now" (step 19).
+//! gadgets and deleting the old clipboard history (`install_startup`),
+//! handing archives that arrived through `OpenIntake` to the queue
+//! (`attach_intake`) and reopening Settings after "Restart now"
+//! (`reopen_settings`).
 
 use std::path::PathBuf;
 use std::sync::Arc;

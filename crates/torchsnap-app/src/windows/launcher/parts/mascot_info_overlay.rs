@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The info overlay of the launcher mascot (`src/mascot/MascotInfoOverlay.tsx`,
-//! `src/launcher/hooks/useMascotInfo.ts` at `7181e771`): a double click on Snappy covers the card with the
+//! The info overlay of the launcher mascot: a double click on Snappy covers
+//! the card with the
 //! variant's `alt` text for three seconds, then fades out. A click on the
 //! overlay closes it, another double click restarts the three seconds.
 //!
@@ -156,7 +156,6 @@ impl Render for MascotInfoOverlay {
             // The card's corners; its clip is a rectangle.
             .rounded(torchsnap_ui::theme::metrics(cx).radius_2xl)
             .bg(backdrop(palette.surface))
-            // `text-sm`.
             .text_scale(TextSize::Base, &torchsnap_ui::theme::metrics(cx))
             .italic()
             .text_color(text_colour(&palette))

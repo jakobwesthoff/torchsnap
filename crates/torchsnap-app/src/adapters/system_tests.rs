@@ -120,9 +120,8 @@ fn an_application_the_platform_cannot_draw_fails_with_its_path() {
 /// The icons gadgets show come from the platform's `Icons`, which draws
 /// the representation AppKit picks for 256 points (512 px on a Retina
 /// display). The icon cache stores 256 px, so the picture it resizes from
-/// must not be smaller. Core once took the natural size of the NSImage,
-/// which was only 64 px for common applications, and the cache scaled that
-/// up to a blurry icon.
+/// must not be smaller. The NSImage's natural size is only 64 px for common
+/// applications, and the cache would scale that up to a blurry icon.
 #[cfg(target_os = "macos")]
 #[test]
 fn the_real_finder_icon_is_at_least_as_large_as_the_icon_cache_stores() {
