@@ -113,7 +113,7 @@ pub struct Hit {
     pub variant: bool,
 }
 
-/// How long a class took and what it brought, for the measurement.
+/// How long a class took and what it brought.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClassTrace {
     pub class: Class,

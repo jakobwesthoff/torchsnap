@@ -7,7 +7,7 @@
 //!
 //! The messages use the manifest's field names (`enabled-when`,
 //! `id`), since gadget authors are the ones who read them, and
-//! each variant keeps the exact wording the page validator always had.
+//! each variant keeps the exact wording of the page validator.
 
 use std::fmt;
 

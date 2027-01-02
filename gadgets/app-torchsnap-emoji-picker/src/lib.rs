@@ -312,9 +312,9 @@ impl EmojiData {
 // Frecency
 //
 // The host keeps a copy from the grid under the cell's key for
-// the view `picker`. A copy from the search rows the picker
-// answered before it had a view was kept for the result list.
-// Both count for the emoji, so the picker reads both groups.
+// the view `picker`. Releases before 0.17.0-beta.3 kept a copy in
+// the result list's group. Both count for the emoji, so the picker
+// reads both groups.
 // =========================================================
 
 /// The used emoji by entry index with the sum of their frecency scores,

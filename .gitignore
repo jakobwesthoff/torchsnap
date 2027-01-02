@@ -26,8 +26,7 @@ logs
 
 # Rust build artifacts — the gadget workspace owns a single
 # `gadgets/target/` directory; per-gadget `target/` dirs are
-# retained here for historical checkouts and any standalone
-# work outside the workspace.
+# ignored for standalone work outside the workspace.
 gadgets/target/
 gadgets/*/target/
 # Compiled WASM artifacts copied to gadget root by `just build-gadget`

@@ -18,11 +18,10 @@
 //!   scored matches with state-tier-aware base scores so
 //!   connected networks rank above stored-only candidates.
 //!
-//! Score-tier rationale (referenced from `ranges:` comments
-//! around the codebase): bangs sit at a fixed 1000, the
+//! Score-tier rationale: bangs sit at a fixed 1000, the
 //! built-in URL gadget at 500. Connected ZeroTier entries
 //! slot between (750), joined-offline near URL (450),
-//! known-only below (250), synthetic Intent B at the floor
+//! known-only below (250), the synthetic join entry at the floor
 //! (125). Frecency adds up to ~3000 on top, so frequently
 //! used entries rise to the top regardless of base tier.
 
@@ -139,7 +138,7 @@ pub fn addresses_zerotier(intent: &Intent, known: &[NetworkRow]) -> bool {
     }
 }
 
-/// Synthetic Intent B base score — slot below every state
+/// Base score of the synthetic join entry: a slot below every state
 /// tier so a real-network match for an exact-id input
 /// outranks the synthetic.
 pub const SYNTHETIC_CONNECT_SCORE: u32 = 125;

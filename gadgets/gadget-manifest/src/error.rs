@@ -179,7 +179,7 @@ fn use_instead(suggestion: &Option<String>) -> String {
 /// The wording of the commands' messages comes in three families
 /// (`` `[[permissions.command]]` rule N ``, `Command rule N:` and
 /// `rule N <where>`). Gadget authors search for these texts, so each
-/// variant keeps the family it always had.
+/// variant keeps its family.
 #[derive(Debug, thiserror::Error)]
 pub enum PermissionError {
     // ----- `[[permissions.command]]`: the rule ------------------------

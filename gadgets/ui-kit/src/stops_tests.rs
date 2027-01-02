@@ -235,7 +235,7 @@ fn the_stops_behind_an_overlay_stay_apart_from_its_own() {
     assert_eq!(
         paths(walked.behind_overlay()),
         ["/root/behind"],
-        "the stops behind stay known, so their selections can stay (O13)"
+        "the stops behind stay known, so their selections can stay"
     );
     let without = self::tree(json!({ "div": { "key": "root", "children": [entry("behind")] } }));
     assert!(Stops::of(&without, "").behind_overlay().is_empty());

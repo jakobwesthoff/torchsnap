@@ -44,9 +44,7 @@ resolver = "3"
 # =========================================================
 # Release profile (shared by every gadget)
 #
-# See `gadgets/app-torchsnap-hello-world/src/lib.rs` or the retired per-
-# crate blocks for the trade-off rationale behind each
-# setting. The short version:
+# The trade-offs:
 #
 # - `opt-level = 3`    — optimise for speed on the search
 #                        hot path.

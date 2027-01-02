@@ -74,7 +74,7 @@ fn the_real_file_parses_as_its_header_promises() {
 // Search on the real file
 // =========================================================
 
-/// The queries of the plan's latency check, and a few that stress the
+/// The queries of the latency check, and a few that stress the
 /// classes: a headword with many forms, a word with an umlaut, a phrase.
 const QUERIES: [&str; 14] = [
     "s",

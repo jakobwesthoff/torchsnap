@@ -1046,7 +1046,7 @@ fn an_inline_view_counts_its_key_title_and_actions_too() {
 }
 
 /// The host's cap: a view of more text than about 8 ms of a frame takes
-/// is refused (the step's measurement put that at 512 KiB).
+/// is refused.
 #[test]
 fn a_view_of_more_text_than_the_cap_is_refused() {
     let block = "x".repeat(120_000);
@@ -1118,8 +1118,9 @@ fn a_settings_view_keeps_the_rules_of_a_launcher_view() {
     assert_eq!((refusal.kind, refusal.detail), launcher);
 }
 
-/// No primitive is an input, so a tree that names one does not decode. The
-/// follow-up that allows inputs in a settings view starts by changing this.
+/// No primitive is an input, so a tree that names one does not decode.
+/// Allowing inputs in a settings view (listed as missing in
+/// docs/spec/gadget-ui.md) starts by changing this.
 #[test]
 fn a_settings_view_holds_no_input() {
     for kind in ["input", "slider", "select"] {

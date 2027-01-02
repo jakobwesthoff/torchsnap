@@ -4,7 +4,7 @@
 
 //! The public API of the SDK shows no generated type.
 //!
-//! The modules of the SDK own the types they show (P15). A gadget that
+//! The modules of the SDK own the types they show. A gadget that
 //! names a generated type moves with the WIT, so no public item of the
 //! crate may mention one. The scan reads the source of every module that
 //! is not `#[doc(hidden)]`, leaves out what `#[cfg(test)]` marks, and flags

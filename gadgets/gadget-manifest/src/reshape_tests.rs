@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The manifest of the gadget API 0.11: periodic work, ids of entries,
-//! settings page item ids, and the permissions that are left.
+//! settings page item ids, and permissions.
 
 use crate::Manifest;
 use crate::test_helpers::{minimal, minimal_declaring};
