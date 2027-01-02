@@ -10,6 +10,7 @@ use torchsnap_gadget_sdk::sql_storage::{self, SqlHandle};
 use torchsnap_gadget_sdk::testing;
 
 use super::*;
+use crate::search::{MAX_HITS, SEARCH_LIMIT};
 
 fn database_with(lines: &[&str]) -> SqlHandle {
     let fakes = testing::fakes();
