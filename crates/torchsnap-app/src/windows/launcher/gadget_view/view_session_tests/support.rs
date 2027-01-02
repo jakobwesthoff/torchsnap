@@ -13,10 +13,10 @@ use crate::ports::launcher::{
 use crate::test_support::hits;
 use crate::test_support::ids::gid;
 use crate::test_support::views::{ViewCall, ViewRecorder, ViewSession};
+use crate::windows::launcher::components::notice_bar;
 use crate::windows::launcher::escape::EscapeOutcome;
 use crate::windows::launcher::gadget_view::stack::{OpenOrigin, RequestedView};
 use crate::windows::launcher::lifecycle::LauncherServices;
-use crate::windows::launcher::notice_bar;
 use crate::windows::launcher::{CHANGE_DELAY, Launcher};
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 use std::collections::HashMap;
@@ -214,7 +214,7 @@ pub(super) fn launcher_over(
     cx.update(|cx| {
         crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
-        let settings = crate::windows::launcher::tests::test_settings(cx);
+        let settings = crate::windows::launcher::view::tests::test_settings(cx);
         let services = LauncherServices::without_gadgets(port, launcher_session, settings, cx)
             .on_test_executor();
         cx.set_global(services);
@@ -809,7 +809,7 @@ pub(super) fn shown_launcher(
     cx.update(|cx| {
         crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
-        let settings = crate::windows::launcher::tests::test_settings(cx);
+        let settings = crate::windows::launcher::view::tests::test_settings(cx);
         let services =
             LauncherServices::without_gadgets(port.clone(), launcher_session, settings, cx)
                 .on_test_executor();

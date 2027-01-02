@@ -584,7 +584,7 @@ pub(super) fn launcher_capture(
             Theme::set_reduce_motion(true, cx);
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = super::super::super::tests::test_settings(cx);
+            let settings = crate::windows::launcher::view::tests::test_settings(cx);
             let services =
                 LauncherServices::without_gadgets(backend, launcher_session, settings, cx)
                     .on_test_executor();

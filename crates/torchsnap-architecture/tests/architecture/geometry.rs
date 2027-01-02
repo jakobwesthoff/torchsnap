@@ -274,7 +274,7 @@ const ALLOWED: &[Allowed] = &[
     },
     Allowed {
         rule: "G3",
-        file: "torchsnap-app/src/windows/launcher/mod.rs",
+        file: "torchsnap-app/src/windows/launcher/view.rs",
         what: "page_rows",
         reason: "the list window: the whole rows a page holds in the window's card, decided before render",
     },

@@ -20,21 +20,27 @@
 //! when the window shows, hides and dismisses.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use gpui::{AnyWindowHandle, App, Entity, Global, WindowHandle};
+use torchsnap_base::time::local_time;
 use torchsnap_control::host::StatusReport;
 use torchsnap_control::snapshot::LauncherSnapshot;
 use torchsnap_platform::MainThreadPlatform;
 
 use super::Launcher;
 use super::mascot_lifecycle;
+use super::snow;
+use crate::app_state::AppState;
 use crate::interaction::InteractionCounter;
+use crate::location::TimezoneCoordinates;
+use crate::mascot::figure;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_jobs::LauncherJobs;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::launcher::LauncherPort;
+use crate::shell::registry::LauncherControl;
 use crate::shell::spec::{OpenRequest, WindowId};
 use crate::shell::{fade, registry};
 
@@ -289,6 +295,81 @@ pub fn snapshot(cx: &mut App) -> LauncherSnapshot {
         content_visible: false,
         input_focused: false,
     })
+}
+
+// =========================================================
+// Registration
+// =========================================================
+
+/// Sets up the launcher over `port`: its session, the mascot lifecycle,
+/// its opener and the controls the control channel and the host use, and
+/// its key bindings.
+///
+/// Environment, for screenshots and benchmarks without a key press:
+/// `TORCHSNAP_GPUI_SHOW=1` shows the launcher 300 ms after start,
+/// `TORCHSNAP_GPUI_QUERY=<text>` types `<text>` into it.
+pub fn init(
+    port: Arc<dyn LauncherPort>,
+    launcher_session: Entity<LauncherSession>,
+    settings: Entity<SettingsModel>,
+    gadgets: Entity<GadgetsModel>,
+    cx: &mut App,
+) {
+    cx.set_global(LauncherServices::new(
+        port,
+        launcher_session,
+        settings.clone(),
+        gadgets,
+    ));
+    let mascots = figure::open_store(cx.global::<AppState>().platform.resources.as_ref());
+    let time_zones = Arc::new(
+        mascots
+            .as_deref()
+            .map(TimezoneCoordinates::of)
+            .unwrap_or_default(),
+    );
+    snow::init(
+        settings,
+        time_zones.clone(),
+        || local_time(SystemTime::now()),
+        cx,
+    );
+    mascot_lifecycle::init(mascots, time_zones, cx);
+    registry::register::<Launcher>(cx);
+    registry::register_launcher_control(
+        LauncherControl {
+            show,
+            hide,
+            toggle,
+            dismiss,
+            set_query,
+            status,
+            snapshot,
+        },
+        cx,
+    );
+    if std::env::var_os("TORCHSNAP_GPUI_SHOW").is_some() {
+        show_on_start(cx);
+    }
+}
+
+fn show_on_start(cx: &mut App) {
+    // A developer hook: a variable that is unset or not UTF-8 means no query.
+    let query = std::env::var("TORCHSNAP_GPUI_QUERY").ok();
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(300))
+            .await;
+        cx.update(|cx| {
+            show(cx);
+            // A launcher that is still being created gets the query from
+            // the session when it is built.
+            if let Some(query) = query {
+                set_query(query, cx);
+            }
+        });
+    })
+    .detach();
 }
 
 #[cfg(test)]

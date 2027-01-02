@@ -282,7 +282,7 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
             Theme::set_reduce_motion(true, cx);
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = super::super::tests::test_settings(cx);
+            let settings = super::super::view::tests::test_settings(cx);
             let services =
                 LauncherServices::without_gadgets(in_setup, launcher_session, settings, cx)
                     .on_test_executor();

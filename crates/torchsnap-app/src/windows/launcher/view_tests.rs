@@ -19,9 +19,12 @@ use torchsnap_ui_kit::Slot;
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 
 use super::*;
+use crate::components::ResultRow;
+use crate::models::settings::SettingsModel;
+use crate::shell::registry;
+use crate::windows::launcher::bindings;
+use crate::windows::launcher::window;
 
-use super::components::results_panel::results_accessible;
-use super::lifecycle::LauncherServices;
 use crate::models::settings::SaveState;
 use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
 use crate::shell::spec::OpenRequest;
@@ -29,12 +32,14 @@ use crate::test_support::mascot_set::dir_store;
 use crate::test_support::settings::{
     MakeSettings, run_held_writes, settings_model, settings_model_held,
 };
+use crate::windows::launcher::components::results_panel::results_accessible;
+use crate::windows::launcher::lifecycle::LauncherServices;
 use crate::windows::launcher::slots::ALL_SLOTS;
 use torchsnap_ui::a11y::{Accessible, Role};
 
 /// Answers every search at once with the entries whose title contains
 /// the query, and records what `execute` was asked to run.
-pub(super) struct TestBackend {
+pub(in crate::windows::launcher) struct TestBackend {
     entries: Vec<SourcedEntry>,
     executed: Mutex<Vec<(String, Slot)>>,
     /// The numbers of the interactions that ran the actions.
@@ -116,7 +121,11 @@ impl LauncherPort for TestBackend {
 
 /// An entry titled `title` (also its id) that fills `slots`. Scores
 /// fall with the index, so the list keeps the given order.
-pub(super) fn entry(index: usize, title: &str, slots: &[Slot]) -> SourcedEntry {
+pub(in crate::windows::launcher) fn entry(
+    index: usize,
+    title: &str,
+    slots: &[Slot],
+) -> SourcedEntry {
     SourcedEntry {
         source: gid("test"),
         id: title.into(),
@@ -139,7 +148,7 @@ fn entries(titles: &[(&str, &[Slot])]) -> Vec<SourcedEntry> {
 }
 
 /// A launcher in a test window, on a `LauncherSession` with `backend`.
-pub(super) fn launcher(
+pub(in crate::windows::launcher) fn launcher(
     backend: Arc<TestBackend>,
     cx: &mut TestAppContext,
 ) -> (Entity<Launcher>, &mut VisualTestContext) {
@@ -179,12 +188,12 @@ fn launcher_on(
 
 /// A settings model over an empty fake store: every key at its
 /// default.
-pub(super) fn test_settings(cx: &mut App) -> Entity<SettingsModel> {
+pub(in crate::windows::launcher) fn test_settings(cx: &mut App) -> Entity<SettingsModel> {
     use crate::test_support::settings::{FakeSettings, settings_model};
     settings_model(FakeSettings::new([]), cx)
 }
 
-pub(super) fn backend(entries: Vec<SourcedEntry>) -> Arc<TestBackend> {
+pub(in crate::windows::launcher) fn backend(entries: Vec<SourcedEntry>) -> Arc<TestBackend> {
     Arc::new(TestBackend {
         entries,
         executed: Mutex::new(Vec::new()),
@@ -192,14 +201,18 @@ pub(super) fn backend(entries: Vec<SourcedEntry>) -> Arc<TestBackend> {
     })
 }
 
-pub(super) fn type_query(launcher: &Entity<Launcher>, text: &str, cx: &mut VisualTestContext) {
+pub(in crate::windows::launcher) fn type_query(
+    launcher: &Entity<Launcher>,
+    text: &str,
+    cx: &mut VisualTestContext,
+) {
     launcher.update_in(cx, |launcher, window, cx| {
         launcher.set_query(text, window, cx)
     });
     cx.run_until_parked();
 }
 
-pub(super) fn executed(backend: &TestBackend) -> Vec<(String, Slot)> {
+pub(in crate::windows::launcher) fn executed(backend: &TestBackend) -> Vec<(String, Slot)> {
     std::mem::take(
         &mut *backend
             .executed
@@ -2256,7 +2269,7 @@ fn the_content_observer_does_not_notify_again(cx: &mut TestAppContext) {
 // ---- mascot info overlay ----
 
 /// The longest alt text of the mascot set, 144 characters.
-pub(super) const LONG_ALT: &str = "Snappy in the yellow tracksuit -- those of you lucky \
+pub(in crate::windows::launcher) const LONG_ALT: &str = "Snappy in the yellow tracksuit -- those of you lucky \
         enough to still have your apps, launch them. The mouse clicks you've lost belong to it now.";
 
 fn show_mascot_info(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) {
@@ -2927,10 +2940,10 @@ fn hiding_clears_the_footer_error(cx: &mut TestAppContext) {
 /// Hands every search's sink to the test, which answers when it
 /// likes.
 #[derive(Default)]
-pub(super) struct HeldSearches {
+pub(in crate::windows::launcher) struct HeldSearches {
     sinks: Mutex<Vec<crate::ports::launcher::SearchSink>>,
     /// How many actions ran.
-    pub(super) executed: std::sync::atomic::AtomicUsize,
+    pub(in crate::windows::launcher) executed: std::sync::atomic::AtomicUsize,
 }
 
 impl LauncherPort for HeldSearches {
@@ -2983,7 +2996,7 @@ impl LauncherPort for HeldSearches {
 /// A launcher over `port` whose search for "a" is running, with the
 /// rows `alpha` and `beta` of source "test" shown and `alpha`
 /// selected.
-pub(super) fn launcher_with_rows<'a>(
+pub(in crate::windows::launcher) fn launcher_with_rows<'a>(
     port: &Arc<HeldSearches>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
@@ -3013,7 +3026,11 @@ pub(super) fn launcher_with_rows<'a>(
 }
 
 /// Sends `message` into the search the launcher started last.
-pub(super) fn send(port: &HeldSearches, message: SearchMessage, cx: &mut VisualTestContext) {
+pub(in crate::windows::launcher) fn send(
+    port: &HeldSearches,
+    message: SearchMessage,
+    cx: &mut VisualTestContext,
+) {
     {
         let sinks = port
             .sinks

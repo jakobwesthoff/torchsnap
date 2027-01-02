@@ -441,7 +441,7 @@ the crate that runs the step.
 | 3 | `loading/loader.rs` creates the `WasmGadgetBridge`, which implements `Gadget`. |
 | 4 | `open_database` in `bridge/start.rs` calls `SqlStorageCap::open_cut_by`. |
 | 5 | `GuestDatabase::open` in `guest_sql/database.rs` runs the migrations and keeps the connection on a worker thread. |
-| 6 | `start_search` in `windows/launcher/mod.rs`. |
+| 6 | `start_search` in `windows/launcher/view.rs`. |
 | 7 | `CoreLauncher::search` in `adapters/launcher.rs` begins the search and runs it on the runtime of `torchsnap-base`. |
 | 8 | `GadgetHost::run_search` in `search/run.rs` asks every gadget on a blocking thread of its own and drops the answers of an older search. |
 | 9 | `search` belongs to the `Gadget` trait, in `host_api/gadget_contract.rs` of `torchsnap-gadget-services`. |
@@ -451,7 +451,7 @@ the crate that runs the step.
 | 15 | The gadget builds the rows with `torchsnap-gadget-ui` and `torchsnap-ui-kit` through the SDK. |
 | 16 | `convert_answer` in `ui_tree.rs` checks them with `validate_results_with` of `torchsnap-gadget-ui-host`. |
 | 18 | `ResultSink` is in `host_api/sinks.rs` of `torchsnap-gadget-services`. |
-| 19 | `convert_message` in `adapters/launcher.rs`, `apply_message` in `windows/launcher/mod.rs`. |
+| 19 | `convert_message` in `adapters/launcher.rs`, `apply_message` in `windows/launcher/view.rs`. |
 
 The runtime holds the gadget's database itself, so a query goes
 straight to `torchsnap-storage`. The other imports, such as HTTP, the

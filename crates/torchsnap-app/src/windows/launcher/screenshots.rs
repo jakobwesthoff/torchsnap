@@ -312,7 +312,7 @@ fn launcher_inline(
             Theme::set_reduce_motion(true, cx);
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = super::tests::test_settings(cx);
+            let settings = super::view::tests::test_settings(cx);
             let mut entries = fixture_entries();
             entries.truncate(3);
             let services = LauncherServices::without_gadgets(
@@ -1260,7 +1260,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
             Theme::set_reduce_motion(true, cx);
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = super::tests::test_settings(cx);
+            let settings = super::view::tests::test_settings(cx);
             // The confirmation scene asks, as a user who turned that on.
             settings.update(cx, |settings, cx| {
                 settings.set::<torchsnap_base::settings::keys::ConfirmDestructive>(true, cx);
@@ -1593,7 +1593,7 @@ fn launcher_icon_kinds(appearance: WindowAppearance) -> RgbaImage {
             Theme::set_reduce_motion(true, cx);
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = super::tests::test_settings(cx);
+            let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
                 Arc::new(FixtureBackend(icon_kind_entries())),
                 launcher_session,
@@ -1639,7 +1639,7 @@ fn launcher_scene(
             Theme::set_reduce_motion(true, cx);
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = super::tests::test_settings(cx);
+            let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
                 Arc::new(FixtureBackend(fixture_entries())),
                 launcher_session,
@@ -1695,7 +1695,7 @@ fn launcher_row_confirm(appearance: WindowAppearance) -> RgbaImage {
             Theme::set_reduce_motion(true, cx);
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = super::tests::test_settings(cx);
+            let settings = super::view::tests::test_settings(cx);
             settings.update(cx, |settings, cx| {
                 settings.set::<torchsnap_base::settings::keys::ConfirmDestructive>(true, cx);
             });
@@ -1766,7 +1766,7 @@ fn launcher_startup_notice(appearance: WindowAppearance) -> RgbaImage {
                     cx,
                 );
             });
-            let settings = super::tests::test_settings(cx);
+            let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
                 Arc::new(FixtureBackend(fixture_entries())),
                 launcher_session,
@@ -1803,7 +1803,7 @@ fn launcher_crash_notice(
             Theme::set_reduce_motion(true, cx);
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = super::tests::test_settings(cx);
+            let settings = super::view::tests::test_settings(cx);
             let fake = FakeGadgets::new(vec![
                 bundled("clipboard-manager", "Clipboard"),
                 bundled("app-launcher", "App Launcher"),
@@ -1930,7 +1930,7 @@ fn launcher_footer_line(
             Theme::set_reduce_motion(true, cx);
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = super::tests::test_settings(cx);
+            let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
                 Arc::new(FixtureBackend(fixture_entries())),
                 launcher_session,
@@ -1968,7 +1968,7 @@ fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
             Theme::set_reduce_motion(true, cx);
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = super::tests::test_settings(cx);
+            let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
                 Arc::new(FixtureBackend(fixture_entries())),
                 launcher_session,
@@ -2051,7 +2051,7 @@ fn launcher_in_snow(
         |cx: &mut App| {
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = super::tests::test_settings(cx);
+            let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
                 Arc::new(FixtureBackend(fixture_entries())),
                 launcher_session,
@@ -2255,7 +2255,7 @@ fn launcher_save_retrying() {
 #[test]
 fn launcher_mascot_info() {
     check_both("launcher-mascot-info", |appearance| {
-        launcher_scene(appearance, "ca", Some(super::tests::LONG_ALT), false)
+        launcher_scene(appearance, "ca", Some(super::view::tests::LONG_ALT), false)
     });
 }
 
@@ -2564,7 +2564,7 @@ fn launcher_last_row_without_footer(appearance: WindowAppearance) -> RgbaImage {
             Theme::set_reduce_motion(true, cx);
             crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = super::tests::test_settings(cx);
+            let settings = super::view::tests::test_settings(cx);
             let services = LauncherServices::without_gadgets(
                 Arc::new(FixtureBackend(informational_entries())),
                 launcher_session,
