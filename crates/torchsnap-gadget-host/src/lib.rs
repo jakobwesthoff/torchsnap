@@ -28,7 +28,9 @@ mod lifecycle;
 pub mod loading;
 mod search_refresh;
 pub mod settings_dispatch;
+mod settings_page;
 mod shortcuts;
+mod views;
 
 pub use capabilities::{MIGRATION_TIMEOUT, ProvisioningContext};
 pub use gadget_host::{GadgetHost, Route};
