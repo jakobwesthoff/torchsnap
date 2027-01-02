@@ -525,3 +525,51 @@ fn a_subscription_dropped_while_a_callback_runs_returns() {
         .expect("the drop returns while the callback runs");
     release.send(()).expect("the callback waits");
 }
+
+#[test]
+fn every_copy_and_every_one_passed_over_is_recorded_without_its_content() {
+    let rig = rig();
+    let _listener = rig.listen("first");
+    let secret = || vec![ClipContent::Text("hunter2".to_owned())];
+    let from = |app: &str, concealed: bool, own_write: bool| {
+        let mut copy = change(secret());
+        copy.origin = ContentOrigin {
+            own_write,
+            concealed,
+            source_app: Some(app.to_owned()),
+            ..Default::default()
+        };
+        copy
+    };
+
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        rig.host.copy(from("editor", false, false));
+        rig.host.copy(from("vault", true, false));
+        rig.host.copy(from("torchsnap", false, true));
+    });
+
+    let found: Vec<_> = records
+        .iter()
+        .map(|record| (record.level, record.message.as_str(), record.fields.clone()))
+        .collect();
+    let field = |key: &str, value: &str| (key.to_owned(), value.to_owned());
+    assert_eq!(
+        found,
+        [
+            (
+                log::Level::Debug,
+                "Noticed a clipboard copy",
+                vec![
+                    field("formats", "Text"),
+                    field("size_bytes", "7"),
+                    field("source_app", "editor"),
+                ],
+            ),
+            (
+                log::Level::Debug,
+                "Passed over a clipboard copy marked as secret",
+                vec![field("source_app", "vault")],
+            ),
+        ]
+    );
+}

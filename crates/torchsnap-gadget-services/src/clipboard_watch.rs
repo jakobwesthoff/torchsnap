@@ -148,9 +148,25 @@ impl ClipboardWatchService {
     /// moment and tells each.
     fn deliver(&self, change: ClipboardChange) {
         // No gadget hears of these, and their contents are empty anyway.
-        if change.origin.own_write || change.origin.concealed {
+        // An own write is no copy of the user and leaves no record either.
+        if change.origin.own_write {
             return;
         }
+        let source_app = change.origin.source_app.clone();
+        let source_app = source_app.as_deref().unwrap_or("unknown");
+        if change.origin.concealed {
+            log::debug!(source_app = source_app; "Passed over a clipboard copy marked as secret");
+            return;
+        }
+        // The formats by name only: no record holds what was copied.
+        let formats = log::log_enabled!(log::Level::Debug).then(|| {
+            let names: Vec<String> = change
+                .contents
+                .iter()
+                .map(|content| format!("{:?}", content.format()))
+                .collect();
+            names.join(", ")
+        });
         let Some(copy) = SharedChange::of(change, self.file_list_bound) else {
             log::warn!("a clipboard copy without a format a gadget can take is not reported");
             return;
@@ -160,6 +176,14 @@ impl ClipboardWatchService {
             .iter()
             .map(|item| item.content.size_bytes())
             .sum();
+        if let Some(formats) = formats {
+            log::debug!(
+                formats = formats.as_str(),
+                size_bytes = bytes,
+                source_app = source_app;
+                "Noticed a clipboard copy"
+            );
+        }
 
         let (pushed, listeners) = {
             let mut state = self.state();
