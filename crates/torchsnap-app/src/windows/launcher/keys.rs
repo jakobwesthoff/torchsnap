@@ -365,7 +365,7 @@ impl Launcher {
         if matches!(step, ViewSelectionMove::Left | ViewSelectionMove::Right) {
             return;
         }
-        self.user_moved = true;
+        self.user_moved_selection();
         let count = self.results.len();
         if matches!(
             step,

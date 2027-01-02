@@ -60,6 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The review of a gadget and the gadget's page in Settings show that a gadget
   can ask you for a file to read, as the line "Can read files you choose" under
   "Files".
+- When a result changes just before you press Enter and you then type, move the
+  selection or point at another result, Enter runs at once. It said "Changed,
+  press again" although you had chosen what is on screen.
 - "Clear" on the pages Frecency and Website Metadata, and the switch "Launch at
   login", take effect also when you close Settings right after the click while
   Torchsnap is busy.

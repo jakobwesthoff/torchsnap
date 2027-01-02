@@ -3049,6 +3049,80 @@ fn the_action_runs_once_the_changed_row_has_been_there_for_400_ms(cx: &mut TestA
     assert_eq!(port.executed().len(), 1);
 }
 
+/// Sends the refresh that puts "aardvark" in place of the selected "alpha".
+fn change_the_selected_row(port: &FakeLauncher, vcx: &mut VisualTestContext) {
+    send(
+        port,
+        SearchMessage::Refreshed {
+            source: ResultSource::Gadget { id: gid("test") },
+            entries: hits::answered(entries(&[
+                ("aardvark", &[Slot::Primary]),
+                ("beta", &[Slot::Primary]),
+            ])),
+        },
+        vcx,
+    );
+}
+
+#[gpui::test]
+fn the_action_runs_at_once_after_the_user_moved_the_selection(cx: &mut TestAppContext) {
+    let port = held_searches();
+    let (_launcher, vcx) = launcher_with_rows(&port, cx);
+    change_the_selected_row(&port, vcx);
+
+    vcx.simulate_keystrokes("down enter");
+    vcx.run_until_parked();
+
+    assert_eq!(port.executed(), [("beta".to_owned(), Slot::Primary)]);
+}
+
+#[gpui::test]
+fn the_action_runs_at_once_after_the_user_pointed_at_another_row(cx: &mut TestAppContext) {
+    let port = held_searches();
+    let (_launcher, vcx) = launcher_with_rows(&port, cx);
+    change_the_selected_row(&port, vcx);
+
+    vcx.simulate_mouse_move(row_point(1), None, gpui::Modifiers::none());
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+
+    assert_eq!(port.executed(), [("beta".to_owned(), Slot::Primary)]);
+}
+
+#[gpui::test]
+fn a_change_after_the_user_moved_the_selection_holds_the_action_back(cx: &mut TestAppContext) {
+    let port = held_searches();
+    let (_launcher, vcx) = launcher_with_rows(&port, cx);
+    vcx.simulate_keystrokes("down up");
+    change_the_selected_row(&port, vcx);
+
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+
+    assert_eq!(port.executed().len(), 0);
+}
+
+#[gpui::test]
+fn the_action_runs_at_once_after_the_user_typed(cx: &mut TestAppContext) {
+    let port = held_searches();
+    let (launcher, vcx) = launcher_with_rows(&port, cx);
+    change_the_selected_row(&port, vcx);
+
+    type_query(&launcher, "be", vcx);
+    send(
+        &port,
+        SearchMessage::Results {
+            source: ResultSource::Gadget { id: gid("test") },
+            entries: hits::answered(entries(&[("beta", &[Slot::Primary])])),
+        },
+        vcx,
+    );
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+
+    assert_eq!(port.executed(), [("beta".to_owned(), Slot::Primary)]);
+}
+
 #[gpui::test]
 fn a_refresh_that_leaves_the_selected_row_as_it_was_does_not_hold_the_action_back(
     cx: &mut TestAppContext,

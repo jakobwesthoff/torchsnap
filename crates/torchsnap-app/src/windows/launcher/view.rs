@@ -173,12 +173,14 @@ pub struct Launcher {
     /// press that was dropped because what it meant had just changed.
     pub(super) footer_line: Option<FooterLine>,
     /// When a refresh last changed the row that is selected, so an Enter
-    /// meant for the old row does not run the new one.
+    /// meant for the old row does not run the new one. `None` once the user
+    /// typed or moved the selection since.
     pub(super) rows_changed_at: Option<std::time::Instant>,
     /// When a refresh changed the inline view under the selection: gave
     /// it other content, or brought it in place of the selected row. A key
     /// press meant for what was selected before runs nothing. A view the
     /// search itself answers follows the user's key and holds nothing back.
+    /// `None` once the user typed or moved the selection since.
     pub(super) inline_changed_at: Option<std::time::Instant>,
     /// Takes the note in the footer away after [`NOTE_DURATION`]. A newer note
     /// replaces it, and with it the older note's timer.
@@ -639,9 +641,9 @@ impl Launcher {
         self.footer_line = None;
         self.searching = true;
         self.user_moved = false;
-        // The next view answers what the user typed, so it holds nothing
+        // What comes next answers what the user typed, so it holds nothing
         // back.
-        self.inline_changed_at = None;
+        self.forget_changes();
         // An empty query clears at once. Otherwise the old rows and inline
         // view stay until the new search's first message replaces them, so
         // typing does not flash an empty card.
@@ -786,6 +788,19 @@ impl Launcher {
             stale: false,
         });
         self.hover.rows_changed();
+    }
+
+    /// The user moved the selection, by a key or by pointing at another
+    /// entry. They chose from what is on screen, so an earlier change holds
+    /// nothing back.
+    pub(super) fn user_moved_selection(&mut self) {
+        self.user_moved = true;
+        self.forget_changes();
+    }
+
+    fn forget_changes(&mut self) {
+        self.rows_changed_at = None;
+        self.inline_changed_at = None;
     }
 
     /// Puts the selection where it belongs after the rows or the inline

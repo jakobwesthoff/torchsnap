@@ -1427,6 +1427,42 @@ fn a_view_a_refresh_changed_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_changed_view_the_user_came_back_to_takes_enter_at_once(cx: &mut TestAppContext) {
+    let port = inline_port();
+    let (_launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
+    send(
+        &port,
+        SearchMessage::Inline(Some(Box::new(refreshed(2, "5")))),
+        cx,
+    );
+
+    cx.simulate_keystrokes("down up enter");
+    cx.run_until_parked();
+
+    assert_eq!(port.inline_actions().len(), 1);
+}
+
+#[gpui::test]
+fn a_changed_view_the_pointer_came_back_to_takes_enter_at_once(cx: &mut TestAppContext) {
+    let port = inline_port();
+    let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
+    cx.simulate_keystrokes("down");
+    send(
+        &port,
+        SearchMessage::Inline(Some(Box::new(refreshed(2, "5")))),
+        cx,
+    );
+    let frame = cx.debug_bounds(FRAME_ID).expect("the view is drawn");
+
+    cx.simulate_mouse_move(frame.center(), None, Modifiers::none());
+    assert_eq!(selection(&launcher, cx), None, "the pointer selects it");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert_eq!(port.inline_actions().len(), 1);
+}
+
+#[gpui::test]
 fn a_slot_key_and_a_click_wait_for_a_changed_view_as_well(cx: &mut TestAppContext) {
     let port = inline_port();
     let (_launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);

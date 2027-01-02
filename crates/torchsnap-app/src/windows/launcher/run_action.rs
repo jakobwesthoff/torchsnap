@@ -93,8 +93,9 @@ impl Launcher {
     }
 
     /// Whether `target` changed under the selection less than
-    /// [`CHANGE_DELAY`] ago: a row by a refresh, the inline view by a
-    /// refresh or by taking the selection late.
+    /// [`CHANGE_DELAY`] ago, without the user typing or moving the selection
+    /// since: a row by a refresh, the inline view by a refresh or by taking
+    /// the selection late.
     fn changed_just_now(&self, target: &Runnable, cx: &App) -> bool {
         let changed_at = match target.address {
             Address::Row { .. } => self.rows_changed_at,

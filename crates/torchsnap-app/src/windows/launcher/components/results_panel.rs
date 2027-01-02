@@ -167,7 +167,7 @@ impl Launcher {
                             && this.confirm.is_none()
                         {
                             lifecycle::interaction(cx).bump();
-                            this.user_moved = true;
+                            this.user_moved_selection();
                             this.stop = Stop::Row;
                             this.list.select(index, this.results.len());
                             cx.notify();
@@ -269,7 +269,7 @@ impl Launcher {
                     && this.confirm.is_none()
                 {
                     lifecycle::interaction(cx).bump();
-                    this.user_moved = true;
+                    this.user_moved_selection();
                     this.stop = Stop::Inline;
                     cx.notify();
                 }

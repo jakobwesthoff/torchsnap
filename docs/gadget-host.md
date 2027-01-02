@@ -480,7 +480,8 @@ changes nothing on screen then.
 A refresh can change the row under the user's selection. The launcher
 then refuses to run that row for 400 ms (`CHANGE_DELAY`) and shows
 "Changed, press again" in its footer. A key press that quick was meant for
-the row that was there before.
+the row that was there before. Once the user types, moves the selection or
+points at another row, the launcher runs the row at once.
 
 ### A gadget that is busy
 

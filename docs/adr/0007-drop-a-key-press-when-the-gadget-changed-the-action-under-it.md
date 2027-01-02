@@ -42,14 +42,14 @@ Such a change holds the action back in two cases:
   that change, even if later updates leave the entry as it is.
 - The change moved the selection to another entry.
 
-Once the user types, moves the selection or points at another entry, the
-view holds nothing back any more.
-
 **In the result list**, only a refresh, which is the repeated search from
 above, holds the action back. It does so when the selected row changed, or
 when the inline view, the view of a gadget above the rows (ADR 84), changed
-or took the selection from a row. There the 400 ms always run out, also when
-the user moves the selection meanwhile.
+or took the selection from a row.
+
+**Once the user types, moves the selection or points at another entry**, the
+launcher holds nothing back any more, in a view and in the result list. The
+user then chose from what is on screen.
 
 ## Consequences
 
