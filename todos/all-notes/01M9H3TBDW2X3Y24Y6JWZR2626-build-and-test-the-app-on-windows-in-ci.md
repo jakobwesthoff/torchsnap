@@ -8,7 +8,7 @@ tags: [windows, ci]
 ---
 # Build and test the app on Windows in CI
 
-Split on 2026-12-11 from the todo that now covers CI on Linux. `.github/workflows/ci.yml` has three jobs: `fullcycle` on `macos-latest`, `visual` (the screenshot tests) on `ubuntu-latest` and `portable`, which runs `cargo check --locked --tests` over the portable crates (the same list as `just check-portable`) with `RUSTFLAGS=-D warnings` on `ubuntu-latest` and `windows-latest`. CI run 48184612888 on `main` (2026-12-08) is green for `portable` on both runners, so the Windows MSVC build of `aws-lc-sys` and the git fetch of the `gpui` dependency are settled. Locally, `just check-portable` (`just/quality.just`) checks `x86_64-pc-windows-gnu` with zig as the C cross compiler. The app itself does not build on Windows today, and `torchsnap-ui` and `torchsnap-app` are not checked there.
+`.github/workflows/ci.yml` has three jobs: `fullcycle` on `macos-latest`, `visual` (the screenshot tests) on `ubuntu-latest` and `portable`, which runs `cargo check --locked --tests` over the portable crates (the same list as `just check-portable`) with `RUSTFLAGS=-D warnings` on `ubuntu-latest` and `windows-latest`. CI run 48184612888 on `main` (2026-12-08) is green for `portable` on both runners, so the Windows MSVC build of `aws-lc-sys` and the git fetch of the `gpui` dependency are settled. Locally, `just check-portable` (`just/quality.just`) checks `x86_64-pc-windows-gnu` with zig as the C cross compiler. The app itself does not build on Windows today, and `torchsnap-ui` and `torchsnap-app` are not checked there.
 
 ## Scope
 

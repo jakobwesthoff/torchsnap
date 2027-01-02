@@ -4,7 +4,7 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, security, performance]
+tags: [gpui-rewrite, review-finding, rendering, simplification, security, performance]
 ---
 # Queue a view's picture decodes in the launcher instead of submitting all and retrying the refused ones
 
@@ -40,7 +40,7 @@ What it loses: the explicit per-second ceiling. A gadget that changes thirty pic
 
 ## First step: the row icons in a type of their own
 
-Two reviewers proposed this independently on 2026-12-26. `ContentImages` already keeps the state of content pictures. The row icons have no such type: `icons`, `icon_tasks` and `icons_to_ask_again` are fields of `Launcher`, and `request_visible_icons`, `load_icon` and `start_icon_task` are about 135 lines of `windows/launcher/mod.rs`. Move them into `RowIcons` in `windows/launcher/row_icons.rs`, with `request(visible)` and `picture(icon, pixels)`. The queue then replaces the inside of two types of the same shape.
+`ContentImages` already keeps the state of content pictures. The row icons have no such type: `icons`, `icon_tasks` and `icons_to_ask_again` are fields of `Launcher`, and `request_visible_icons`, `load_icon` and `start_icon_task` are about 135 lines of `windows/launcher/mod.rs`. Move them into `RowIcons` in `windows/launcher/row_icons.rs`, with `request(visible)` and `picture(icon, pixels)`. The queue then replaces the inside of two types of the same shape.
 
 - `row_icon` in `results_panel.rs` draws the fallback for an icon that waits to be asked again. `icon_pictures` in `view_panel.rs` does not look at that set. Choose one rule and test it.
 - The tasks run with the window (`spawn_in`), so `RowIcons` becomes an entity or takes a callback.
@@ -56,12 +56,10 @@ Medium. `content_images_tests.rs` (529 lines) pins the refusal and the pixel sec
 - What asks again for a decode the pool refused because the gadget's transforms hold its waiting places? A view that stands still draws no next frame, so the queue needs a trigger of its own for this case, such as the end of a running decode.
 - Did a measurement or an incident lead to the pixel limit, or was it added as a third bound by reasoning? If measured, keep the number and move it to the pool.
 - Should icons and content pictures share one queue per gadget in the launcher?
-- Is the pool's `MAX_WAITING_PER_SOURCE` still needed once its main caller never queues more than it runs? (A question for whoever assesses the pool; the simplification pair may have a view.)
+- Is the pool's `MAX_WAITING_PER_SOURCE` still needed once its main caller never queues more than it runs? (A question for whoever assesses the pool.)
 
-Found by Fable in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: medium.
-- Holds; `content_images_tests.rs` is modified in the working tree by the image-key work now, so start after that lands.
-- Decide together with 01M8MK065N, as both change what a refusal of the pool means. If the pixel-per-second limit came from a measurement, its number moves to the pool; I found none in the todo.
+- Holds; start after the image-key work in `content_images_tests.rs` lands.
+- Decide together with 01M8MK065NNE451WA3YFWHGP0E-refuse-a-sources-pictures-after-a-hung-decode-instead-of-shares.md, as both change what a refusal of the pool means. If the pixel-per-second limit came from a measurement, its number moves to the pool; this todo records none.

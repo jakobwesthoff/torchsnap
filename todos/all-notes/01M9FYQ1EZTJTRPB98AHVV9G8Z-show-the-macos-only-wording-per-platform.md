@@ -8,18 +8,18 @@ tags: [linux, ux]
 ---
 # Show the macOS-only wording per platform
 
-Several texts name macOS concepts that Linux does not have. Found in the survey of 2026-12-10. The todo on the Finder labels decides how those labels read; this todo carries out the same for the rest.
+Several texts name macOS concepts that Linux does not have. The todo on the Finder labels decides how those labels read; this todo carries out the same for the rest.
 
 ## Decisions
 
-- 2026-12-10, Jakob: the first Linux release keeps the macOS wording (Dock, menu bar, Finder and the like). The platform texts come later, done properly, possibly together with localisation; how is to be discussed.
+- 2026-12-10: the first Linux release keeps the macOS wording (Dock, menu bar, Finder and the like). The platform texts come later, done properly, possibly together with localisation; how is to be discussed.
 
 ## Scope
 
 - Welcome: "lives in your menu bar" (`INTRO` in `crates/torchsnap-app/src/windows/welcome/pages.rs`). The first Linux release has no tray, so the sentence is wrong there.
 - Update window: "needs macOS", "This Mac cannot take the update" (`windows/update/words.rs`, around lines 111 to 113 and 143).
-- Welcome: the demo search shows macOS apps and paths (`/Applications/Ghostty.app`), seen in the GNOME VM on 2026-12-10.
-- App Launcher on Linux: an app row's subtitle is the full path of its `.desktop` file, where macOS shows the app bundle's path. Seen in the GNOME VM on 2026-12-11.
+- Welcome: the demo search shows macOS apps and paths (`/Applications/Ghostty.app`), seen in a GNOME VM on 2026-12-10.
+- App Launcher on Linux: an app row's subtitle is the full path of its `.desktop` file, where macOS shows the app bundle's path. Seen in a GNOME VM on 2026-12-11.
 - The Finder labels belong to the todo linked below.
 
 ## Open questions

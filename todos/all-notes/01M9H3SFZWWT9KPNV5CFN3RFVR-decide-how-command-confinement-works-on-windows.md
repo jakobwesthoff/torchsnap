@@ -9,7 +9,7 @@ tags: [security, capabilities, windows]
 ---
 # Decide how command confinement works on Windows
 
-The confinement of gadget command grants (ADR 0021, implemented on macOS and Linux) is built from Unix-specific values. Windows needs its own, or a decision that the `command` capability is not offered there until they exist. The maintainer split this from the Linux work on 2026-12-11 and parked it until Windows support starts. Read in the code on 2026-12-11, in `crates/torchsnap-gadget-services/src/caps/command/`, `crates/torchsnap-gadget-services/src/gadget_source/path_safety.rs` and `gadgets/gadget-manifest/src/permissions/command.rs`.
+The confinement of gadget command grants (ADR 0021, implemented on macOS and Linux) is built from Unix-specific values. Windows needs its own, or a decision that the `command` capability is not offered there until they exist. It is split from the Linux work and parked until Windows support starts (2026-12-11). Read in the code on 2026-12-11, in `crates/torchsnap-gadget-services/src/caps/command/`, `crates/torchsnap-gadget-services/src/gadget_source/path_safety.rs` and `gadgets/gadget-manifest/src/permissions/command.rs`.
 
 ## What is Unix-specific, for Windows
 
@@ -23,7 +23,7 @@ The confinement of gadget command grants (ADR 0021, implemented on macOS and Lin
 
 ## Decisions
 
-- 2026-12-11, maintainer: no OS sandbox such as bubblewrap or Landlock is wanted on either system, because the user sees and accepts what a gadget may do.
+- 2026-12-11: no OS sandbox such as bubblewrap or Landlock is wanted on either system, because the user sees and accepts what a gadget may do.
 
 ## Open questions
 

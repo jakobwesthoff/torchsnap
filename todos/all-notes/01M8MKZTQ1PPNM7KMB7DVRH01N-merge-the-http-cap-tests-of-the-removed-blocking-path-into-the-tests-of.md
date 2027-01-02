@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
+tags: [gpui-rewrite, review-finding, testing, simplification]
 ---
 # Merge the HTTP cap tests of the removed blocking path into the tests of the one request path
 
@@ -25,7 +25,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
 
 ## Why it is worth less than it costs
 
-The case the twin served, two request paths that might drift, is gone with the blocking path. The duplicates are cheap to run (the 16 MiB tests take 30 to 76 ms each in the gate log of 2026-11-29 20:04), but they make the file read as if two paths existed, and a change of the cap's rule is edited in both sets.
+The case the twin served, two request paths that might drift, is gone with the blocking path. The duplicates are cheap to run (the 16 MiB tests take 30 to 76 ms each, measured on 2026-11-29), but they make the file read as if two paths existed, and a change of the cap's rule is edited in both sets.
 
 ## Proposal
 
@@ -46,9 +46,7 @@ Small to medium: about eight tests deleted, and the tests still on `fetch` (ther
 
 - Is the blocking helper wanted on purpose, so the redirect and rebinding tests stay synchronous and short? If so, keep `FetchForTests` and delete only the duplicate cap and input tests.
 
-Found by Opus in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small to medium. Security code: keep every refusal case, change only the shape.
 - Holds (77 tests). The over-cap error-kind check lives only in the test at line 682; move it into the kept test.

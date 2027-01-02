@@ -22,8 +22,8 @@ Constraints that stay: no masked or secret fields in gadget UI today, a secret i
 
 ## Decisions
 
-- 2026-11-20, maintainer: launcher only for now; no panels, no gadget views in Settings (Q22, Q28, Q30).
-- 2026-11-20, maintainer: the questions that hung on panels (Q29, Q40 and the forms part of Q22) are moot until panels exist.
+- 2026-11-20: launcher only for now; no panels, no gadget views in Settings.
+- 2026-11-20: the questions that hung on panels, those about forms among them, are moot until panels exist.
 
 ## Open questions
 

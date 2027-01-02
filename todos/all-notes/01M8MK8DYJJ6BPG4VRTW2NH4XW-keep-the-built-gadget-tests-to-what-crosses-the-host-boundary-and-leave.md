@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
+tags: [gpui-rewrite, review-finding, testing]
 ---
 # Keep the built-gadget tests to what crosses the host boundary and leave gadget answers to the gadgets' tests
 
@@ -27,7 +27,7 @@ Tests that check what only the real component and the real provisioning can show
 
 The case the row pins serve is "an answer changes on its way from the component to the host". The bridge's own tests (`bridge_tests/`) and the WIT conversion tests check that path with fixture components whose answers the test controls. What the bundled rows add on top is a second copy of each gadget's current wording and scoring, held in a host crate. A gadget change (a label, an icon, a score) breaks a test outside the gadget's workspace, and the fix is to paste the new `Debug` string.
 
-The counter-argument, which I weigh as real: the gadgets' tests run against the SDK's fakes, not the host. If a fake drifts from the host (todo `01M83VEYJ9GV4D52BEQA1EZ3EE` lists such drift for filesystem patterns and code prefixes), only a test like these sees the real answer. That argues for one real search per gadget, not for the full row text.
+The counter-argument, which is real: the gadgets' tests run against the SDK's fakes, not the host. If a fake drifts from the host (todo `01M83VEYJ9GV4D52BEQA1EZ3EE` lists such drift for filesystem patterns and code prefixes), only a test like these sees the real answer. That argues for one real search per gadget, not for the full row text.
 
 ## Proposal
 
@@ -44,12 +44,10 @@ Small: about five tests trimmed or removed in one file. No product code. Check t
 - Is the full-row pin a deliberate guard for the release (the bundled gadgets as shipped), or a convenience of when the file was written?
 - Should the remaining search tests compare fields instead of `Debug` text in general, so a new field on the entry type does not break them?
 
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 
 ## Relations
 
 - Relates to: [Let the tests of the built gadgets fail without a build instead of skipping behind a switch](01M8MK3QBJFZ54YENSRQD8BKVE-let-the-tests-of-the-built-gadgets-fail-without-a-build-instead-of.md)
-
-Found by Opus in the review of 2026-11-29 (tests).

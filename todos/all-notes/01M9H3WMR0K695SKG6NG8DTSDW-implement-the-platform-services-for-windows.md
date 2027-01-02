@@ -8,7 +8,7 @@ tags: [windows]
 ---
 # Implement the platform services for Windows
 
-Every service of `torchsnap-platform` answers `PlatformError::Unsupported` on Windows, as on Linux before its port. `crates/torchsnap-platform/src/lib.rs` declares the traits, `macos/` and `linux/` hold the implementations and `unsupported/` the refusals. The two implementations show per service what a system has to provide; they are the template for the Windows list. The maintainer asked on 2026-12-11 for a todo with what is known, not for research.
+Every service of `torchsnap-platform` answers `PlatformError::Unsupported` on Windows, as on Linux before its port. `crates/torchsnap-platform/src/lib.rs` declares the traits, `macos/` and `linux/` hold the implementations and `unsupported/` the refusals. The two implementations show per service what a system has to provide; they are the template for the Windows list. It holds what is known, without research (2026-12-11).
 
 ## Scope
 

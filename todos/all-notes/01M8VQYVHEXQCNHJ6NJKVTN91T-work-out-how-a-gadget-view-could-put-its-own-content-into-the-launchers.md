@@ -12,22 +12,22 @@ A gadget view draws only the area between the search field and the footer bar. T
 
 ## The first use
 
-The emoji picker (`gadgets/app-torchsnap-emoji-picker/src/lib.rs`, `caption`) draws a 28 pt line under its grid that names the selected emoji (`:seal:  seal`, the query's letters marked). The grid above it is rarely a whole number of rows high, so its last row is cut off right above that line. Jakob noticed this on 2026-12-02. Asqr round 162 showed ten ways to deal with it, among them `footer-caption`: the name moves to the left of the footer bar, the hints move to the right, and the grid gets the whole height. In the mock the name was in the base text size, larger than the hints, and drawn by the host with no marks.
+The emoji picker (`gadgets/app-torchsnap-emoji-picker/src/lib.rs`, `caption`) draws a 28 pt line under its grid that names the selected emoji (`:seal:  seal`, the query's letters marked). The grid above it is rarely a whole number of rows high, so its last row is cut off right above that line. Noticed on 2026-12-02. Ten ways to deal with it were compared, among them `footer-caption`: the name moves to the left of the footer bar, the hints move to the right, and the grid gets the whole height. In the mock the name was in the base text size, larger than the hints, and drawn by the host with no marks.
 
-Jakob, 2026-12-02 (round 162): "das wäre grundsätzlich vielleicht am sinnvollsten, aber das fass will ich jetzt eigentlich nicht auf machen aber vielleicht könntest du wirklich mal nen todo erstellen, in dem wir beleuchten wie ein gadget den inhalt der statuszeile vielleicht rendern könnte und diese sache hier als beispiel nennst, wo man das als erstes einsetzen könnte. aber rein optisch gefällt mir das noch nicht, das sizing und die art gefallen mir noch nicht und die highlight farbe fehlt, aber das wäre ja dann sowieso noch offen"
+Decided on 2026-12-02: this would in principle perhaps make the most sense, but it is not taken up now. Instead this todo looks at how a gadget could render the content of the status line, with this case as the first use. Visually the mock does not convince yet: the sizing and the style are not right and the highlight colour is missing, which would still be open anyway.
 
 ## To find out
 
 - What a gadget would send: a text line with highlights only, or a small tree of primitives (text, icon, badge). Where it goes in the view tree, the SDK and the WIT contract, and how it changes with the selection without a round trip per key (the picker's caption follows the selection today through `Sub::selection()`).
 - How the footer shares its room: gadget content on the left and the hints on the right, what happens when both are long, and what the footer shows while no gadget view is open.
-- How it looks. The mock of round 162 did not convince Jakob: the size and the style were off, and the query's marks were missing. Size, colour and marks need a design pass with pictures.
+- How it looks. The mock did not convince: the size and the style were off, and the query's marks were missing. Size, colour and marks need a design pass with pictures.
 - Accessibility: what a screen reader announces when the content changes.
 - How it relates to `show-message`: whether a status content replaces that line, sits beside it, or the message becomes one case of it.
 - Which other gadgets would use it (counts, a status, the selected item's details), so the contract does not fit the picker alone.
 
 ## Result expected
 
-Options for the contract and the layout, with a recommendation and pictures, so Jakob can decide whether and how to build it.
+Options for the contract and the layout, with a recommendation and pictures, as the basis for deciding whether and how to build it.
 
 ## Relations
 

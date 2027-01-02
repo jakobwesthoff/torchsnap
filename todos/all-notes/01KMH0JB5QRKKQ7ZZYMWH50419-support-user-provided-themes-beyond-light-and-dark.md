@@ -56,7 +56,7 @@ OS appearance. The seam for other colours exists: a `ThemeSet` holds a
 `light` and a `dark` `Colors`, and `Theme::install` replaces the standard
 set (`ThemeSet::standard()`); no host calls it yet (2026-11-20). User
 themes would be additional sets read from files at start and a way to
-choose one; that choice reintroduces the Theme setting
-that the rewrite removed, so the settings design has to say how a theme
+choose one; that choice reintroduces a Theme setting,
+so the settings design has to say how a theme
 and the OS light/dark switch combine (a theme per appearance, or a theme
 that replaces both).

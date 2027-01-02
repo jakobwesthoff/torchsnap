@@ -8,21 +8,21 @@ tags: [simplification]
 ---
 # Review the whole codebase piece by piece for over-engineered and overly complex code
 
-Jakob, 2026-12-09 (chat, the night after the 0.17.0 release): he believes
+Request of 2026-12-09, after the 0.17.0 release:
 the codebase holds an enormous amount of code. Go through all of it piece
 by piece and ask, for each part, whether it is solved too complicatedly,
 whether it is over-engineered, and whether less complex code that is
 easier to understand, easier to read and cleaner would solve it too,
 with less code in the end. Look at the architecture patterns of each
 system and whether they fit, and refactor and clean up where they do not.
-One kind of finding he named in particular: specific architecture and
+One kind of finding is named in particular: specific architecture and
 specific code for cases that, realistically, never need treating. This
 comes after the todos queued now (helper processes, view height, crate
 count).
 
 ## The yardstick
 
-Jakob's guidance from the same night, for reviews and for agents:
+Guidance from the same day, for reviews:
 
 - An edge case that realistically almost never occurs may be ignored on
   purpose when nothing security-critical happens. It may then crash or
@@ -43,8 +43,8 @@ that is also shorter is the aim.
 
 - The order: by crate, by system (launcher, gadget host, runtime, caps,
   storage, settings, windows, updates), or by size.
-- Whether agents scan first and report candidates, with Jakob deciding
-  per candidate, as in the review of 2026-11-24.
+- Whether a first scan reports candidates that are then decided
+  one by one, as in the review of 2026-11-24.
 - How the 63 open todos tagged `simplification` (on 2026-12-09) fold in:
   many are findings of that earlier review that were never done.
 

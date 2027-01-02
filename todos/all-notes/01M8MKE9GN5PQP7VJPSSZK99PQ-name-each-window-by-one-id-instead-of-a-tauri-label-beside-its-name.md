@@ -4,7 +4,7 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification]
+tags: [gpui-rewrite, review-finding, rendering, simplification]
 ---
 # Name each window by one id instead of a Tauri label beside its name
 
@@ -60,12 +60,9 @@ unrelated to the window id but reads like it.
 
 ## To assess
 
-- Does any tool in `../torchsnap-docs` or `../torchsnap-web`, or the
-  maintainer's own scripts, call the control channel with `main`?
+- Does any tool in `../torchsnap-docs` or `../torchsnap-web`, or any local script, call the control channel with `main`?
 
-Found by Opus in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do for the window id. Drop the side proposal on `created`/`counted`: the check found `created_count` read about ten times in `shell/registry_tests.rs` and in the launcher tests, not only the update window's two.
-- Check the maintainer's own scripts for `main` or `devtools` before the change.
+- Check local scripts for `main` or `devtools` before the change.

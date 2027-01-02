@@ -8,13 +8,13 @@ tags: [concurrency, capabilities, gpui-rewrite]
 ---
 # Run gadget SQL in a helper process so a statement can be stopped for good
 
-Each gadget's SQL connection lives on a thread of its own, `torchsnap-sql`. When a statement outlasts the call deadline, the host gives it up: the call traps, which counts as a crash of the gadget (ADR 0115), but the thread keeps running until SQLite returns, because a thread cannot be killed safely. A process can. Running each gadget's SQL in a helper process lets the host stop a runaway statement for good with SIGKILL. Jakob chose this route on 2026-11-23 (asqr 01M83THQCK1FW9HY2X2JQMXS3Z) over bounded ports of `trim`, `unhex` and `json_patch`, which are ruled out; the merged SQL rules stay as decided. He decided the design on 2026-11-23 (Decisions below). The generic helper mechanism of ADR 63 (`torchsnap_base::helper`, with the compile helper as its first kind) is in place, so this work adds SQL as its second kind; *The SQL kind in the generic mechanism* below says what that changes in the design.
+Each gadget's SQL connection lives on a thread of its own, `torchsnap-sql`. When a statement outlasts the call deadline, the host gives it up: the call traps, which counts as a crash of the gadget (ADR 0115), but the thread keeps running until SQLite returns, because a thread cannot be killed safely. A process can. Running each gadget's SQL in a helper process lets the host stop a runaway statement for good with SIGKILL. Decided on 2026-11-23: this route, not bounded ports of `trim`, `unhex` and `json_patch`, which are ruled out; the merged SQL rules stay as decided. The design is decided too (Decisions below). The generic helper mechanism of ADR 63 (`torchsnap_base::helper`, with the compile helper as its first kind) is in place, so this work adds SQL as its second kind; *The SQL kind in the generic mechanism* below says what that changes in the design.
 
 ## Problem
 
 Measured tails of one call on 16 MiB values (debug build with SQLite at opt-level 1, Apple M4 Pro): `trim` about 100 h, `unhex` about 11.6 h, `json_patch` about 8 h (the measured points, 162 ms at 64 KiB and 691 ms at 128 KiB, put it nearer 3 h), `instr` and `replace` about 22 min, `like`/`glob` about 14 min (ADR 0045). SQLite checks the progress handler and an interrupt only at loop ends and row returns, so one long instruction cannot be stopped, and a statement of 16 384 instructions can chain thousands of such calls.
 
-While a given-up worker runs it holds one core, up to the 128 MiB of its connection (`crates/torchsnap-storage/src/guest_sql/alloc.rs`), possibly the write lock, and sorter spills and temp tables on disk. The gadget's database does not open again until it ends: turning the gadget on fails with "the gadget's previous SQL statement is still ending" (`crates/torchsnap-gadget-services/src/caps/sql_storage.rs`), shown as a card note by sqlrules commit 6. The app and other gadgets are not affected.
+While a given-up worker runs it holds one core, up to the 128 MiB of its connection (`crates/torchsnap-storage/src/guest_sql/alloc.rs`), possibly the write lock, and sorter spills and temp tables on disk. The gadget's database does not open again until it ends: turning the gadget on fails with "the gadget's previous SQL statement is still ending" (`crates/torchsnap-gadget-services/src/caps/sql_storage.rs`), shown as a card note. The app and other gadgets are not affected.
 
 ## Today's seam
 
@@ -113,7 +113,7 @@ kind"). For SQL that means:
 
 ## Plan and size
 
-Builds on the merged SQL rules (commit bdb6e291; commit 2 moves code out of `guest_sql`). About 8 commits, an estimated +2 500 / -900 lines with tests:
+Builds on the merged SQL rules (commit bdb6e291). About 8 commits, an estimated +2 500 / -900 lines with tests:
 
 The generic mechanism took over the framing and codec, the start, handshake, kill and reap, and the packaging apart from the table row. The size below predates that and is a loose upper bound.
 
@@ -121,7 +121,7 @@ The generic mechanism took over the framing and codec, the start, handshake, kil
 2. `GuestDatabase` as a client of `Supervisor<Sql>`: give-up by kill, test helpers through `Program::test_binary`; worker thread, `GivenUpWorkers` and the host note removed; the app process stops installing the per-owner allocator (L).
 3. Helper stderr into the console; an unexpected exit traps and counts as a crash (M).
 4. Quit and turn-off: close all helpers at once, kill at turn-off (S to M).
-5. Docs: a new ADR amending ADR 0045, which holds the SQL bounds and the given-up rule (the numbers 0118, 0119, 0080 and 0046 this step first named are gone since the ADR consolidation of 2026-12-05); the docs site's imports page (https://docs.torchsnap.app/development/interfaces/imports/#time-and-memory-limits) on given-up statements; CHANGELOG; torchsnap-docs note on `next`; delete this todo (M).
+5. Docs: a new ADR amending ADR 0045, which holds the SQL bounds and the given-up rule; the docs site's imports page (https://docs.torchsnap.app/development/interfaces/imports/#time-and-memory-limits) on given-up statements; CHANGELOG; torchsnap-docs note on `next`; delete this todo (M).
 
 ## Risks
 
@@ -131,13 +131,13 @@ The update swap under a running app (handshake, needs a test); notarizing the ne
 
 Not part of this work: `sqlite3_hard_heap_limit64` per helper instead of the per-owner allocator (its refusal count, which tells the budget's NOMEM from SQLite's "too large", needs a replacement first); `PRAGMA case_sensitive_like` allowed again, since only the gadget's own connection would see the flag; a memory backstop for the whole helper via `proc_pid_rusage`; a sandbox profile that confines the helper to the gadget's `sql/` directory and the temp directory.
 
-## Decisions (Jakob, 2026-11-23, asqr 01M83W43CEN6D2BC8RKEEAJHWA)
+## Decisions (2026-11-23)
 
-1. Design A: one helper per gadget instance, own executable (now `torchsnap-helper-sql`, renamed on 2026-12-09 so every helper crate shares the prefix).
+1. Design A: one helper per gadget instance, own executable (`torchsnap-helper-sql`, so that every helper crate shares the prefix).
 2. Turn-off: the host kills the helper at once.
-3. A helper crash traps and turns the gadget off, with the log record and the error text shown in Settings (Jakob: "mit log und fehler text in settings"), so the Gadgets page tells the user why the gadget went off. The general rule for crashes came later and covers a helper crash too: the gadget starts again, and its fourth crash within an hour turns it off (ADR 0115, ADR 0129).
+3. A helper crash traps and turns the gadget off, with the log record and the error text shown in Settings, so the Gadgets page tells the user why the gadget went off. The general rule for crashes came later and covers a helper crash too: the gadget starts again, and its fourth crash within an hour turns it off (ADR 0115, ADR 0129).
 4. Crate: a new workspace crate, `torchsnap-helper-sql`.
 5. Encoding: serde with postcard, after the licence check of the exact versions.
-6. When: the next round, after everything on the current list (round 7 of the GPUI rewrite) is done. Jakob, verbatim: "horizon ist nicht someday, sondern wenn wir alles was wir aktuell noch in der liste der abzuarbeitenden dingen haben abgearbeitet haben. also quasi für die nächste runde, die wir dann planen".
+6. When: the next round of work, after everything on the list of the GPUI rewrite at that time is done. The horizon is therefore `next`, not `someday`.
 
 

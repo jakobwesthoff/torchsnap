@@ -10,10 +10,10 @@ tags: [gpui-rewrite]
 The windows in torchsnap-app have more code than the whole UI library
 (2026-11-24, production lines): launcher 5 950, settings 4 527, console
 1 885, welcome 849, update 609; together 16 756 against torchsnap-ui's
-14 412. Jakob: plugging UI components together should not take that much;
+14 412. Plugging UI components together should not take that much;
 the windows hold much state and repeat much that belongs in one reusable
-place. The review split each window into rendering, state and glue and
-found the repeated patterns below. This todo holds the part that is not
+place. Splitting each window into rendering, state and glue shows the
+repeated patterns below. This todo holds the part that is not
 done yet.
 
 ## Done (2026-11-25)
@@ -34,7 +34,7 @@ done yet.
   and others) and `crates/torchsnap-app/src/views/`; `shared/gadget_view`
   is gone (`402b0aae2`).
 
-## Remaining (sizes are the review's estimates)
+## Remaining (sizes are estimates)
 
 - Declarative General and Developer settings pages (300 to 400 lines,
   M). `host_pages.rs` already does Appearance, Frecency and Website
@@ -57,7 +57,7 @@ done yet.
   words), the `install_fixture` and `AppState` setup that the welcome
   and settings screenshot tests repeat (about 40 test lines).
   `PlatformKeySource::new` is built from the same three parts in `windows/welcome/mod.rs`, `windows/settings/pages/general.rs` and `windows/settings/pages/gadget.rs`. A constructor `PlatformKeySource::from_app(cx)` in `shell/key_source.rs` covers all three.
-- The launcher: `Launcher` in `windows/launcher/mod.rs` has many fields. No window-scoped model is needed for them. The cuts below each land alone, and in this order no code moves twice (cleanup review of 2026-12-26, read in the code and not tried):
+- The launcher: `Launcher` in `windows/launcher/mod.rs` has many fields. No window-scoped model is needed for them. The cuts below each land alone, and in this order no code moves twice (2026-12-26, read in the code and not tried):
   1. [Let the launcher hand its footer to the hint bar without the wrapper types in between](01M8MKVKPB3BWZ7MTC74X5MQA7-let-the-launcher-hand-its-footer-to-the-hint-bar-without-the-wrapper.md)
   2. [Queue a view's picture decodes in the launcher instead of submitting all and retrying the refused ones](01M8MJX446KM1Q6S9Y1Q6HCPDY-queue-a-views-picture-decodes-in-the-launcher-instead-of-submitting-all.md), whose first step moves the row icons out of `Launcher`
   3. Decide [Draw the search results with the list a view uses instead of a second list in the launcher](01M8MJRXH62MK9KF5P6TZDMYJQ-draw-the-search-results-with-the-list-a-view-uses-instead-of-a-second.md), then [Fit the launcher's page and ask for its icons where the content changes instead of in an observer of itself](01M8MKNRQ2A08BPF4Z5XPCK7E8-fit-the-launchers-page-and-ask-for-its-icons-where-the-content-changes.md)
@@ -67,11 +67,11 @@ done yet.
 
 ## Decisions
 
-- 2026-11-24, Jakob: make welcome and update lean in the next round.
+- 2026-11-24: make welcome and update lean in the next round.
   Done on 2026-11-25.
-- 2026-11-24, lead: the launcher model comes after the layout fixes of the launcher card chain. No such model is planned any more (2026-12-26, see "Remaining").
-- 2026-11-24, Jakob: split `shared/gadget_view` (done, see above) into separate files and structure components more finely in general, not one file per component. He prefers smaller files over very large ones, as a preference and not a fixed rule: split a file where that makes semantic or architectural sense; a long file is often a sign that the architecture wants a refactor, which is then done when it makes the code better; never split only to make files smaller.
-- 2026-11-25, lead: take the shared `Section` and `SwitchRow` look in the
+- 2026-11-24: the launcher model comes after the layout fixes of the launcher card chain. No such model is planned any more (2026-12-26, see "Remaining").
+- 2026-11-24: split `shared/gadget_view` (done, see above) into separate files and structure components more finely in general, not one file per component. Smaller files are preferred over very large ones, as a preference and not a fixed rule: split a file where that makes semantic or architectural sense; a long file is often a sign that the architecture wants a refactor, which is then done when it makes the code better; never split only to make files smaller.
+- 2026-11-25: take the shared `Section` and `SwitchRow` look in the
   welcome choices card instead of bending the shared component to the old
   card; text in the type scale takes the scale's line height.
 

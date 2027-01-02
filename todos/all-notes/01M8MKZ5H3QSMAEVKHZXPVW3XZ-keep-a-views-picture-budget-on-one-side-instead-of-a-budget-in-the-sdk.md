@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, api-design]
+tags: [gpui-rewrite, review-finding, simplification, api-design]
 ---
 # Keep a view's picture budget on one side instead of a budget in the SDK and a re-ask protocol in the host
 
@@ -40,14 +40,12 @@ Medium. The risk is the loss named above: it has to be tried with the emoji pick
 - Does any bundled view come near the budget today? If none does, the overrun is a third-party case and the refusal with a record is in line with how a tree over the node cap is treated (commit `e4f026c6`: refused, not run again with a smaller excerpt).
 - Is a placeholder that stays until the next tree acceptable? If not, this todo is dropped and the re-ask stays.
 
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: refine. Effort: medium.
-- Holds (line numbers drifted, `lane_sessions.rs` is being edited). The check found a gap today: `ImageStore` holds package files as `ImageSource` entries that never enter `missing`, so a package picture that did not fit stays a placeholder without a re-ask. Whatever the redesign, that case needs an answer.
-- Take host-only with the minimal feedback the todo itself names (keys not kept, no lengths, no extra call). Try the emoji picker and a large-picture view before removing the re-ask. After 01M8MK88AG and the image-key work.
+- Holds (line numbers drifted). The check found a gap today: `ImageStore` holds package files as `ImageSource` entries that never enter `missing`, so a package picture that did not fit stays a placeholder without a re-ask. Whatever the redesign, that case needs an answer.
+- Take host-only with the minimal feedback the todo itself names (keys not kept, no lengths, no extra call). Try the emoji picker and a large-picture view before removing the re-ask. After 01M8MK88AGE68RV069J55SKQV4-drop-the-content-hashing-that-lets-two-image-keys-of-a-view-share-one.md and the image-key work.
 
 ## Relations
 
 - Relates to: [Drop the content hashing that lets two image keys of a view share one buffer](01M8MK88AGE68RV069J55SKQV4-drop-the-content-hashing-that-lets-two-image-keys-of-a-view-share-one.md)
-
-Found by Fable in the review of 2026-11-29 (simplification).

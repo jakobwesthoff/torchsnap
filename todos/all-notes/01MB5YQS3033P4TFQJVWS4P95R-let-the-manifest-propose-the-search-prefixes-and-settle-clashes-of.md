@@ -8,7 +8,7 @@ tags: [ux, api-design, config]
 ---
 # Let the manifest propose the search prefixes and settle clashes of prefixes and shortcuts together
 
-A gadget names its search prefixes, such as `=` for the calculator, in its code, so the host learns them only once the gadget runs. Two reviewers of the ADRs proposed on 2026-12-31 that the manifest names them instead. That belongs into the same discussion as letting the user change prefixes, and the same questions come up for the keyboard shortcuts that open a gadget: what happens when two gadgets want the same one, and how the user changes it. The manifest part changes the gadget API, so it has to be settled before 1.0.
+A gadget names its search prefixes, such as `=` for the calculator, in its code, so the host learns them only once the gadget runs. A proposal of 2026-12-31 is that the manifest names them instead. That belongs into the same discussion as letting the user change prefixes, and the same questions come up for the keyboard shortcuts that open a gadget: what happens when two gadgets want the same one, and how the user changes it. The manifest part changes the gadget API, so it has to be settled before 1.0.
 
 ## Today
 

@@ -4,11 +4,11 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
+tags: [gpui-rewrite, review-finding, testing]
 ---
 # Delete the tests that restate what the compiler already guarantees
 
-Two small groups of tests cannot fail unless the language breaks. In the `caps` and `network` modules of `torchsnap-gadget-services`, a handful of tests build a struct literal or call a constructor and assert that its fields hold what was just written into them. In the gadget SDK, a test per host module lists every case of an error enum twice to show that a macro maps each case to the case of the same name, which the macro does by using one identifier for both sides. One more test is gated so that no test run ever compiles it. The first review found ten such tests in `torchsnap-caps`; `faf1a9ae9` removed most of them together with the `conversions` module when the capabilities took the manifest's permission types, and this todo covers what is left.
+Two small groups of tests cannot fail unless the language breaks. In the `caps` and `network` modules of `torchsnap-gadget-services`, a handful of tests build a struct literal or call a constructor and assert that its fields hold what was just written into them. In the gadget SDK, a test per host module lists every case of an error enum twice to show that a macro maps each case to the case of the same name, which the macro does by using one identifier for both sides. One more test is gated so that no test run ever compiles it.
 
 ## Finding
 
@@ -43,9 +43,7 @@ Small. Test deletions only, no product code.
 
 - Keep one of the SDK tests as the example of how to test a hand-written mirror, or is `wit_error_tests.rs` enough?
 
-Found by Fable in the review of 2026-11-29 (tests). The `torchsnap-caps` `tests.rs` sites were found by Opus in the same review.
+## Assessment (2026-11-30)
 
-## Lead's pre-assessment (2026-11-30)
-
-- Verdict: do. Effort: small. Both reviewers' lists held on 2026-11-30; keep `cap_request_is_send_and_sync` and the `Display` text tests. The `torchsnap-caps` tests of `conversions_tests.rs` that the second reviewer listed went with `faf1a9ae9`.
-- `a_release_build_has_no_checkout_place` also goes with 01M8MK7G03; do whichever lands first.
+- Verdict: do. Effort: small. Both lists held on 2026-11-30; keep `cap_request_is_send_and_sync` and the `Display` text tests.
+- `a_release_build_has_no_checkout_place` also goes with 01M8MK7G032REYY6MHD2GC2REH-replace-the-release-profile-clippy-pass-with-a-pass-that-shares-the.md; do whichever lands first.

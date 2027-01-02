@@ -11,7 +11,7 @@ The Emoji Picker lists every emoji of its bundled emojibase data, including ones
 
 ## Decision
 
-The host checks the system's emoji font, and the picker leaves out what the font cannot draw (Jakob, 2026-12-14). Rejected: a fixed newest emoji version in the gadget, and shipping data no newer than the oldest supported macOS.
+The host checks the system's emoji font, and the picker leaves out what the font cannot draw (decided 2026-12-14). Rejected: a fixed newest emoji version in the gadget, and shipping data no newer than the oldest supported macOS.
 
 ## Facts
 

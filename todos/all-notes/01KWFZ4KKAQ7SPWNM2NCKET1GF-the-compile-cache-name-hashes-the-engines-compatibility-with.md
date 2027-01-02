@@ -28,6 +28,6 @@ over `blake3::Hasher`, when the code that names the cache changes anyway.
 
 ## Revisit when
 
-The engine hash code changes for another reason. Its move into the
-compile helper (ADR 63) kept `DefaultHasher`; reconsider at the next
+The engine hash code changes for another reason. The code in the
+compile helper (ADR 63) uses `DefaultHasher`; reconsider at the next
 sweep.

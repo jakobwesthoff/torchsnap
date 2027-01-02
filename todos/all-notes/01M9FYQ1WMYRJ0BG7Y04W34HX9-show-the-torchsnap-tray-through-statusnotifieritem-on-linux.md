@@ -21,8 +21,8 @@ A tray through StatusNotifierItem for desktops that show it: KDE Plasma natively
 
 ## Decisions
 
-- 2026-12-10, Jakob: the first Linux release has no tray, and the StatusNotifierItem tray is step 2 of the port, with KDE Plasma and XFCE.
-- 2026-12-26, Jakob: the Linux betas from 0.18.0-beta.2 count as that release, so step 2 can start.
+- Decided 2026-12-10: the first Linux release has no tray, and the StatusNotifierItem tray is step 2 of the port, with KDE Plasma and XFCE.
+- Decided 2026-12-26: the Linux betas from 0.18.0-beta.2 count as that release, so step 2 can start.
 
 ## Open questions
 

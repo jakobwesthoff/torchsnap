@@ -8,7 +8,7 @@ tags: [gpui-rewrite, security]
 ---
 # Show images from a gadget's own files once a capability writes them
 
-Deferred while planning step U5 of the gadget UI plan, large collections, the grid and the detail pane in launcher views (2026-11-20). The gadget UI architecture (section 9.7) lists four image sources for gadget views; the fourth is the gadget's own `files/` root, read by the host after canonicalising and a containment check, never `sql/`, frecency or settings. Step U5 does not build it: no capability lets a WASM gadget write files, and no bundled or third-party gadget can put a picture there, so the source would be unreachable.
+Deferred while planning large collections, the grid and the detail pane in launcher views (2026-11-20). The gadget UI architecture (section 9.7) lists four image sources for gadget views; the fourth is the gadget's own `files/` root, read by the host after canonicalising and a containment check, never `sql/`, frecency or settings. Those launcher views do not include it: no capability lets a WASM gadget write files, and no bundled or third-party gadget can put a picture there, so the source would be unreachable.
 
 ## Goal
 
@@ -26,7 +26,7 @@ Refused: a symlink inside `files/`, a path that reaches `sql/storage.sqlite3` th
 
 ## Decisions
 
-- 2026-11-20, rewrite lead: the file source and the `files/` root are not built in step U5, since nothing can write files there. U5's ADR (ADR 0048, "Draw large collections, grids, details and images in launcher views", renumbered by the consolidation of 2026-12-05) names the source as deferred until a capability writes gadget files.
+- Decided 2026-11-20: the file source and the `files/` root are not built with these launcher views, since nothing can write files there. ADR 0048, "Draw large collections, grids, details and images in launcher views", names the source as deferred until a capability writes gadget files.
 
 ## Revisit when
 

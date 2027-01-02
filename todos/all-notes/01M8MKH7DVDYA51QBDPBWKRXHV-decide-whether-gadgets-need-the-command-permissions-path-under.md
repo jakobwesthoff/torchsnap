@@ -4,11 +4,11 @@ kind: investigation
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-2026-11-29, security, capabilities]
+tags: [gpui-rewrite, security, capabilities]
 ---
 # Decide whether gadgets need the command permission's path-under arguments and per-rule limits
 
-The simplification review of 2026-11-29 proposed cutting the `[[permissions.command]]` model down to a binary and its argv. Jakob decided on 2026-11-30 to keep the model, including the working directory (`cwd`), environment (`env`) and stdin, since gadgets may want them later. He is not sure about two features: the `path-under` argument constraint and the per-rule limits. This todo explains both so a later session can start from the code and decide whether they stay, shrink or go.
+A proposal of 2026-11-29 was to cut the `[[permissions.command]]` model down to a binary and its argv. Decided on 2026-11-30: keep the model, including the working directory (`cwd`), environment (`env`) and stdin, since gadgets may want them later. Open are two features: the `path-under` argument constraint and the per-rule limits. This todo explains both so a later session can start from the code and decide whether they stay, shrink or go.
 
 ## What `path-under` is
 
@@ -23,7 +23,7 @@ The checks that guard it:
 - Call time (`command/mod.rs`, around the `path_under_arguments` loop): the path the call passes must not lie in or contain those writable areas either, checked by `WritableAreas::deny_touching`.
 - Install review: the rule is shown, and `any-string` positions are marked "Any arguments".
 
-The reason for the writable-area checks: a file the gadget wrote must not reach a program as configuration (a `.git/config`, a dotfile), because that would turn a harmless command into one that runs gadget-chosen code. The same checks exist for `cwd` and `env`, which is why the review counted them together, about 8 100 lines of code and tests serve the whole model (`command.rs`, since split into `caps/command/`, 1626 plus tests 2999 in the `caps` module of `torchsnap-gadget-services`, `argv_matcher.rs` 401 plus 588, `path_safety.rs` 309 plus 412, the manifest side 814 plus 800, counted 2026-11-29). Nothing bundled uses `path-under`: the only command rule is awake's (`osascript`, one `literal`, one `regex`).
+The reason for the writable-area checks: a file the gadget wrote must not reach a program as configuration (a `.git/config`, a dotfile), because that would turn a harmless command into one that runs gadget-chosen code. The same checks exist for `cwd` and `env`, which is why they are counted together, about 8 100 lines of code and tests serve the whole model (`command.rs`, since split into `caps/command/`, 1626 plus tests 2999 in the `caps` module of `torchsnap-gadget-services`, `argv_matcher.rs` 401 plus 588, `path_safety.rs` 309 plus 412, the manifest side 814 plus 800, counted 2026-11-29). Nothing bundled uses `path-under`: the only command rule is awake's (`osascript`, one `literal`, one `regex`).
 
 ## What the per-rule limits are
 
@@ -50,7 +50,7 @@ For a `path-under` argument the matcher resolves the path and drops the result. 
 
 ## Decisions
 
-- Jakob, asqr round 95, 2026-11-30: keep the command permission as it is for now; `cwd`, `env` and stdin stay since gadgets may want them. `path-under` and the per-rule limits are to be discussed in a later session, as he is unsure what `path-under` is, whether it is useful and whether it is risky.
+- Decided (2026-11-30): keep the command permission as it is for now; `cwd`, `env` and stdin stay since gadgets may want them. `path-under` and the per-rule limits are to be discussed in a later session, as it is unclear what `path-under` is, whether it is useful and whether it is risky.
 
 ## Relations
 

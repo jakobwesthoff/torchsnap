@@ -7,7 +7,7 @@ tags: [linux]
 ---
 # Read where a downloaded archive came from on Linux
 
-The install review shows where a picked archive was downloaded from, through the platform service `Downloads` of `torchsnap-platform`. Only macOS implements it (`crates/torchsnap-platform/src/macos/downloads.rs`); on Linux it answers `PlatformError::Unsupported` and the review shows no download line. Decided by Jakob on 2026-12-12 as a later step.
+The install review shows where a picked archive was downloaded from, through the platform service `Downloads` of `torchsnap-platform`. Only macOS implements it (`crates/torchsnap-platform/src/macos/downloads.rs`); on Linux it answers `PlatformError::Unsupported` and the review shows no download line. Decided on 2026-12-12: a later step.
 
 ## Goal
 

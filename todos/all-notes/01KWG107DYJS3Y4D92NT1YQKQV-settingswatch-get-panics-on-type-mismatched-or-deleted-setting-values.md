@@ -32,9 +32,7 @@ Values reach the watch channels afterwards through
 `crates/torchsnap-base/src/settings/store.rs`,
 which announces `entries.get(key).cloned().unwrap_or(Value::Null)`. A key that is
 gone is therefore announced as `Null`, and a key holding a value of
-the wrong type is announced as that value. The old
-`unwrap_or(Null)` in `dispatch.rs` no longer exists, but the `Null`
-now comes from the store's `notify`.
+the wrong type is announced as that value.
 
 Either value makes every later `get()` panic. `changed()` and
 `blocking_changed()` (`notifier.rs:56-70`) call `get()`, so they

@@ -4,7 +4,7 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification]
+tags: [gpui-rewrite, review-finding, rendering, simplification]
 ---
 # Let the tray run the app's actions instead of a second command table with its own handlers
 
@@ -35,10 +35,8 @@ Small. `tray_tests.rs` (513 lines) asserts on `TrayAction`; it would assert on d
 
 - Does `App::dispatch_action` reach the app-level handlers while no window is open, which is the tray's normal case? If not, the tray calls the handler functions of `actions.rs` directly, still from one table.
 
-Found by Fable in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Open from the todo, still unanswered by the code: whether `App::dispatch_action` reaches the app-level handlers with no window open. Check it first; if not, the tray calls the handler functions from the same list.
-- Show in Dock stays (Jakob, asqr round 96, 2026-11-30), so `dock::Command` stays and this does not shrink.
+- Show in Dock stays (decided 2026-11-30), so `dock::Command` stays and this does not shrink.

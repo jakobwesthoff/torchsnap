@@ -4,13 +4,13 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, memory]
+tags: [gpui-rewrite, review-finding, rendering, simplification, memory]
 ---
 # Drop the content hashing that lets two image keys of a view share one buffer
 
 When a view call brings image bytes, the runtime's intake hashes every new buffer with blake3 and looks it up in a per-session index of weak pointers, so that the same picture sent under two different keys, or sent as a key and also named as a package file, is held once. Since a key now names one picture for a whole session and a resend is recognised by the key, the index serves only that double-send case. The launcher hashes the same bytes a second time for its decode cache.
 
-**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion first (2026-12-06).
 
 ## Finding
 
@@ -33,37 +33,34 @@ Remove `content`, `shared`, `Hasher` and `with_hasher`. A new key's buffer is ha
 
 What it loses: two keys with equal bytes count twice against the session's budget, and the launcher decodes them once anyway, as its cache goes by content.
 
-If the launcher's cache should not hash either, that is a second question: within a view session `(session, ImageSource)` now identifies the bytes, so the digest is needed only for a search's inline view, whose answers bring the same picture in new buffers. I leave that out here because the cache's worth was measured for the inline case (asqr round 83).
+If the launcher's cache should not hash either, that is a second question: within a view session `(session, ImageSource)` now identifies the bytes, so the digest is needed only for a search's inline view, whose answers bring the same picture in new buffers. That is left out here because the cache's worth was measured for the inline case.
 
 ## Effort and risk
 
-Small. `view_images_tests.rs` loses the sharing and collision tests. The image key rule change that was uncommitted on 2026-11-29 has landed (`95919f6ab`), so this can start.
+Small. `view_images_tests.rs` loses the sharing and collision tests. The image key rule it builds on is in (`95919f6ab`), so this can start.
 
 ## To assess
 
 - Is there a gadget, bundled or planned, that sends one picture under several keys on purpose (a thumbnail grid with repeats)? Then the sharing has a user and stays.
 - Should the session-held package files (`held`) and the keys count against one budget as today? Unchanged by this.
 
-Found by Fable in the review of 2026-11-29 (rendering).
+## Keys that share a picture
 
-## Also found by Opus
-
-I read the intake on my own before this todo landed and first judged
-the index worth keeping for one case, the same picture held twice under
+The one case for keeping the index is the same picture held twice under
 two keys. No bundled gadget sends `ImageSource::Key` images (`rg
 'ImageSource::Key' gadgets/app-torchsnap-*/src` finds nothing): the
 clipboard history shows its stored pictures with `ImageSource::Blob`,
-for which the host takes no bytes. I agree with the proposal.
+for which the host takes no bytes.
 
-What I would keep from the index's job, if anything: the byte-for-byte
+Worth keeping from the index's job, if anything: the byte-for-byte
 comparison in `sent` that tells a resend from "other bytes under a known
 key" (`ImageIntake`, where a call's images are taken up). It needs no hash, as the slice comparison
 checks the length first. One thing to add to the assessment: a package
 file and a key with equal bytes (the `shared` call for package files) is
-the second case the index merges; I found no gadget that does that either.
+the second case the index merges; no gadget was found that does that either.
 
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds; no bundled gadget sends `ImageSource::Key`. Keep the byte comparison in `sent`, as Opus says.
-- The image-key correction in `view_images.rs` that this waited for has landed (`95919f6ab`).
+- Holds; no bundled gadget sends `ImageSource::Key`. Keep the byte comparison in `sent`, as described above.
+- The image-key correction in `view_images.rs` that this needs is in (`95919f6ab`).

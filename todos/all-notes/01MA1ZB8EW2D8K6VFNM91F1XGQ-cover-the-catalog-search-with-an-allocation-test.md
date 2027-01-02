@@ -18,7 +18,7 @@ does for the console filter.
 `GadgetHost::search_catalogs_static` in
 `crates/torchsnap-gadget-host/src/lib.rs` runs on every keystroke without
 a prefix. A measurement on 2026-12-17 over an app launcher catalog of 240
-apps, one release build on the Linux development machine, counted 58
+apps, one release build on a Linux machine, counted 58
 allocations for a query with one hit (`Safari`) and 2337 for one with
 176 hits (`s`). These counts were taken while each hit's texts and actions were copied into
 its result. Since `25eb87450` and `b56ff291b` a hit points into the published

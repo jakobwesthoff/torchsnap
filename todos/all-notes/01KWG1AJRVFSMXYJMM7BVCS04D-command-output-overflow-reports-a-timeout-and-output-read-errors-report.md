@@ -6,7 +6,7 @@ tags: [capabilities]
 ---
 # Command output overflow reports a timeout, and output read errors report success
 
-The output path of `run_child_with_caps` and `read_capped` sends the wrong signal in two ways. Overflow does not stop the child, so it surfaces as a timeout. Read errors surface as a successful run with empty output. (A third finding, partial output collected on timeout and thrown away, is gone: since `92273751` the reader tasks are aborted on timeout, not awaited.)
+The output path of `run_child_with_caps` and `read_capped` sends the wrong signal in two ways. Overflow does not stop the child, so it surfaces as a timeout. Read errors surface as a successful run with empty output.
 
 ## Problem
 Read in the code, not reproduced. Checked at `6206bf4c` on 2026-11-24 and again at HEAD on 2026-12-05.
@@ -36,8 +36,7 @@ Two related defects in the output path of
    the gadget observes a successful command with empty output and no
    hint of trouble.
 
-The vestigial third tuple element of `read_capped` was removed: the
-output now goes into a shared `Captured` buffer (`Captured` in `command/child.rs`).
+The output goes into a shared `Captured` buffer (`Captured` in `command/child.rs`).
 
 ## Impact
 Gadgets get wrong signals. Over-producing commands surface as

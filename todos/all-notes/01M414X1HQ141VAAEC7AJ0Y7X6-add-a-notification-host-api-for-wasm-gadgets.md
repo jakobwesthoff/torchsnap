@@ -8,7 +8,7 @@ tags: [api-design, macos]
 ---
 # Add a notification host API for WASM gadgets
 
-A WIT import that lets a WASM gadget post a desktop notification. It is deferred from the native keep-awake work (`docs/research/native-keep-awake.md`, section 9), which ships without an end-of-session notice. The user decided on 2026-10-03 that this API is evaluated separately, so it is parked on purpose.
+A WIT import that lets a WASM gadget post a desktop notification. It is deferred from the native keep-awake work (`docs/research/native-keep-awake.md`, section 9), which ships without an end-of-session notice. Decided on 2026-10-03: this API is evaluated separately, so it is parked on purpose.
 
 ## Use case
 
@@ -21,8 +21,7 @@ stop or quit.
 
 ## What the gadget runtime offers today
 
-Checked on 2026-11-20, the async step of the
-GPUI rewrite's gadget plan:
+Checked on 2026-11-20:
 
 - The world `gadget` (`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`,
   checked again 2026-12-31) imports `logging`, `blobs`, `image-types`,
@@ -36,7 +35,7 @@ GPUI rewrite's gadget plan:
   a notification interface; `ui-host` has a `notify` function, which only
   queues a message for the gadget's own sessions.
 - No `Cargo.toml` of the four host crates has a notification dependency.
-- Gadget code runs when the host calls one of its exports. Since R3 that
+- Gadget code runs when the host calls one of its exports. That
   includes `gadget-events.update`, which the host also calls when a
   request the gadget started finishes or a timer it subscribed to fires
   (ADR 0044). A gadget can wait in a task with
@@ -46,7 +45,7 @@ GPUI rewrite's gadget plan:
 
 ## The timing problem
 
-Discussed with the user on 2026-10-03, before R3. A `notification`
+Discussed on 2026-10-03, before gadgets had tasks and timers. A `notification`
 import by itself is no problem, since a gadget calling a host function
 is not a push in the sense of the removed `messaging` interface (ADR 0047). The difficulty for the awake use
 case was when to call it: the session deadline fires while none of the
@@ -67,7 +66,7 @@ Three ways were discussed then:
   notifications.
 - **(c) Expiry export.** A new guest export such as `on-lock-expired`.
 
-R3 adds a fourth that makes (a) and (c) unnecessary: the gadget starts a
+Tasks and timers (ADR 0044) add a fourth that makes (a) and (c) unnecessary: the gadget starts a
 task that sleeps until the session deadline (or a timer), and its
 `update` then checks the lock and calls `notify`. Whether a sleep that
 spans a system sleep ends on time is not checked. Preferred route now: a
@@ -88,7 +87,7 @@ that.
 
 ## Decisions
 
-- 2026-10-03, user: the native keep-awake work ships without an end-of-session notice, and this API is evaluated separately.
+- 2026-10-03: the native keep-awake work ships without an end-of-session notice, and this API is evaluated separately.
 
 A failed gadget enable shows in Settings (ADR 0012) but raises no toast or notification. That would be host UI, not a gadget API, but it would share the host side with this API.
 

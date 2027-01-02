@@ -21,11 +21,11 @@ against the query. The App Launcher gadget publishes every installed
 application as its catalog, so the largest catalog is already the kind this
 todo worried about.
 
-Step R4 of the gadget API rebuild (WASM gadgets publish their catalog
-instead of answering `entries()` per keystroke, step R4 plan) keeps this synchronous match, now over the
-published lists. A WASM gadget's catalog holds up to 20,000 entries
-(ADR 105). Its
-plan names the match cost per keystroke as unmeasured (risk 1). A
+The gadget API rebuild (WASM gadgets publish their catalog instead of
+answering `entries()` per keystroke) keeps this synchronous match, now over
+the published lists. A WASM gadget's catalog holds up to 20,000 entries
+(ADR 105). The match cost
+per keystroke was named as an unmeasured risk of that design. A
 long-lived `Nucleo<T>` fed on publish would fit that model: entries are
 injected when a gadget publishes, not re-read per query.
 
@@ -34,7 +34,7 @@ injected when a gadget publishes, not re-read per query.
 When keystroke-to-result latency becomes noticeable, or a measurement
 shows that the per-keystroke match over the app launcher's catalog costs
 more than a frame. Measured in-process on 2026-12-17, release build on
-the Linux development machine, one `search_catalogs_static` over an app
+a Linux machine, one `search_catalogs_static` over an app
 launcher catalog of 240 apps with keywords: 64 µs median for `Safari`,
 198 µs for `set` (54 hits), 418 µs for `s` (176 hits), with
 `ui::Matcher` and the shared catalog slice; a frame is 16 ms.

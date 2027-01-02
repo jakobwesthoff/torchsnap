@@ -4,11 +4,11 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification]
+tags: [gpui-rewrite, review-finding, simplification]
 ---
 # Give a shared prefix to the gadget loaded first instead of the one that started first
 
-Found in the simplification review of 2026-11-29. When two running gadgets claim the same prefix and neither ships with the app, the host gives the prefix to the one that started first. Tracking that order takes a process-wide counter, two atomics per slot and a reservation step at launch, so that the order does not depend on which `enable()` returns first. A fixed rank (bundled first, then the loader's order) would decide the same tie without any runtime state.
+When two running gadgets claim the same prefix and neither ships with the app, the host gives the prefix to the one that started first. Tracking that order takes a process-wide counter, two atomics per slot and a reservation step at launch, so that the order does not depend on which `enable()` returns first. A fixed rank (bundled first, then the loader's order) would decide the same tie without any runtime state.
 
 ## Finding
 
@@ -36,15 +36,13 @@ Small. Check the prefix tests in `crates/torchsnap-gadget-host`, the Settings pr
 
 ## To assess
 
-- Is "the one that started first" a rule Jakob wants for users, or only the way it happened to be built?
+- Is "the one that started first" a rule wanted for users, or only the way it happened to be built?
 - Fixed rank by loader order, or refuse the clash at install?
 - Is the loader's order stable enough to be a rule (alphabetical by id, bundled first)? Check the loader in `crates/torchsnap-gadget-host/src/gadget_loader.rs` or the app's gadget loading.
 
-Found by Opus in the review of 2026-11-29 (simplification).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small. Rule change, but for a case with no third-party gadget yet; Settings shows the owner either way.
 - Holds. More tests touch `start_order` than the four named (`tests.rs` around 591, 741, 831 and `host_services_tests/lifecycle_tests.rs`); they change too.
-- The loader fix 01M8MKZHK7 that this rule's loader order rests on has no todo in the vault any more (2026-12-05). Refusing the clash at install (the alternative) needs every installed manifest in the review; not worth it now.
+- The loader fix that this rule's loader order rests on has no todo in the vault (2026-12-05). Refusing the clash at install (the alternative) needs every installed manifest in the review; not worth it now.
 - Amend ADR 0044 (Prefixes), the guide, the architecture doc and `PrefixClaim::lost_to`.

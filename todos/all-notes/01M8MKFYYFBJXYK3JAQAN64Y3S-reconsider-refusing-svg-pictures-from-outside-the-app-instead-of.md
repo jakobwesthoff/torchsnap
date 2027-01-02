@@ -5,11 +5,11 @@ component: ui
 status: needs-discussion
 horizon: someday
 origin: review
-tags: [gpui-rewrite, review-2026-11-29, rendering, simplification, security]
+tags: [gpui-rewrite, rendering, simplification, security]
 ---
 # Reconsider refusing SVG pictures from outside the app instead of sanitising and bounding them
 
-An icon that a gadget or a website supplies may be an SVG. To draw it safely the app rebuilds the document from an allowlist of 13 elements and bounds its cost with a dozen caps, each derived from how resvg and tiny-skia behave on hostile input. That is 1 130 lines of policy and 1 035 lines of tests in `torchsnap-ui`, for a picture format whose every use here has a plain alternative: a PNG or WebP file, or a Heroicon by name. Refusing SVG from outside the app would keep the protection and remove the policy. Jakob decided on 2026-11-30 to keep the check for now, as he is not sure he wants to give up rendering SVG. This todo keeps the numbers and the idea for the day the question comes back.
+An icon that a gadget or a website supplies may be an SVG. To draw it safely the app rebuilds the document from an allowlist of 13 elements and bounds its cost with a dozen caps, each derived from how resvg and tiny-skia behave on hostile input. That is 1 130 lines of policy and 1 035 lines of tests in `torchsnap-ui`, for a picture format whose every use here has a plain alternative: a PNG or WebP file, or a Heroicon by name. Refusing SVG from outside the app would keep the protection and remove the policy. Decided on 2026-11-30: keep the check for now, as giving up rendering SVG is not settled. This todo keeps the numbers and the idea for the day the question comes back.
 
 ## Finding
 
@@ -43,8 +43,8 @@ Small to medium, mostly deletion. Check `image_tests.rs` (153 mentions of SVG) a
 
 ## Decisions
 
-- Jakob, asqr round 95, 2026-11-30: keep the SVG check and its policy; do not refuse SVG from outside the app now.
-- Jakob, 2026-12-26, with the update to resvg 0.51: the question stays parked and SVG stays allowed.
+- Decided (2026-11-30): keep the SVG check and its policy; do not refuse SVG from outside the app now.
+- 2026-12-26, with the update to resvg 0.51: the question stays parked and SVG stays allowed.
 
 ## Revisit when
 
@@ -53,5 +53,3 @@ The next breaking resvg release after 0.51, or a finding against the policy (a n
 ## Relations
 
 - Relates to: [Ship pre-rendered emblem pictures so the emblem needs no resvg](01M86QP2J3AW11TYPVZKGD2WBS-ship-pre-rendered-emblem-pictures-so-the-emblem-needs-no-resvg.md), with pre-rendered emblems resvg could leave `torchsnap-ui`; on Linux `torchsnap-platform` still draws app icons with it
-
-Found by Fable in the review of 2026-11-29 (rendering).

@@ -3,7 +3,7 @@ title: "Compile the platform fake only where tests use it"
 kind: refactor
 component: platform
 origin: review
-tags: [gpui-rewrite, review-2026-11-29, testing]
+tags: [gpui-rewrite, testing]
 ---
 # Compile the platform fake only where tests use it
 
@@ -20,6 +20,4 @@ Put `pub mod fake` behind a feature of `torchsnap-platform`, enable it in the de
 
 ## Decisions
 
-- Jakob, asqr round 96, 2026-11-30: a test double gets tests only for the rules it takes over from the real code, and `AGENTS.md` says so. That part is done (commit "Test a test double only for the rules it takes over from the real code"); this todo keeps the remaining proposal of the review finding.
-
-Found by Opus in the review of 2026-11-29 (testing).
+- Decided on 2026-11-30: a test double gets tests only for the rules it takes over from the real code, and `AGENTS.md` says so. That part is done (commit "Test a test double only for the rules it takes over from the real code"); this todo keeps the remaining proposal.

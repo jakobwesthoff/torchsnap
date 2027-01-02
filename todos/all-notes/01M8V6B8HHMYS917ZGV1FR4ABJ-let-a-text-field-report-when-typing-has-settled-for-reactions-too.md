@@ -14,7 +14,7 @@ If a reaction ever becomes too expensive to run on every key, a field could emit
 
 ## Decisions
 
-- 2026-12-02, Jakob, asqr round 151: keep this as a todo in case it is needed. Not for the launcher, which must react at once (it already drops a running search when the query changes). The console's text filter is the likely first user, if it stays slow after it was made faster.
+- Decided 2026-12-02: keep this as a todo in case it is needed. Not for the launcher, which must react at once (it already drops a running search when the query changes). The console's text filter is the likely first user, if it stays slow after it was made faster.
 
 ## Revisit when
 

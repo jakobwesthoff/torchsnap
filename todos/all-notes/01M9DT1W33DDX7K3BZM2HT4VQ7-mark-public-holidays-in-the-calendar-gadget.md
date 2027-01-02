@@ -9,13 +9,12 @@ tags: [ux, dependencies]
 ---
 # Mark public holidays in the calendar gadget
 
-Phase 2 of the calendar gadget (`gadgets/app-torchsnap-calendar/`): mark public
+A later addition to the calendar gadget (`gadgets/app-torchsnap-calendar/`): mark public
 holidays in the month grid, for Germany per Bundesland at least, perhaps
-for other countries. On 2026-12-09 two research passes collected where
-such data comes from and which sources could be used. Jakob read the
-summary and parked the matter undecided ("Wir gucken uns das später mal
-irgendwann für das Calendar-Gadget vielleicht an"). Nothing below is
-decided; the recommendations are the lead's.
+for other countries. Where
+such data comes from and which sources could be used was researched on
+2026-12-09. The matter is parked undecided, perhaps to be looked at later
+for the calendar gadget. Nothing below is decided.
 
 ## Where holiday data comes from
 
@@ -52,7 +51,7 @@ Code licence / data licence, checked for the exact version on
 | Nager.Date | network API | repo MIT, the package needs a sponsor key, API terms not read | over 200 countries, subdivisions, English names | active | 0 |
 
 CC-BY-SA and ODbL are share-alike: what we derive from them would carry
-the same licence, which needs Jakob's decision per AGENTS.md. Both add
+the same licence, which needs a decision per AGENTS.md. Both add
 nothing that Python `holidays` or Jollyday lack under MIT or Apache.
 
 ## Ways to cover more than Germany
@@ -67,10 +66,9 @@ nothing that Python `holidays` or Jollyday lack under MIT or Apache.
   German names exist for 8 of 250 countries only.
 - **C, a network API (Nager, OpenHolidays):** always current, 0 KB, but
   needs `permissions.http` (ADR 0020), a cache and offline behaviour,
-  and sends IP, country and year to a third party. It goes against
-  Jakob's "nicht mit dem System reden".
+  and sends IP, country and year to a third party. It goes against the aim of not talking to the system.
 
-## Lead's recommendation (not decided)
+## Assessment (2026-12-09, not decided)
 
 - Germany only, with `holiday_de` and about 20 English names of our own.
   Least work, computes every year, no yearly chore. If the crate goes
@@ -83,9 +81,9 @@ nothing that Python `holidays` or Jollyday lack under MIT or Apache.
 
 - Germany only or more countries, and which source.
 - Where the Bundesland is chosen (a gadget setting, presumably).
-- How holidays show in the grid (the round 1 prototype drew them red
-  with a dot and listed their names under the grid; Jakob dropped the
-  names line for phase 1).
+- How holidays show in the grid (a first prototype drew them red
+  with a dot and listed their names under the grid; the names line was
+  dropped from the first version).
 
 ## Revisit when
 

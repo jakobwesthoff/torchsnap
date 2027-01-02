@@ -6,7 +6,7 @@ impact: low
 ---
 # Stop the hello-world prefix from shadowing bang queries
 
-The hello-world demo gadget claims `!` as the prefix of its echo view, so any query starting with `!` opens that view and skips the bangs gadget. That breaks leading-bang syntax such as `!g rust wasm`, which the bangs gadget supports, while mid-query bangs still work. Read in the code, not reproduced; first checked on 2026-11-20, rechecked at HEAD on 2026-12-05, when the claim had moved from the gadget to its view (below).
+The hello-world demo gadget claims `!` as the prefix of its echo view, so any query starting with `!` opens that view and skips the bangs gadget. That breaks leading-bang syntax such as `!g rust wasm`, which the bangs gadget supports, while mid-query bangs still work. Read in the code, not reproduced; first checked on 2026-11-20, rechecked at HEAD on 2026-12-05.
 
 ## Problem
 

@@ -25,16 +25,16 @@ The target picture (architecture sections 1, 2 and 14.3):
 
 ## Steps
 
-Steps 1 to 12 of architecture 14.1 are done (checked 2026-12-01): the spike, the new interface, the guest bounds, gadget state as a value, the settings actions, async and subscriptions, results as a tree with the inline view, the published catalog, the removal of the legacy interfaces, launcher views with lists, large collections with the grid and the detail pane, and async tasks in views, closed with their step todos (ADR 0026 and the gadget ADRs from 0035 on, renumbered by the ADR consolidation of 2026-12-05). The gadget API 0.11 lockstep (U7) merged on 2026-11-24. The clipboard history and the `=` view are launcher views again.
+Steps 1 to 12 of architecture 14.1 are done (checked 2026-12-01): the spike, the new interface, the guest bounds, gadget state as a value, the settings actions, async and subscriptions, results as a tree with the inline view, the published catalog, the removal of the legacy interfaces, launcher views with lists, large collections with the grid and the detail pane, and async tasks in views, closed with their step todos (ADR 0026 and the gadget ADRs from 0035 on, renumbered by the ADR consolidation of 2026-12-05). The gadget API 0.11 lockstep merged on 2026-11-24. The clipboard history and the `=` view are launcher views again.
 
 One step remains: third-party readiness, both packages 1.0.0 (the todo that makes both gadget packages 1.0.0 with the additive-only promise). The plan closes when that step lands.
 
-The order was decided (2026-11-20, Jakob; architecture open point O3): the gadget API first, then the views, so views were built once on the final shape.
+The order was decided (2026-11-20): the gadget API first, then the views, so views were built once on the final shape.
 
 Panels and forms and a revisit of the gadget chip are later options outside this sequence (architecture 3.4, 9.4).
 
 ## Docs
 
-Each step writes a doc note (what users and gadget authors see, what the docs must say). After the last step, one docs pass turns every note of the rebuild into torchsnap-docs todos and checks every gadget todo already filed in torchsnap-docs against the new API: rewritten, merged or closed. The rebuild overtakes at least the todos on the logging API for WIT 0.3.0, the `shortcut-pressed` export, the manifest `api` field, the gadget development setup and the gadget views. Haiku agents do the analysis of which todo the rebuild overtakes and how; sonnet agents rewrite the todos (decided 2026-11-20, maintainer).
+Each step writes a doc note (what users and gadget authors see, what the docs must say). After the last step, one docs pass turns every note of the rebuild into torchsnap-docs todos and checks every gadget todo already filed in torchsnap-docs against the new API: rewritten, merged or closed. The rebuild overtakes at least the todos on the logging API for WIT 0.3.0, the `shortcut-pressed` export, the manifest `api` field, the gadget development setup and the gadget views. First an analysis finds which todo the rebuild overtakes and how, then the todos are rewritten (decided 2026-11-20).
 
 The author docs live on the docs site (torchsnap-docs, `src/content/docs/development/`) since 2026-12-22; `docs/gadget-host.md` here describes the host for contributors. The last step's doc note goes to torchsnap-docs `next`.

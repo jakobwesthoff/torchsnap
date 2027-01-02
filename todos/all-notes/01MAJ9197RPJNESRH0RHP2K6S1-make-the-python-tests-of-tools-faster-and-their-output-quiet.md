@@ -11,8 +11,8 @@ tags: [tooling, testing, performance]
 
 The Python tests of `tools/tests/` (`just test-tools`, part of CI and of every
 `just release-build`) take more than a minute on Linux and took much longer on macOS. Noticed on 2026-12-23 while building
-0.18.0-beta.3 on the Mac. They also print lines that look like failures in a
-run that is green. The maintainer wants to go through both together before
+0.18.0-beta.3 on a Mac. They also print lines that look like failures in a
+run that is green. Both need a discussion together before
 anything is built.
 
 ## Measured
@@ -25,7 +25,7 @@ anything is built.
 | An Apple silicon Mac, older runs with fewer tests | 687 and 697 | 6 | 285 to 356 s |
 
 `unittest` runs the tests one after the other in one process. In
-comparison, the 10092 Rust tests of the workspace ran in 32 s on the Mac.
+comparison, the 10092 Rust tests of the workspace ran in 32 s on a Mac.
 
 `python3 -m unittest discover -s tools/tests -p 'test_*.py' --durations 40`
 lists the slowest tests.
@@ -34,7 +34,7 @@ macOS runs the tests that Linux skips. Most of
 `tools/tests/test_release_recipe.py` is among them: its cases run the real
 `just release-build` or `just release-publish` in a scratch git repository
 with stubs, one after the other. Single runs took up to 4 s when watched on
-the Mac on 2026-12-23. There is no list of durations from a Mac yet.
+a Mac on 2026-12-23. There is no list of durations from a Mac yet.
 
 ## Output that looks like a failure
 
@@ -70,10 +70,10 @@ These are options, not a plan.
 
 ## Open questions
 
-- Which tests are the slowest on the Mac? Run the command under "Measured"
+- Which tests are the slowest on a Mac? Run the command under "Measured"
   there first.
 - Is the same test slower on macOS than on Linux, or does macOS only run
   more of them?
 
-Settled on 2026-12-27: `just fullcycle` does not run them any more, CI and
+Settled on 2026-12-27: `just fullcycle` does not run them, CI and
 `just release-build` do.

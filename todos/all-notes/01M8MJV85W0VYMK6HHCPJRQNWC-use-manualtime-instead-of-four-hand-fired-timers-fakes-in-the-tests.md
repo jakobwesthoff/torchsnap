@@ -4,11 +4,11 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
+tags: [gpui-rewrite, review-finding, testing, simplification]
 ---
 # Use ManualTime instead of four hand-fired timers fakes in the tests
 
-Four test files define their own fake of the `Timers` trait that queues jobs for the test to fire by hand (two named `ManualTimers`, two `HandTimers`). None records a cancellation. The shared fake the first version of this todo asked for now exists: `ManualTime` in `torchsnap-base` (`crates/torchsnap-base/src/recurring/manual_time.rs`, behind `test-support`). It records the delay of each armed job, hands out a `TimerCancel` that sets a flag, offers `fire_all`, `delays`, `armed`, `armed_live` and `cancelled`, and moves a wall clock with the jobs. The fifth copy, in `subscription_set_tests.rs`, already uses it (commit `6f7705cd`, which moved the `Timers` trait and `TimerCancel` into `crates/torchsnap-base/src/recurring.rs`).
+Four test files define their own fake of the `Timers` trait that queues jobs for the test to fire by hand (two named `ManualTimers`, two `HandTimers`). None records a cancellation. A shared fake exists: `ManualTime` in `torchsnap-base` (`crates/torchsnap-base/src/recurring/manual_time.rs`, behind `test-support`). It records the delay of each armed job, hands out a `TimerCancel` that sets a flag, offers `fire_all`, `delays`, `armed`, `armed_live` and `cancelled`, and moves a wall clock with the jobs. `subscription_set_tests.rs` uses it.
 
 ## Finding
 
@@ -42,9 +42,7 @@ Small. Four test files; run the runtime's and gadget-host's tests.
 - Are four copies of 25 to 30 lines worth the switch, given that `ManualTime` brings a second clock into rigs that already have `FakeClock`?
 - Should the lane and refresh-gate tests start checking cancellation once they can?
 
-Found by Opus in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - The `bridge_tests/migrations_tests.rs` copy fires the oldest job, so the shared fake needs a one-at-a-time `fire` too, or that copy stays.

@@ -4,7 +4,7 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification]
+tags: [gpui-rewrite, review-finding, rendering, simplification]
 ---
 # Pick the launcher's mascot when it opens and drop the path that changes it while the launcher shows
 
@@ -21,7 +21,7 @@ The launcher draws its mascot for the moment it opens. Beside that, a second pat
 
 `crates/torchsnap-app/src/windows/launcher/mod.rs`: `apply_mascot_settings` (line 699), `set_mascot` (711), which drops the replaced image from the window's atlas.
 
-Caller of the path: the settings subscription. `WindowSpec::revive` was a second caller until a show during the fade-out began to open a new window.
+Caller of the path: the settings subscription.
 
 Why the user cannot reach it: the launcher dismisses on deactivation (`mod.rs`, `observe_window_activation` at line 491), and the settings window activates the app when it opens. `mascot_lifecycle_tests.rs` (539 lines) has 12 mentions of the plan and the reconcile.
 
@@ -33,7 +33,7 @@ The case is a mascot setting that changes while the launcher is on screen. A per
 
 Keep `pick` and `remember`. Remove `Plan`, `plan`, `reconcile`, `redraw`, `apply_settings`, the settings subscription, `apply_mascot_settings` and `set_mascot`; `PreparedMascot` loses `file_size` and, if nothing else reads it, keeps `random` only for `remember`. A setting changed while a launcher shows applies at the next show.
 
-A show during the fade-out opens a new window (decided 2026-11-30, done), so `revive` is gone and needs no `reconcile`.
+A show during the fade-out opens a new window (decided 2026-11-30), so it needs no `reconcile`.
 
 What it loses: a control channel test that flips `mascot_mode` and expects the open launcher to follow has to hide and show. Turning NSFW mascots off while one shows takes effect at the next show, which is at most one glance later.
 
@@ -45,10 +45,8 @@ Small. Mostly deletion and test removal. Check the settings page's own mascot pr
 
 - Is there a way to change a mascot setting with the launcher open that a user has (a gadget command, a global shortcut that toggles NSFW)? If one is planned, the path has a user.
 
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Holds (line numbers drifted by up to 10).
 
-
-Found by Fable in the review of 2026-11-29 (rendering).

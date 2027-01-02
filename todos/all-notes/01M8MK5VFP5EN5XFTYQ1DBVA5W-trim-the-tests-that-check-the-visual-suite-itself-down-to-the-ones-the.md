@@ -4,7 +4,7 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
+tags: [gpui-rewrite, review-finding, testing]
 ---
 # Trim the tests that check the visual suite itself down to the ones the references do not cover
 
@@ -41,12 +41,10 @@ Small. Only test code. The stale-reference tests in `harness_tests.rs` now cover
 
 ## To assess
 
-- Has any of the meta tests caught a real mistake during the rewrite? The gate failure lists of the rewrite would show it.
+- Has any of the meta tests caught a real mistake during the rewrite?
 - Is the planted-pixel test per crate wanted as a canary for the harness (for example a renderer that silently returns blank images)? One canary in `torchsnap-ui` would do for both crates.
 
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small. The target has 30 tests, not 28; the rest holds.
 - Keep one planted-pixel canary in `torchsnap-ui` for both crates.
-
-Found by Fable in the review of 2026-11-29 (tests).

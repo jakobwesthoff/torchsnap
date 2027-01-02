@@ -8,7 +8,7 @@ tags: [linux]
 ---
 # Show the launcher through layer-shell where the compositor offers it
 
-On GNOME the Linux launcher is a plain Wayland window: GNOME chooses its position and it probably stays below a full-screen app. Whether it shows in Alt-Tab is not checked (see Relations). Compositors that offer the Wayland protocol `wlr-layer-shell` can do what the macOS panel does. Decided in the launcher round of 2026-12-10 to come after the first Linux test build. That build and the checks in a KDE Plasma VM (2026-12-11) are done, so the discussion below is next.
+On GNOME the Linux launcher is a plain Wayland window: GNOME chooses its position and it probably stays below a full-screen app. Whether it shows in Alt-Tab is not checked (see Relations). Compositors that offer the Wayland protocol `wlr-layer-shell` can do what the macOS panel does. Decided 2026-12-10: it comes after the first Linux test build. That build and the checks in a KDE Plasma VM (2026-12-11) are done, so the discussion below is next.
 
 ## What layer-shell gives
 
@@ -26,7 +26,7 @@ Which compositors offer it, from the table at <https://wayland.app/protocols/wlr
 
 ## Before building
 
-- 2026-12-10, Jakob: discuss the architecture first, so the second window path does not make the launcher's window code complex or unclean: where the choice between layer-shell and the plain window lives, and how placement differs between the two.
+- 2026-12-10: discuss the architecture first, so the second window path does not make the launcher's window code complex or unclean: where the choice between layer-shell and the plain window lives, and how placement differs between the two.
 
 ## Ideas and questions to discuss
 

@@ -12,7 +12,7 @@ The app runs on macOS and Linux, not on Windows. `crates/torchsnap-platform/src/
 
 - Test the launcher on Windows 10 and 11.
 - Verify that a transparent window works.
-- Check window placement on multi-monitor setups. DPI scaling varies per monitor on Windows. A known failure of the former windowing layer: it converted the logical origin with the scale factor of the monitor the window was on before the move, so the launcher landed off target on a monitor with another factor (read in the tao 0.35.3 source, never reproduced). GPUI's placement path is a different one, so check that a move from a 1.0 to a 2.0 monitor and back lands on the computed spot, with a fixture for the conversion, and on real hardware before closing.
+- Check window placement on multi-monitor setups. DPI scaling varies per monitor on Windows. A known failure of `tao`: it converted the logical origin with the scale factor of the monitor the window was on before the move, so the launcher landed off target on a monitor with another factor (read in the tao 0.35.3 source, never reproduced). GPUI's placement path is a different one, so check that a move from a 1.0 to a 2.0 monitor and back lands on the computed spot, with a fixture for the conversion, and on real hardware before closing.
 - Investigate a Windows-native non-activating window:
   - `WS_EX_NOACTIVATE` extended window style, which prevents the window from becoming the foreground window when clicked.
   - `WS_EX_TOOLWINDOW`, which hides the window from the taskbar and Alt+Tab.

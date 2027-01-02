@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, error-handling]
+tags: [gpui-rewrite, review-finding, rendering, simplification, error-handling]
 ---
 # Name every problem a node's check finds in its refusal, or let check stop at the first
 
@@ -55,8 +55,6 @@ refusal detail, and the detail length the console keeps.
 
 - Does a longer refusal detail fit what the footer and the console show?
 
-Found by Opus in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do, with the preferred variant (name every problem, capped at a few). Effort: small.

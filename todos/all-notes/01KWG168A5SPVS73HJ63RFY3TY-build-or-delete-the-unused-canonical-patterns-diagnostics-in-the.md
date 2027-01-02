@@ -18,16 +18,14 @@ The field is `#[allow(dead_code)]`. Its only readers are test code: the
 test-support-only helper `FilesystemCap::below_root` (`#[cfg(any(test,
 feature = "test-support"))]`, which checks every pattern lies below the
 test root) and one test asserting it is non-empty. No production code
-reads it. Checked at HEAD (2026-12-05); `below_root` is new since the
-todo was filed, so deleting the field now means moving that check to
-another form of the patterns.
+reads it. Checked in the code on 2026-12-05. Deleting the field means moving the
+check of `below_root` to another form of the patterns.
 
 The diagnostics the comment describes were never built: a denied
 request produces `FilesystemCapError::Denied` with the fixed
 text "the path is outside the paths the gadget may use"
 (`resolve_request`) and no mention of the patterns consulted, and no
-log entry is emitted anywhere in the deny path. Since `39af93dd` the
-message names no path on purpose, because a requested path can come from
+log entry is emitted anywhere in the deny path. The message names no path on purpose, because a requested path can come from
 what a person typed and the text reaches the log file.
 
 ## Impact

@@ -5,11 +5,11 @@ component: project
 impact: high
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, rewrite-review, testing, ci]
+tags: [gpui-rewrite, testing, ci]
 ---
 # Run the control tests in a CI job
 
-The only tests of the real binary, the control-channel tests, are `#[ignore]`d and run only through `just test-control`. No recipe and no CI step calls it, so a change that breaks launcher show and hide, the control socket or opening the settings window passes `just fullcycle` and CI. Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S4-1, at `629b4af7`).
+The only tests of the real binary, the control-channel tests, are `#[ignore]`d and run only through `just test-control`. No recipe and no CI step calls it, so a change that breaks launcher show and hide, the control socket or opening the settings window passes `just fullcycle` and CI.
 
 ## Scope
 

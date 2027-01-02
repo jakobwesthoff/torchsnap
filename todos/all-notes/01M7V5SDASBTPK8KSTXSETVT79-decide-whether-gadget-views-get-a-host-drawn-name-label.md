@@ -8,16 +8,15 @@ tags: [security, ux, gpui-rewrite]
 ---
 # Decide whether gadget views get a host-drawn name label
 
-From the gadget UI design round 2 (2026-11-20). The design had a "chip":
+The gadget UI design had a "chip" (2026-11-20):
 a small label in the launcher's search field with the gadget's icon and
 name, drawn only by the host, while a gadget view is open, plus a marker
 on it for gadgets not shipped with Torchsnap. Its purpose: once
 third-party gadgets draw their own views, one could build a view that
 looks like Torchsnap itself (for example "Torchsnap needs you to sign in
 again, password:"); a label only the host can draw would always show
-who is speaking. The maintainer decided against the chip and the marker
-for now ("erstmal nicht") and asked for this todo to reconsider it some
-day.
+who is speaking. Decided: no chip and no marker for now; this todo is to
+reconsider it some day.
 
 ## Context
 

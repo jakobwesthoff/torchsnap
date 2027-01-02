@@ -11,12 +11,12 @@ Several query gadgets can claim the single inline slot, and the host resolved a 
 
 ## What the rebuild decides
 
-- **Inline conflicts (step U3, "Show a gadget-drawn inline view above the results and give the calculator its answer back").** At most one inline per result list; the inline with the highest score wins (0 to 1 000), ties go to gadgets listed in `gadgets/bundled.toml` first, then by gadget id; a gadget without the `inline-view` permission is dropped. Decided by the lead on 2026-11-20 (architecture L2, review change F13). The inline content is `InlineTree` in `gadgets/ui-kit/src/roots.rs`.
-- **Prefix conflicts (step R3, 2026-11-20).** `prefix_owners` in `crates/torchsnap-gadget-host/src/lib.rs` gives a prefix that two gadgets claim to the bundled gadget, else to the one that started first, else by slot order.
+- **Inline conflicts.** At most one inline per result list; the inline with the highest score wins (0 to 1 000), ties go to gadgets listed in `gadgets/bundled.toml` first, then by gadget id; a gadget without the `inline-view` permission is dropped. Decided on 2026-11-20. The inline content is `InlineTree` in `gadgets/ui-kit/src/roots.rs`.
+- **Prefix conflicts (2026-11-20).** `prefix_owners` in `crates/torchsnap-gadget-host/src/lib.rs` gives a prefix that two gadgets claim to the bundled gadget, else to the one that started first, else by slot order.
 
-## Direction (Jakob, 2026-11-21)
+## Direction (2026-11-21)
 
-Keep this todo. Users should be able to settle overlaps between gadgets themselves, for prefixes and other gadget-specific triggers several gadgets can claim. Jakob's idea, possibly the real solution: a gadget's prefix is only a default, and the user can override it in Settings with another prefix, with a collision check when they set it. Whether that replaces an ordering, and how much it costs, is open; work it out as a proposal and discuss it with Jakob before implementing.
+Keep this todo. Users should be able to settle overlaps between gadgets themselves, for prefixes and other gadget-specific triggers several gadgets can claim. An idea, possibly the real solution: a gadget's prefix is only a default, and the user can override it in Settings with another prefix, with a collision check when they set it. Whether that replaces an ordering, and how much it costs, is open; work it out as a proposal, which needs a decision before implementing.
 
 ## Context
 

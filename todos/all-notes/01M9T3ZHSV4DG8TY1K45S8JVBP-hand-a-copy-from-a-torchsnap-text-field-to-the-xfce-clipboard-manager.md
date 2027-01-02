@@ -42,4 +42,4 @@ Attached as well, each tested in the same VM:
 
 ## Decisions
 
-- 2026-12-14, Jakob: the takeover leaves the crate for now; this todo documents the solution.
+- 2026-12-14: the takeover leaves the crate for now; this todo documents the solution.

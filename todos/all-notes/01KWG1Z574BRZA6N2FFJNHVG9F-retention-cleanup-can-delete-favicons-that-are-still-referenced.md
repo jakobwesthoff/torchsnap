@@ -15,8 +15,6 @@ The retention job that `start_retention` registers with `RecurringWork` in `crat
 
 `fetch_and_cache_inner` stores the favicon file first (`fetch_and_store_favicon`) and writes the row after (`settle`, which calls `cache::store`). A retention pass between the two steps sees an unreferenced file and deletes it, and the row written next points at a file that no longer exists. `settle_fallback` has the same order for the well-known favicon paths.
 
-The other path this todo first described, a failed SELECT read as "no favicon is valid", is fixed: `evict_expired` returns `None` when it cannot list the keys and `retention_pass` then skips the cleanup (`36e57004`).
-
 ## Impact
 
 An icon lost for one domain until its row expires: the row counts as a fresh cache hit, so no re-fetch is triggered. The window is short (one fetch), so this is rare and looks like random icon breakage.
@@ -39,4 +37,4 @@ Clearing the cache or shortening its retention then leaves free pages in the dat
 
 ## Decisions
 
-- 2026-12-30, user: favicons move into the database, as a todo of its own and not as part of the clipboard history's move to WASM.
+- 2026-12-30: favicons move into the database, as a todo of its own and not as part of the clipboard history's move to WASM.

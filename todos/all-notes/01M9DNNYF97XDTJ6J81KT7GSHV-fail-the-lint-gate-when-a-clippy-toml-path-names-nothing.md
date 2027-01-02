@@ -13,12 +13,10 @@ entries in `crates/torchsnap-app/clippy.toml`,
 `crates/torchsnap-platform/clippy.toml` and
 `crates/torchsnap-clipboard/clippy.toml` name items by path. When a path
 no longer resolves, clippy (0.1.100 here) ignores the entry without a
-warning, and the ban is off. Seen during the crate merges of 2026-12-09:
-after `torchsnap-core` and the merged crates went away, the old paths
-in `torchsnap-app/clippy.toml` would have kept `just lint` green while
-banning nothing. The merge agent checked each rewritten path by hand
-with a deliberate use; nothing checks them afterwards. Jakob asked for
-this todo on 2026-12-09.
+warning, and the ban is off. After a merge or rename of crates, old
+paths keep `just lint` green while banning nothing. A rewritten path can
+be checked by hand with a deliberate use; nothing checks them
+afterwards.
 
 ## Why it matters
 

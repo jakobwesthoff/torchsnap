@@ -21,7 +21,7 @@ needed to pick it up again or drop it.
 
 ## Why it stopped
 
-The index started as a fix for latency. On the Mac, each key from `:k`
+The index started as a fix for latency. On a Mac, each key from `:k`
 on took about 80 ms in the picker's WASM call. An analysis then found
 the cause in commit `5a3d43546` ("Rank the emoji picker's matches with
 the model crate's matcher", beta.2 to beta.4). It sends both passes
@@ -32,7 +32,7 @@ gadget: an ASCII fast path in `clean_line` (`0eb1c5b6c`), and `ui::Matcher`
 (`76a9d3d81` to `6ec322cf8`) replaced `ui::rank`: it scores borrowed texts and
 cleans and lights only the rows it shows.
 
-Jakob then decided to keep fuzzy matching (asqr 251, 2026-12-08). The
+Decided on 2026-12-08: keep fuzzy matching. The
 open question is whether the index's better results are worth building
 it anyway, now that speed no longer argues for it.
 
@@ -46,7 +46,7 @@ it anyway, now that speed no longer argues for it.
 | order | nucleo score plus frecency bonus | fixed rules, see below |
 | memory | none extra | index 140 KB, WASM linear memory +6 pages (384 KiB) |
 
-## Decisions made along the way (asqr rounds 242 to 250)
+## Decisions made along the way
 
 - In memory in the gadget, not SQLite. SQLite FTS5 with the trigram
   tokenizer would allow in-word search from 3 characters, but it needs
@@ -63,9 +63,9 @@ it anyway, now that speed no longer argues for it.
 - Query words shorter than three characters: whole word and prefix
   count as one kind and word length does not count, so two-letter
   country codes do not jump ahead (`:st` showed nine flags before any
-  star, `:ro` put 🇷🇴 before 🚀). Jakob's condition: at most 20 lines of
+  star, `:ro` put 🇷🇴 before 🚀). Condition: at most 20 lines of
   code; the build took about 8.
-- Module layout and names (asqr 250): module `search` in
+- Module layout and names: module `search` in
   `gadgets/app-torchsnap-emoji-picker/src/` with `words.rs`, `index.rs`, `query.rs`,
   `hits.rs`, `order.rs`, `highlights.rs`, `tests.rs`; `lib.rs` keeps only
   gadget, view and catalogue. Rename `Index` to `WordIndex` and
@@ -74,7 +74,7 @@ it anyway, now that speed no longer argues for it.
   benchmark in the crate: a counting `#[global_allocator]` would apply to
   every unit test.
 
-## The design (reviewed by four models)
+## The design
 
 Words: lowercase one char to one (`nucleo_matcher::chars::to_lower_case`),
 fold each char with `nucleo_matcher::chars::normalize` (accents, so
@@ -131,7 +131,7 @@ frecency history (`find` reads `used_emoji` twice per key).
 ## Where the work is
 
 - `emoji-index-0001-*.patch`: the measured prototype with the `old-search` feature and the native bench (one commit).
-- `emoji-index-0002-*.patch`: work in progress on top of it, the `search` module as designed, with words, index, hits, order and highlights written and tested; `search::find`, which joins them, is a stub (33 of 70 tests passed). The renames of asqr 250 are not done yet. Not reviewed, stopped, not merged.
+- `emoji-index-0002-*.patch`: work in progress on top of it, the `search` module as designed, with words, index, hits, order and highlights written and tested; `search::find`, which joins them, is a stub (33 of 70 tests passed). The renames listed under the decisions are not done yet. Not reviewed, stopped, not merged.
 - Both patches are made against `31fcafcf0` (main of 2026-12-07) and touch `gadgets/emoji-picker` and `gadgets/Cargo.lock` only. That directory is `gadgets/app-torchsnap-emoji-picker` since `cad360e65`, and the gadget has changed with the API cuts from 0.14 to 0.18, so change the paths in the patches first, then apply them with `git am --3way` and expect conflicts in `lib.rs` and `tests.rs`.
 - The full spec (`emoji-index-spec.md`), the review ledger (26 findings, 19 distinct, `emoji-index-review-ledger.md`) and the measurements (`emoji-index-mac-results.md`, `emoji-latency-report.md`) are attached to this todo.
 

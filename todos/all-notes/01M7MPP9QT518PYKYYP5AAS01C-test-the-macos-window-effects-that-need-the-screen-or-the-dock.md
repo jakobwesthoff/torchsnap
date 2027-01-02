@@ -4,13 +4,13 @@ kind: chore
 component: platform
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, rewrite-review, macos, testing]
+tags: [gpui-rewrite, macos, testing]
 ---
 # Test the macOS window effects that need the screen or the Dock
 
 `crates/torchsnap-platform/tests/panel.rs` checks every method of the macOS window services (`MacPanelOverlay`, `MacAuxiliaryWindow`, `MacAppActivation`, `MacScreens` in `crates/torchsnap-platform/src/macos/`) on unshown AppKit windows: the shadow, animation and deactivation flags, the three hidden buttons, both collection-behaviour flags, the `place` round trip, the close button, the Accessory policy, the two `ns_window` errors, screens, scale and cursor. Removing the matching line from the then single `window.rs` failed the matching check (mutation run on 2026-11-18).
 
-Three effects stay without an unattended check, because each shows something on screen while Jakob may be at the machine.
+Three effects stay without an unattended check, because each shows something on screen while somebody may be at the machine.
 
 ## What remains
 

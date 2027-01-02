@@ -4,7 +4,7 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
+tags: [gpui-rewrite, review-finding, testing]
 ---
 # Give the launcher port one scripted fake instead of fifteen hand-written ones and the demo backend
 
@@ -58,22 +58,16 @@ Medium: mechanical, but it touches the launcher's largest test files (`view_sess
 - Which of the fifteen need behaviour a scripted fake cannot express (`ViewPort` at 83 lines, `CorePort` at 87)?
 - Does any workflow still start the app against `MockLauncher` by hand? Nothing in the repository does.
 
-Found by Fable in the review of 2026-11-29 (tests).
-
-## Also found by Opus
-
-I filed the same finding a minute after this one and folded it in here. Agreed on the whole; what I add:
+## Additions
 
 - `view_session_tests/support.rs`'s `ViewPort` already routes prefixes to views and opens them on the shared `ViewRecorder`. So the mock's view scripting and its three tests of it (`a_scripted_prefix_routes_to_its_view_and_the_longest_prefix_wins`, `view_calls_are_recorded_in_the_order_they_came`, `a_test_drives_a_session_through_its_sink`) duplicate a fake that the view tests use. `ViewPort` is the natural seed of the shared fake.
 - `content_images_tests.rs` never calls the port: its tests count decodes on the pool. Any inert port does, so step one (delete the mock, hand that file an inert port) is a small change of its own and needs nothing from the shared fake.
 - `app_icons_come_from_the_workspace` and its Linux twin `app_icons_come_from_the_desktop_file` in `mock_launcher_tests.rs` test the mock's icon path against the real platform. Deleting the mock removes both.
-- On the cheaper first step: I would not put default bodies on `LauncherPort` itself, since `CoreLauncher` would then no longer be forced to implement them. A test-only helper (a base fake whose methods a test overrides through closures) keeps the product trait strict.
-- I would leave `CorePort` (`adapters/launcher_window_tests.rs`) and `HeldSearches` alone if folding them makes the fake a second launcher; they carry real state of their own.
+- On the cheaper first step: do not put default bodies on `LauncherPort` itself, since `CoreLauncher` would then no longer be forced to implement them. A test-only helper (a base fake whose methods a test overrides through closures) keeps the product trait strict.
+- Leave `CorePort` (`adapters/launcher_window_tests.rs`) and `HeldSearches` alone if folding them makes the fake a second launcher; they carry real state of their own.
 
-Found by Opus in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: medium.
-- Opus's points are the plan: `ViewPort` is the seed, no default bodies on the product trait, leave `CorePort` and `HeldSearches` alone.
+- The points under Additions are the plan: `ViewPort` is the seed, no default bodies on the product trait, leave `CorePort` and `HeldSearches` alone.
 - First step on its own: delete `MockLauncher` and hand `content_images_tests.rs` an inert port, after the image-key work in that file lands.

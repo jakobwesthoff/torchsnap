@@ -32,7 +32,7 @@ An ADR amends ADR 45, which sets the 256 MiB. The manifest page of torchsnap-doc
 
 ## Decisions
 
-- 2026-12-31, Jakob: yes, with a cap of 1 GiB, built once a gadget needs it.
+- Decided 2026-12-31: yes, with a cap of 1 GiB, built once a gadget needs it.
 
 ## Revisit when
 

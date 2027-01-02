@@ -4,7 +4,7 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification]
+tags: [gpui-rewrite, review-finding, rendering, simplification]
 ---
 # Remove the launcher show the registry remembers for before the launcher registered
 
@@ -39,9 +39,7 @@ Small. Check the app tests that start the binary and call `show` at once (`crate
 
 - Does any test rely on a `show` sent before `ready`? If the isolated test instance of ADR 32 does, keep the behaviour there by waiting in the driver.
 
-Found by Fable in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Holds (it had one caller then; the two in `single_instance.rs` came on 2026-12-11 and do not change the argument); the one product test that shows first (`tests/control.rs`) waits for `ready`, so it does not depend on the flag.

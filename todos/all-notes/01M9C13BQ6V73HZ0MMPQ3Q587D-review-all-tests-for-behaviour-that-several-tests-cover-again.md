@@ -8,10 +8,8 @@ tags: [simplification, testing]
 ---
 # Review all tests for behaviour that several tests cover again
 
-Jakob, 2026-12-09 (chat, the night after the 0.17.0 release): look at all
-tests in detail and find where the same behaviour is covered twice, three
-or four times, and cut what is not needed. He sees this as a run of its
-own, apart from the codebase review.
+Decided on 2026-12-09, after the 0.17.0 release: look at all tests in detail and find where the same behaviour is covered twice, three
+or four times, and cut what is not needed. This is a run of its own, apart from the codebase review.
 
 ## Open before it starts
 

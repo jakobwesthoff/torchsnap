@@ -8,14 +8,12 @@ tags: [api-design, ux]
 ---
 # Let a gadget supply its own loading placeholder for a view
 
-Jakob's idea of 2026-12-09 (asqr session 01M9DDEAH7, view height round
-3): until a gadget's view sends its first tree, the launcher shows one
+An idea of 2026-12-09: until a gadget's view sends its first tree, the launcher shows one
 generic placeholder for every gadget. A gadget could instead hand the
 host a placeholder of its own that stands ready while it builds and sends
 its content, for example the Emoji Picker an empty grid of its cell size,
-so the card opens in the shape the view will have. Jakob: "Das macht die
-Sache wahrscheinlich wieder ziemlich kompliziert, aber die Idee fände ich
-cool."
+so the card opens in the shape the view will have. It may well make
+things rather complex again, but the idea is attractive.
 
 ## Today
 

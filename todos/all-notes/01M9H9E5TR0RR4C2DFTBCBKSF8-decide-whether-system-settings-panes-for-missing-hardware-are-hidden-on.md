@@ -8,8 +8,8 @@ tags: [linux, ux]
 ---
 # Decide whether system settings panes for missing hardware are hidden on Linux
 
-Raised while designing the System Settings gadget for Linux (step 4 of the
-Linux port, 2026-12-11). The gadget lists GNOME's settings panes from their
+Raised while designing the System Settings gadget for Linux
+(2026-12-11). The gadget lists GNOME's settings panes from their
 `.desktop` files (category `X-GNOME-Settings-Panel`). Those files do not
 say whether the hardware behind a pane exists, so the launcher offers
 panes such as Wi-Fi, Printers or Wacom Tablet on a machine without that

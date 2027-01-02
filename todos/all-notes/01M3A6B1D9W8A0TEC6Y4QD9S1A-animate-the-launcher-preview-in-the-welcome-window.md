@@ -8,7 +8,7 @@ tags: [ux]
 ---
 # Animate the launcher preview in the welcome window
 
-The first page of the welcome window shows a still picture of the launcher (`crates/torchsnap-app/src/windows/welcome/preview.rs`): the query "gho", two results with the matched letters highlighted, Snappy on top. It is built from the launcher's own parts (`Card`, `search_row`, `ResultRow`, `LauncherMascot`) and fades in with the page (`fade_step` in `pages.rs`). The maintainer wants it animated later; for 0.12.0 the still picture was enough (decided 2026-09-24 after testing the first welcome window).
+The first page of the welcome window shows a still picture of the launcher (`crates/torchsnap-app/src/windows/welcome/preview.rs`): the query "gho", two results with the matched letters highlighted, Snappy on top. It is built from the launcher's own parts (`Card`, `search_row`, `ResultRow`, `LauncherMascot`) and fades in with the page (`fade_step` in `pages.rs`). It is to be animated later; for 0.12.0 the still picture was enough (decided 2026-09-24 after testing the first welcome window).
 
 ## Starting point
 

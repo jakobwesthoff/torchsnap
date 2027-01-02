@@ -9,25 +9,24 @@ tags: [performance]
 ---
 # Decide whether a gadget view call does less work per keystroke
 
-Filed on 2026-12-08 after the Mac measurement of the Emoji Picker with
-`ui::Matcher` (`76a9d3d81` to `6ec322cf8`), at Jakob's request, in case
-gadget views should get faster later. Jakob installed that build and found
-it fast enough, so nothing here is planned. An option, not a plan.
+The Emoji Picker with `ui::Matcher` (`76a9d3d81` to `6ec322cf8`) was
+measured on a Mac on 2026-12-08. That build is fast enough in use, so
+nothing here is planned; this is kept in case gadget views should get
+faster later. An option, not a plan.
 
 ## Context
 
-On the Mac (release bundle `724988654`, isolated keystrokes, fresh
+On a Mac (release bundle `724988654`, isolated keystrokes, fresh
 profile), the picker's gadget call takes 9 to 17 ms per key, and the text
 change to the launcher's new tree 16 to 23 ms. Before the Matcher it was
 77 to 84 ms and 80 to 86 ms.
 
 That is 3 to 5 times what a warm benchmark loop measures for the same
-work. The cause is not the Mac. A call that runs alone after the
-user's pause is 3 to 5 times slower than the same call run back to back, on
-the Mac and on Linux x86 alike. For `:k` under main's engine (WASM, Winch,
+work. The cause is not particular to macOS. A call that runs alone after the
+user's pause is 3 to 5 times slower than the same call run back to back, on a Mac and on Linux x86 alike. For `:k` under main's engine (WASM, Winch,
 epoch interruption), the medians are:
 
-| | Mac (arm64) | mother (Linux x86) |
+| | Mac (arm64) | Linux (x86) |
 |---|---|---|
 | back to back | 2.34 ms | 4.37 ms |
 | alone after 20 to 700 ms idle | 9.7 to 13.0 ms | 8.0 to 13.5 ms |
@@ -37,7 +36,7 @@ caches, waking on an efficiency core) is not pinned down. A call as long
 as the old search (about 70 ms) did not show it, as it brings the cores up
 to speed within itself.
 
-Probes in a throw-away release build on the Mac broke an isolated `:k`
+Probes in a throw-away release build on a Mac broke an isolated `:k`
 call (14.55 ms) down. Measured on 2026-12-08:
 
 | part | ms |
@@ -57,8 +56,7 @@ Since each pause slows all of a call's work, only less work per call
 helps.
 
 All figures above are from the Winch engine. Gadgets compile with
-Cranelift since `9e63b0184` (ADR 0017), which took `:k` in the view bench
-on the Mac from 4.5 to 3.0 ms. The isolated call was not measured again.
+Cranelift since `9e63b0184` (ADR 0017), which took `:k` in the view bench on a Mac from 4.5 to 3.0 ms. The isolated call was not measured again.
 
 ## Options
 

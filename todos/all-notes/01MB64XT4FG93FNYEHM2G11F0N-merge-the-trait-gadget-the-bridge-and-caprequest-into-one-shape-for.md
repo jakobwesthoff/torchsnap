@@ -13,9 +13,9 @@ The host still talks to a gadget through shapes that were made for two kinds of 
 
 ## Decisions
 
-- 2026-12-31, Jakob: the trait `Gadget` and `CapRequest` stay for now. A comment in the code says why the list exists.
-- 2026-12-31, Jakob: they go when the system is rebuilt so that it can only hold WASM gadgets. Jakob leans to one refactoring of the bridge and the trait as a whole, merged into a new interface or into several, and is not sure yet that a trait which only tests need makes sense.
-- 2026-12-31, Jakob: to be talked through before anyone builds it. It may come before version 1.0 or after it.
+- 2026-12-31: the trait `Gadget` and `CapRequest` stay for now. A comment in the code says why the list exists.
+- 2026-12-31: they go when the system is rebuilt so that it can only hold WASM gadgets. The leaning is one refactoring of the bridge and the trait as a whole, merged into a new interface or into several; whether a trait which only tests need makes sense is open.
+- 2026-12-31: to be talked through before anyone builds it. It may come before version 1.0 or after it.
 
 ## Today
 

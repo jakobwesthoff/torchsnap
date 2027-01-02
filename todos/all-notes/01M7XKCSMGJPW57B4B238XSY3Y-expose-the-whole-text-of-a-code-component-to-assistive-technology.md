@@ -3,11 +3,11 @@ title: "Expose the whole text of a code component to assistive technology"
 kind: improvement
 component: ui
 origin: review
-tags: [gpui-rewrite, rewrite-review, accessibility]
+tags: [gpui-rewrite, accessibility]
 ---
 # Expose the whole text of a code component to assistive technology
 
-Found in the adversarial review of the gadget UI plan's step U5 (2026-11-20) for the host's `CodeView`, which was removed on 2026-12-02 together with the other host controls no window drew. The gap it described lives on in the kit's `code` component (`gadgets/ui-kit/src/components/code.rs`), which views and the clipboard history use for code and long text.
+The kit's `code` component (`gadgets/ui-kit/src/components/code.rs`), which views and the clipboard history use for code and long text, does not expose its whole text to assistive technology.
 
 ## Problem
 

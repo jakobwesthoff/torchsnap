@@ -9,14 +9,14 @@ tags: [cleanup, simplification, concurrency]
 ---
 # Keep whether a gadget runs as one state instead of flags in host and runtime
 
-Whether a gadget is off, starting, running or crashed is recorded twice: in four flags of the gadget host and in five flags of the runtime. Neither half can answer the question alone, so each has code and long comments for the gaps of the other. This note collects what reviews found up to 2026-12-31, for a design round before anything is built.
+Whether a gadget is off, starting, running or crashed is recorded twice: in four flags of the gadget host and in five flags of the runtime. Neither half can answer the question alone, so each has code and long comments for the gaps of the other. This note collects what is known as of 2026-12-31, for a design round before anything is built.
 
 The code works and is well tested. The reason to change it is that every new rule for starting, stopping or crashing has to be thought through on both sides. The risk is that a rewrite loses one of the cases below, where two things happen at once.
 
 ## Decisions
 
-- 2026-12-27: not now, but the todo stays. Jakob wants to look again later at one summary value, together with extensive tests.
-- 2026-12-31: a project of its own, not part of the work on the switch in Settings that is under way. Before the code changes, Jakob and the lead go through it calmly in asqr: the architecture variants, the code of each, and a detailed explanation. The design comes out of that. The rebuild starts only when we are reasonably sure that every edge case handled today is still handled.
+- 2026-12-27: not now, but the todo stays. One summary value is to be looked at again later, together with extensive tests.
+- 2026-12-31: a project of its own, separate from the work on the switch in Settings. Before the code changes, the architecture variants, the code of each and a detailed explanation are gone through calmly. The design comes out of that. The rebuild starts only when we are reasonably sure that every edge case handled today is still handled.
 
 ## Today
 
@@ -33,9 +33,9 @@ What that costs:
 - `running` can be true for an instance that is gone, when a crash hits during a start. `restart_due` exists to say so (`start_gadget` in `lifecycle.rs`).
 - `start_with` in `lifecycle.rs` has to write `running` before it reads `enabled`. A long comment guards that order.
 - A call that finds no instance has to guess whether that is normal or a bug of the host (`log_dispatched_while_disabled` in `bridge/mod.rs`).
-- `restart_due` was added on 2026-12-30 for the automatic restart after a crash (ADR 0115). The last new rule was paid for with one more flag.
+- `restart_due` exists for the automatic restart after a crash (ADR 0115). That rule was paid for with one more flag.
 
-**The cause** is the trait `Gadget`. It describes a gadget that exists whether or not it runs, and mixes three things: facts of the manifest (`id`, `shortcuts`), control (`enable`, `disable`, `begin_shutdown`), and calls that only a running gadget can answer (`search`, `execute`, `views`). So "I don't run" has to be a possible answer of every call. That fitted when some gadgets were compiled into the app. Today every gadget has an instance exactly while it runs.
+**The cause** is the trait `Gadget`. It describes a gadget that exists whether or not it runs, and mixes three things: facts of the manifest (`id`, `shortcuts`), control (`enable`, `disable`, `begin_shutdown`), and calls that only a running gadget can answer (`search`, `execute`, `views`). So "I don't run" has to be a possible answer of every call. That fits gadgets that are compiled into the app, which Torchsnap does not ship. Every gadget has an instance exactly while it runs.
 
 ### The way of a crash today
 
@@ -97,7 +97,7 @@ The lock `lifecycle` in the host's slot already keeps two starts, or a start and
 
 ## Variants
 
-Three reviewers looked at this independently on 2026-12-31. The code below is a sketch that nobody compiled, and all sizes and risks are estimates.
+The code below is a sketch of 2026-12-31 that nobody compiled, and all sizes and risks are estimates.
 
 ### A. One phase value in the runtime
 
@@ -205,15 +205,15 @@ Each leaves `main` working, and it can stop after step 2 or 3 with a gain of its
 
 Step 2 is a condition for every variant, as mistakes here are races that other tests find badly.
 
-## What the reviewers said
+## Assessment of the variants (2026-12-31)
 
-- All three would keep the overall architecture and none would do this for its own sake. The open windows alone do not justify it.
-- Opus prefers D, before the rules for starting, stopping and crashing change again. Sonnet prefers B, together with the next such change. Fable prefers C, as the first step of the next such change or never.
+- No variant is recommended for its own sake, and all assessments keep the overall architecture. The open windows alone do not justify it.
+- The recommendation is split, and none is for A: D, before the rules for starting, stopping and crashing change again; B, together with the next such change; or C, as the first step of the next such change or never.
 - It does not touch the gadget API, so it is not tied to version 1.0.
 
 ## A small step in the host
 
-A crash could go through the slot's queue like every other change: the hook only counts it and queues "restart" or "off". Then `restart_due` goes, and `enabled` and `running` are written under one lock, so `start_with` needs no special order. Two things would change: a gadget turned off right after a crash starts once more before it stops, and after the last allowed crash the gadget counts as active until the queue gets to it. Risk medium, cases 13 to 16. It was left out of the work on the switch, as variants B, C and D each replace these flags in another way.
+A crash could go through the slot's queue like every other change: the hook only counts it and queues "restart" or "off". Then `restart_due` goes, and `enabled` and `running` are written under one lock, so `start_with` needs no special order. Two things would change: a gadget turned off right after a crash starts once more before it stops, and after the last allowed crash the gadget counts as active until the queue gets to it. Risk medium, cases 13 to 16. It is not part of the work on the switch in Settings, as variants B, C and D each replace these flags in another way.
 
 ## To settle in the design round
 
@@ -243,4 +243,4 @@ Some set `crashed` and `abort_requested` or call `fail_start` directly and have 
 
 ## Revisit when
 
-Jakob takes up the design round (on 2026-12-31: "Noch nicht"), or another rule for starting, stopping or crashing is about to change.
+The design round is taken up (not yet, as of 2026-12-31), or another rule for starting, stopping or crashing is about to change.

@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-sdk
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, api-design]
+tags: [gpui-rewrite, review-finding, rendering, simplification, api-design]
 ---
 # Drop the node type parameter of the primitive props and the kind names only tests read
 
@@ -112,9 +112,7 @@ The recursion `Primitive<A>` inside `DivProps<A>` inside `Box` in
 - Does removing `N` let `Leaf`/`Boxed` in `primitive_list!` collapse, or
   does the renderer's dispatch macro still need the shape?
 
-Found by Fable in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small to medium, compiler-driven. No wire change.
 - Holds; `map_nodes` has no caller. More sites than listed: `gadgets/ui-kit/README.md:16` names `PrimitiveKind`, and gadget and built-in tests spell `DivProps<Tree>` (calculator, emoji-picker, clipboard view tests).

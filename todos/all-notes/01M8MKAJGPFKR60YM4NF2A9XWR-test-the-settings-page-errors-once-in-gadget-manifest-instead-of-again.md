@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
+tags: [gpui-rewrite, review-finding, testing, simplification]
 ---
 # Test the settings page errors once in gadget-manifest instead of again in gadget-host
 
@@ -48,8 +48,6 @@ Small to medium: about 60 cases moved, a table test written, one file deleted. N
 - Is a table preferred over one test function per message here? The current style is one function per case, which names each message; a table reports all mismatches in one run.
 - Is there a host-side reason for the duplication, such as the text an older host showed? The file came in with the host's move into its own crate, so its origin may be a copy from before the rule crate existed.
 
-Found by Opus in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do (move the texts into one table in `gadget-manifest`, keep the one `LoadFailure::reason` test). Effort: small to medium.

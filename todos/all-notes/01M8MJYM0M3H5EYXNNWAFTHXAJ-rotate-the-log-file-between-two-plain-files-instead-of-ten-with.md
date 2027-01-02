@@ -4,7 +4,7 @@ kind: refactor
 component: backend
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, logging]
+tags: [gpui-rewrite, review-finding, simplification, logging]
 ---
 # Rotate the log file between two plain files instead of ten with background gzip
 
@@ -43,12 +43,10 @@ Small to medium: `file_log.rs`, its tests, ADR 0040 (amendment), the user docs t
 
 ## To assess
 
-- How much log does a real installation write per week at the default level? The maintainer's own `~/Library/Logs/Torchsnap/` answers this.
+- How much log does a real installation write per week at the default level? The `~/Library/Logs/Torchsnap/` of a real installation answers this.
 - Was the ten-file layout asked for (ADR 0040), or chosen by the implementer?
 
-Found by Fable in the review of 2026-11-29 (simplification).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small to medium.
-- Holds. Add a one-time cleanup of old `.gz` generations. If the ten-file layout was Jakob's wish (ADR 0040), it stays; the ADR text does not say who asked, so mention it when 01M8MJZV33 (call stacks on records) is evaluated.
+- Holds. Add a one-time cleanup of old `.gz` generations. Open: whether the ten-file layout was asked for (ADR 0040); if it was, it stays. The ADR text does not say, so raise it when 01M8MJZV33J7B5ZVCX4VHE9EFH-evaluate-whether-warning-and-error-records-need-a-call-stack-at-all.md (call stacks on records) is evaluated.

@@ -8,7 +8,7 @@ tags: [cleanup, api-design]
 ---
 # Find a way to mark matches in a text that gadget authors need no offsets for
 
-A gadget marks the matched characters of a text with a list of UTF-16 offsets. The cleanup review of 2026-12-26 asked whether bytes would be the better unit. Jakob declined that swap on 2026-12-27 and asked for something more general instead.
+A gadget marks the matched characters of a text with a list of UTF-16 offsets. Whether bytes would be the better unit was asked on 2026-12-26. Decided on 2026-12-27: not that swap, but something more general instead.
 
 ## Decisions
 

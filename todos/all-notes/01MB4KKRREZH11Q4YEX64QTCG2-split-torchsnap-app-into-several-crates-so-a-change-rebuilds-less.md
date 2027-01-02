@@ -12,7 +12,7 @@ Building `crates/torchsnap-app` is what makes development builds slow.
 The crate lies above nearly every other one, so most changes rebuild it,
 and the compiler works on the whole crate at once. Smaller crates would
 build side by side, and a change to one window would leave the others
-alone. Came up on 2026-12-31 while looking for ways to compile less.
+alone.
 
 ## Context
 

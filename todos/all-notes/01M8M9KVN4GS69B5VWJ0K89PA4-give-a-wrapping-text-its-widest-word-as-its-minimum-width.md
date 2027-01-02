@@ -14,8 +14,8 @@ into the room its neighbours leave and wraps there. The cost: a short
 label beside a long text breaks mid-word unless the gadget puts it in a
 `div` with `shrink: 0`. CSS gives a text the width of its widest word as
 its minimum instead, so a label stays whole on its own. This todo is that
-variant ("variant 3" of round 47 on 2026-11-27); round 47 chose the
-minimum of nothing for now ("variant 2") and this todo for later.
+variant. On 2026-11-27 the minimum of nothing was chosen for now, and
+this todo for later.
 
 ## Why the text needs a minimum at all
 
@@ -30,7 +30,7 @@ a split has a minimum of 0), so none of their pictures changed with
 either variant; a gadget that lays a text beside something else in a row
 without the components meets it.
 
-## What variant 3 would be
+## What the widest-word minimum would be
 
 In the renderer's text element, `primitive/text.rs`: for a wrapping
 text, shape each word through `window.text_system().shape_line` and set
@@ -47,12 +47,12 @@ characters (`MAX_BLOCK_CHARS`), a few thousand words. Nothing of this has been m
 
 ## Decisions
 
-- Round 47, 2026-11-27: variant 2 (the minimum of nothing) now, and this
-  todo for variant 3. The code effort and the layout time are to be
-  measured and discussed before variant 3 is built.
+- 2026-11-27: the minimum of nothing now, and this todo for the widest
+  word. The code effort and the layout time are to be measured and
+  discussed before it is built.
 
 ## Open questions
 
-- What does variant 3 cost in code, and what in layout time on the first
+- What does the widest-word minimum cost in code, and what in layout time on the first
   frame of a long text and on later frames, measured on the real text
   system?

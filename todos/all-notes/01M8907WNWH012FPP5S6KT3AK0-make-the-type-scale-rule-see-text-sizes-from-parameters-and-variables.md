@@ -32,4 +32,4 @@ caught as well, with a planted test for the parameter form (none exists
 yet), and decide for each site above whether it moves onto a step of the
 type scale (`Label`, the kit's `TextSize`) or stays as a named exception.
 
-Jakob agreed to the todo on 2026-11-25 (asqr 01M88ZFENNXC4FTJ1MHG5MH9XY).
+The todo was agreed on 2026-11-25.

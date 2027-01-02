@@ -12,7 +12,7 @@ The calculator gadget (`gadgets/app-torchsnap-calculator`) evaluates expressions
 
 ## Decisions
 
-- 2026-12-09, Jakob: stay on `=11.3.1`.
+- Decided 2026-12-09: stay on `=11.3.1`.
 
 ## Research result
 

@@ -4,7 +4,7 @@ kind: refactor
 component: backend
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, api-design]
+tags: [gpui-rewrite, review-finding, testing, api-design]
 ---
 # Replace the 0.9.0-against-live golden list of the API check with fixed fixtures
 
@@ -75,9 +75,7 @@ the fixture).
 - Keep a whole-contract test at all, or rely on the mutation test plus
   the live check?
 
-Found by Opus in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do (remove the test and `fixtures/wit-0.9.0/`). Effort: small.
 - Holds (`wit.rs` has 37 rule tests). On the open question: the 0.9.0 fixture holds a `deps` subdirectory, so it does carry nested packages; if no small test in `wit.rs` builds a `use` across packages, add one such case rather than keep the golden list.

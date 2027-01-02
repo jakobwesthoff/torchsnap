@@ -20,9 +20,9 @@ Windows half is a todo of its own.
 
 ## Decisions
 
-- 2026-12-10, Jakob: the first Linux release checks for updates and notifies with a download link, no install.
-- 2026-12-10, Jakob: the first Linux release ships an AppImage and a tarball of the same layout.
-- 2026-12-26, Jakob: the Linux betas from 0.18.0-beta.2 count as the first Linux release, so this is no longer parked.
+- 2026-12-10: the first Linux release checks for updates and notifies with a download link, no install.
+- 2026-12-10: the first Linux release ships an AppImage and a tarball of the same layout.
+- 2026-12-26: the Linux betas from 0.18.0-beta.2 count as the first Linux release, so this is no longer parked.
 
 ## Open questions
 

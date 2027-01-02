@@ -7,7 +7,7 @@ tags: [error-handling, capabilities]
 ---
 # HTTP error classification matches substrings of the request URL
 
-The HTTP capability picks the `HttpError` variant a gadget receives by substring-matching the error text, which embeds the request URL, so a URL can steer the classification. Found in a review of the HTTP capability (`HttpCap`); the review's date is not recorded in the original todo.
+The HTTP capability picks the `HttpError` variant a gadget receives by substring-matching the error text, which embeds the request URL, so a URL can steer the classification.
 
 ## Problem
 `HttpCapError::from_request_error` (`crates/torchsnap-gadget-services/src/caps/http.rs`; unchanged on 2026-12-26) does the right thing
@@ -15,7 +15,7 @@ first (a typed `re.is_timeout()`), then falls back to lowercasing the
 entire error chain, which embeds the request URL, and substring-
 matching `"tls"`, `"dns"`, `"ssl"`, `"handshake"`, `"certificate"`,
 and similar. A URL like `https://tls.example.com/` can force an unrelated
-failure into `TlsFailed` or `DnsFailed`. Since R3 the gadget reads the
+failure into `TlsFailed` or `DnsFailed`. The gadget reads the
 error with `http.take`; the mapping to the WIT `http-error`
 (`From<HttpCapError>` in `crates/torchsnap-gadget-runtime/src/runtime/host/http.rs`)
 is the same.

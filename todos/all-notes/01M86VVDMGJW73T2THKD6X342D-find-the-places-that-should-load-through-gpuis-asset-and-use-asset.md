@@ -8,13 +8,12 @@ tags: [gpui-rewrite, memory]
 ---
 # Find the places that should load through GPUI's Asset and use_asset
 
-Asked for by Jakob on 2026-11-24, after the settings emblem turned out
-to hand-build what GPUI's `Asset` and `Window::use_asset` do. Go through
+The settings emblem turned out on 2026-11-24 to hand-build what GPUI's `Asset` and `Window::use_asset` do. Go through
 the GPUI side and list every place that makes a value off the main
 thread and redraws when it is ready, and say for each whether it should
 move to `use_asset`.
 
-**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion and decision first (2026-12-06).
 
 ## The idiom
 

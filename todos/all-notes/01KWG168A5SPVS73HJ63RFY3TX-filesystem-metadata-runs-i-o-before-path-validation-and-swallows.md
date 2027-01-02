@@ -66,6 +66,6 @@ document why "unknown" collapses to `false`. Tests after the reorder: a
 relative or `..` path returns an invalid-path error, and an allowed symlink still
 reports `is_symlink: true`.
 
-## Also found by Fable
+## No caller
 
-Added in the simplification review of 2026-11-29. No gadget of the repository calls `filesystem.metadata` (`rg 'filesystem::metadata' gadgets/<each gadget>/src` finds nothing; `filesystem::read` has one user, ZeroTier, and `filesystem::exists` one, awake). The bug described here sits in a function without a caller. Removing `metadata` from the WIT `filesystem` interface, the SDK and `FilesystemCap` (`crates/torchsnap-gadget-services/src/caps/filesystem.rs`), and the host import (`metadata` in `crates/torchsnap-gadget-runtime/src/runtime/host/fs.rs`) and the SDK wrapper in `gadgets/gadget-sdk/src/filesystem.rs` closes it without a fix; before 1.0 that is a hard cut ADR 26 allows. It can return, written against the allowlist first, when a gadget needs a file's size or kind.
+No gadget of the repository calls `filesystem.metadata` (`rg 'filesystem::metadata' gadgets/<each gadget>/src` finds nothing; `filesystem::read` has one user, ZeroTier, and `filesystem::exists` one, awake). The bug described here sits in a function without a caller. Removing `metadata` from the WIT `filesystem` interface, the SDK and `FilesystemCap` (`crates/torchsnap-gadget-services/src/caps/filesystem.rs`), and the host import (`metadata` in `crates/torchsnap-gadget-runtime/src/runtime/host/fs.rs`) and the SDK wrapper in `gadgets/gadget-sdk/src/filesystem.rs` closes it without a fix; before 1.0 that is a hard cut ADR 26 allows. It can return, written against the allowlist first, when a gadget needs a file's size or kind.

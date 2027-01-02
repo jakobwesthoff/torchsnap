@@ -6,7 +6,7 @@ status: needs-discussion
 ---
 # Show the source app icon for clipboard entries
 
-The clipboard history list shows an icon per entry that reflects the content type (text, image, file and so on), not the app the content came from. Jakob asked on 2026-12-12 to record and use the source app.
+The clipboard history list shows an icon per entry that reflects the content type (text, image, file and so on), not the app the content came from. Decided 2026-12-12: record and use the source app.
 
 ## What the history has
 

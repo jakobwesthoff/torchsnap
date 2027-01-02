@@ -33,4 +33,4 @@ A default whose TOML-to-JSON conversion fails would be silently dropped: the `if
 Unclear failure mode for a manifest that TOML considers valid. Low likelihood, since authors rarely put datetimes in defaults, but the behavior is currently unspecified and untested.
 
 ## Suggested fix
-Either reject datetimes (and non-finite floats) at `Manifest::parse` time with a clear error, which matches the documented "JSON-compatible types", or define and test a conversion (a datetime as its RFC 3339 string). A parse test with a datetime default should pin whichever behavior is chosen. Open for Jakob: reject or convert.
+Either reject datetimes (and non-finite floats) at `Manifest::parse` time with a clear error, which matches the documented "JSON-compatible types", or define and test a conversion (a datetime as its RFC 3339 string). A parse test with a datetime default should pin whichever behavior is chosen. Open: reject or convert.

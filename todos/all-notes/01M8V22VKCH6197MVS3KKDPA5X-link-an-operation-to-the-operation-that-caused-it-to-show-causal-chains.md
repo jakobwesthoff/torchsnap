@@ -8,7 +8,7 @@ tags: [logging]
 ---
 # Link an operation to the operation that caused it, to show causal chains as a tree in the console
 
-The console groups the records of one call by its operation (`Record::op`) and the records of one long-lived thing by its thread (`request:12`, `session:3`; `ThreadKey` in `crates/torchsnap-base/src/console/thread.rs`). What neither shows is which call caused which: that a timer tick started an update call, which made a request, whose completion ran another call. A parent link per operation (`parent=#41`) would let the console show those causal chains as a tree. Jakob chose on 2026-12-02 to build the thread key first, which is done, and to keep this for later.
+The console groups the records of one call by its operation (`Record::op`) and the records of one long-lived thing by its thread (`request:12`, `session:3`; `ThreadKey` in `crates/torchsnap-base/src/console/thread.rs`). What neither shows is which call caused which: that a timer tick started an update call, which made a request, whose completion ran another call. A parent link per operation (`parent=#41`) would let the console show those causal chains as a tree. Decided on 2026-12-02: build the thread key first, which is done, and keep this for later.
 
 ## What it would take
 
@@ -24,7 +24,7 @@ Rough size: the thread key's field, filter and chip, plus stored parents per cha
 
 ## Decisions
 
-- 2026-12-02, Jakob, asqr rounds 143 and 145: thread key now, the parent link later as this todo. The thread key stays unchanged when the parent link is added.
+- 2026-12-02: thread key now, the parent link later as this todo. The thread key stays unchanged when the parent link is added.
 
 ## Revisit when
 

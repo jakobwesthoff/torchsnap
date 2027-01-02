@@ -4,11 +4,11 @@ kind: chore
 component: project
 horizon: someday
 origin: review
-tags: [gpui-rewrite, rewrite-review, tooling]
+tags: [gpui-rewrite, tooling]
 ---
 # Revisit stripping the release binary before v1.0.0
 
-Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S3-2, at `629b4af7`). main's `src-tauri/Cargo.toml` had `[profile.release] strip = true`; the rewrite has no release profile, so `just bundle` builds a binary that keeps its symbol names (Rust strips only debuginfo when `debug = 0`). Jakob decided on 2026-11-17 (asqr 01M7MQ56X70H2BPZ45TT9ZN1ED) to keep the symbol names for now and to look at it again for v1.0.0.
+The workspace has no release profile (checked at `629b4af7`, 2026-11-17), so `just bundle` builds a binary that keeps its symbol names (Rust strips only debuginfo when `debug = 0`). Decided on 2026-11-17: keep the symbol names for now and look at it again for v1.0.0.
 
 ## Trade-off
 
@@ -19,7 +19,7 @@ Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S3-2, a
 
 Measure both sizes of the current app, decide, and if it strips, keep an unstripped copy or dSYM with each release and document how to symbolicate a crash report. A check in `tools/verify-bundle` or a size budget keeps the choice.
 
-The committed `[profile.dev]` block of `.cargo/config.toml` (S3-11 item 4) stays, as Jakob decided on 2026-11-16 and again on 2026-11-17; its comment now says why.
+The committed `[profile.dev]` block of `.cargo/config.toml` stays, as decided on 2026-11-16 and again on 2026-11-17; its comment now says why.
 
 ## Revisit when
 

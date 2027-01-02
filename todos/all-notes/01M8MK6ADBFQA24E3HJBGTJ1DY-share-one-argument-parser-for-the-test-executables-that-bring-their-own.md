@@ -4,7 +4,7 @@ kind: refactor
 component: project
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
+tags: [gpui-rewrite, review-finding, testing, simplification]
 ---
 # Share one argument parser for the test executables that bring their own main
 
@@ -30,14 +30,14 @@ What would break: nothing on Linux, where all three are empty `main`s. On macOS 
 
 ## Effort and risk
 
-Small. One module moved, one inline parser replaced. Check on the Mac with `tools/nextest run -p torchsnap-platform -p torchsnap-gadget-runtime` that the three executables list and run their tests.
+Small. One module moved, one inline parser replaced. Check on macOS with `tools/nextest run -p torchsnap-platform -p torchsnap-gadget-runtime` that the three executables list and run their tests.
 
 ## To assess
 
 - Shared module or `libtest-mimic`? The module has no dependency and no thread question; the crate removes the code entirely.
-- Does the Mac todo `01M8EG6PGT2RKZMHCR8B1DE307-run-and-check-on-the-mac-what-the-work-on-linux-left-for-it.md` already cover running these three there?
+- Does the todo `01M8EG6PGT2RKZMHCR8B1DE307-run-and-check-on-macos-what-the-work-on-linux-left-for-it.md` already cover running these three there?
 
-## Also found by Fable
+## The third executable may not need a parser
 
 A different view on the third executable: `trap_handler_signals` may not need a parser at all, because the test itself can go. Its module doc says what it guards: "wasmtime 49 aborted the whole process on an interrupted wait (`mach_msg failed ...`, wasmtime issue 14393); from 50 on the wait resumes." `Cargo.lock` holds wasmtime 52.0.1 and `crates/torchsnap-gadget-runtime/Cargo.toml` asks for `52.0.1`. So the 150 lines test a fix that lives in the dependency, on macOS only, with an executable of their own that links wasmtime and a hand-written command line. It is a regression test for someone else's code.
 
@@ -45,9 +45,7 @@ What it costs to drop: if a later wasmtime broke the trap handler under SIGCHLD 
 
 If it goes, the shared parser has two users in one crate and can stay where it is, in `torchsnap-platform/tests/harness/`.
 
-Found by Opus in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: refine. Effort: small.
-- Fable's view is stronger: `trap_handler_signals` guards a wasmtime bug fixed in 50 while the lock holds 52. Replace it by a comment at the wasmtime requirement (not below 50, issue 14393); the parser then has its two users in one crate and stays where it is. If Jakob wants the regression guard kept, move the parser to `torchsnap-test-support` instead.
+- The second view is stronger: `trap_handler_signals` guards a wasmtime bug fixed in 50 while the lock holds 52. Replace it by a comment at the wasmtime requirement (not below 50, issue 14393); the parser then has its two users in one crate and stays where it is. If the regression guard is to be kept, move the parser to `torchsnap-test-support` instead.

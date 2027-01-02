@@ -8,7 +8,7 @@ tags: [gpui-rewrite, security, capabilities]
 ---
 # Refuse plain http egress to public origins for gadgets
 
-Idea from the netredir work (2026-11-21, a redirect todo that was deleted when its work landed), approved for filing by Jakob on 2026-11-23. A gadget that lists an `http://` origin in `[permissions.http]` sends its requests, and whatever the user's data they carry, unencrypted over the internet. The host could refuse a plain `http://` origin whenever the destination is not local.
+A gadget that lists an `http://` origin in `[permissions.http]` sends its requests, and whatever the user's data they carry, unencrypted over the internet. The host could refuse a plain `http://` origin whenever the destination is not local.
 
 ## Goal
 

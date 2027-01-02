@@ -4,7 +4,7 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, ux]
+tags: [gpui-rewrite, review-finding, rendering, simplification, ux]
 ---
 # Draw the host's badges, progress bars, buttons and dialogs with the kit components they duplicate
 
@@ -32,8 +32,7 @@ Host users of the twins: `Badge` in `windows/settings/pages/gadgets.rs`, `window
 `Button` in the welcome, update, settings and console windows and the launcher's notice; `Modal` in
 `windows/settings/install/modal.rs` line 98.
 
-The naming survey (finding 3) already
-merged the twin enums (`ButtonVariant` into `ButtonKind`, `ControlSize`
+The twin enums are already merged (`ButtonVariant` into `ButtonKind`, `ControlSize`
 into `ButtonSize`, the two `PULSE_PERIOD`s) and the colour roles.
 This todo is about the components themselves: after that rename there
 are still two implementations of each look.
@@ -80,25 +79,23 @@ decision. Check the accessibility of each: the host `ProgressBar` sets
 - Which look wins where they differ: the 6 point bar of the update window or the kit's 4 points, and the pulse or the slide for indeterminate progress (the launcher already slides)?
 - Does the kit's `progress` need an accessibility value first?
 
-Found by Opus in the review of 2026-11-29 (rendering).
+## A second view
 
-## Also found by Fable
-
-I see the same twins and agree they should not stay as two looks. I weigh the direction differently for the host's own windows.
+The twins should not stay as two looks. For the host's own windows, the direction can be weighed differently.
 
 Drawing a single badge or bar through `TreeElement` costs more than it looks. Each `TreeElement` builds a tree, an `Rc<dyn TreeOwner>`, a `Context` per node and a path string per node in every frame, and the renderer gives a text no accessibility node of its own (`windows/launcher/parts/result_row.rs`, `accessible`: "The renderer gives the entry's texts no accessibility node, so the label spells out both lines"). The launcher's result list shows where that leads: eight one-entry trees with eight owners per page (todo `01M8MJRXH62MK9KF5P6TZDMYJQ`). A settings page with a tree per badge, per bar and per button would repeat that in every window.
 
-So I would split the rule by size:
+So the rule can be split by size:
 
 - A region that is a whole piece of gadget-style UI (a list, a detail, a dialog, the stats of a settings page) is a tree, and the kit draws it.
 - A single control inside a host layout stays a GPUI element. To keep it from drifting, the element takes its numbers from the kit: `Badge` reads `BADGE_HEIGHT` and resolves `Scale` steps through `primitive::style::colour` instead of `palette.x.opacity(0.15)`, the bar takes the kit's height and track colour. One function per look in `torchsnap-ui` that both the renderer's style and the host element call would be the shared code ADR 35 asks for.
 
-For the one concrete mismatch a user sees today, the launcher's busy bar over a view against a gadget's progress inside it, I would change the host bar to the kit's look (4 points, slide) and keep it a GPUI element.
+For the one concrete mismatch a user sees today, the launcher's busy bar over a view against a gadget's progress inside it, the change would be to give the host bar the kit's look (4 points, slide) and keep it a GPUI element.
 
-What my variant loses against Opus's step 1: two implementations of the element remain, and only their numbers and colours are shared, so a change of structure (an icon in a badge) still has to be made twice.
+What this variant loses against step 1 of the proposal: two implementations of the element remain, and only their numbers and colours are shared, so a change of structure (an icon in a badge) still has to be made twice.
 
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: refine. Effort: medium.
-- Holds (button has 16 references, not 18). The views: Opus draws badges and bars through `TreeElement`; Fable keeps single controls as GPUI elements that take the kit's numbers and colour resolution, and uses trees for whole regions. Fable's is stronger: a tree per badge repeats the eight-trees-per-page cost of the result list, and the renderer gives texts no accessibility node.
+- Holds (button has 16 references, not 18). The views: the proposal draws badges and bars through `TreeElement`; the second view keeps single controls as GPUI elements that take the kit's numbers and colour resolution, and uses trees for whole regions. The second is stronger: a tree per badge repeats the eight-trees-per-page cost of the result list, and the renderer gives texts no accessibility node.
 - Do now (done, slide `697bd6a2f`, 2 pt `9523f4c8d`): the launcher's busy bar takes the kit's look.

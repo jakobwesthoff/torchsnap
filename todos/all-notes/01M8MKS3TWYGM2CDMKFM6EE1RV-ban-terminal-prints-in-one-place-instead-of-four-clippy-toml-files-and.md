@@ -4,7 +4,7 @@ kind: refactor
 component: project
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
+tags: [gpui-rewrite, review-finding, testing, simplification]
 ---
 # Ban terminal prints in one place instead of four clippy.toml files and an architecture rule
 
@@ -13,7 +13,7 @@ The rule "output goes through the `log` crate, no `println!`, `eprintln!` or `db
 ## Finding
 
 - `crates/torchsnap-app/clippy.toml`, `crates/torchsnap-ui/clippy.toml`, `crates/torchsnap-platform/clippy.toml`, `crates/torchsnap-clipboard/clippy.toml`: `disallowed-macros = [std::println, std::eprintln, std::dbg]`, each with the reason "log through the `log` crate (ADR 0033, D19)". Clippy resolves the macro path, so a renamed import cannot hide it, and it lints all targets of these crates under `lint-workspace-clippy --all-targets`.
-- `crates/torchsnap-architecture/tests/architecture/bans.rs`: `TerminalPrints` (line 136) matches the last path segment against `["eprintln", "println", "eprint", "print", "dbg"]`, inside macro bodies too, and `no_source_prints_to_a_terminal` (line 200) runs it over `src/` of `source_crate_dirs()` (the `CRATES` list of `workspace.rs` plus `gadgets/gadget-sql` and `gadgets/gadget-manifest`), with `PRE_LOGGER_PATHS` (`src/single_instance.rs`) as the one exemption. Its comment gives the reason it exists beside clippy: "This rule covers `src/` of the other crates as well, where a build script or an example may print and clippy cannot tell the two apart." 0.195 s per run in the gate log of 2026-11-29 20:04, and the planted test `terminal_prints_are_found_but_comments_and_names_are_not`.
+- `crates/torchsnap-architecture/tests/architecture/bans.rs`: `TerminalPrints` (line 136) matches the last path segment against `["eprintln", "println", "eprint", "print", "dbg"]`, inside macro bodies too, and `no_source_prints_to_a_terminal` (line 200) runs it over `src/` of `source_crate_dirs()` (the `CRATES` list of `workspace.rs` plus `gadgets/gadget-sql` and `gadgets/gadget-manifest`), with `PRE_LOGGER_PATHS` (`src/single_instance.rs`) as the one exemption. Its comment gives the reason it exists beside clippy: "This rule covers `src/` of the other crates as well, where a build script or an example may print and clippy cannot tell the two apart." 0.195 s per run in a full test run of 2026-11-29, and the planted test `terminal_prints_are_found_but_comments_and_names_are_not`.
 
 ## Why it is worth less than it costs
 
@@ -44,9 +44,7 @@ Small to medium: a lint table in two workspace manifests, `[lints] workspace = t
 - Do the crates' existing `[lints]` sections allow moving to inherited workspace lints, or does each keep its own table with the three lints added?
 - Should tests be allowed to print? The architecture rule only scans `src/`, and `src/*_tests.rs` files are in `src/`, so tests are banned today.
 
-Found by Opus in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do with workspace lints. Effort: small to medium.
 - Holds. Details from the check: the root `Cargo.toml` already has `[workspace.lints.clippy]`; app, ui, platform, clipboard and markdown have their own `[lints.clippy]` tables to merge; the gadget workspace needs its own table for gadget-sql and gadget-manifest. The walker only scans `src/`, so its build-script reason never applied.

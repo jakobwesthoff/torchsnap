@@ -20,7 +20,8 @@ Change one and the other keeps its old value. The gap needs one name that both u
 
 `Metrics::space(1.)` (`crates/torchsnap-ui/src/theme/metrics.rs`, four pixels per step) only says "a step of the scale", not what the space is for. `Metrics` has no named spacing besides `window_margin`.
 
-Jakob, 2026-12-02 (chat): a todo for it; `icon_gap` seems the wrong name, "weil es ja nicht der gap für jedes icon ist, sondern doch recht speziell".
+Noted on 2026-12-02: `icon_gap` seems the wrong name, as it is not the
+gap of every icon but a rather special one.
 
 ## To decide
 

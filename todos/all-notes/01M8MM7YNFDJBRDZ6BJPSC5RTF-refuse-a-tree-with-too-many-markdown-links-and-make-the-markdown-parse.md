@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, performance, error-handling]
+tags: [gpui-rewrite, review-finding, simplification, performance, error-handling]
 ---
 # Refuse a tree with too many markdown links, and make the markdown parse cache prove its worth or go
 
@@ -22,7 +22,7 @@ The host parses the markdown nodes of a view's tree before the launcher draws th
 
 The cap as a repair: the spec's rule for trees is that the host repairs nothing. A tree over the node cap is refused; a second picture under a key is reported. A tree with 201 links is an author's mistake of the same kind, and the author learns of a refusal sooner than of links that stopped working from the 201st on.
 
-The cache: it saves a parse of a markdown text, which for texts of the size a view shows is a small fraction of a millisecond, at the price of a hash of the same text, a lock, a table per session with its cleanup, and the rule that the table always mirrors the newest tree. When the picture decode cache was questioned (asqr round 82), the answer was that a cache has to prove its worth by a test of the time it saves. This one has no such test.
+The cache: it saves a parse of a markdown text, which for texts of the size a view shows is a small fraction of a millisecond, at the price of a hash of the same text, a lock, a table per session with its cleanup, and the rule that the table always mirrors the newest tree. The rule set for the picture decode cache is that a cache has to prove its worth by a test of the time it saves. This one has no such test.
 
 ## Proposal
 
@@ -40,9 +40,7 @@ Small. `view_markdown.rs`, the tree check in `gadget-ui-host`, their tests, the 
 - How large may one markdown node be, and how long does comrak take for it? That number decides the cache.
 - Is "more than 200 links" a case where showing the text without targets was chosen on purpose (a long release note, for example)?
 
-Found by Fable in the review of 2026-11-29 (simplification).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: refine. Effort: small.
 - Holds, with one correction: the links are counted at host intake, where the markdown is parsed, not in the gadget-ui-host tree check (which does not parse markdown). So the refusal has to be raised from `take_permitted`'s caller, and `keep_links` is changed, not merely left for permissions.

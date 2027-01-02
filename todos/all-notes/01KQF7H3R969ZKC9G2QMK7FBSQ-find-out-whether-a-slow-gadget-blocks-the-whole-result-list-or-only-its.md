@@ -7,7 +7,7 @@ origin: incident
 
 # Find out whether a slow gadget blocks the whole result list or only its own row
 
-When the open-url gadget was ported to WASM (commits `72615b6`, `286f724`), its search called a host import that could wait two seconds or more on the network. The user reported that the entire result list stayed empty during that wait, not only open-url's row, and that later searches stayed empty too, even after the query was cleared and changed. The cause was never found. It matters because gadgets have separate instances with separate locks, so a slow one should cost only its own row.
+When the open-url gadget was ported to WASM (commits `72615b6`, `286f724`), its search called a host import that could wait two seconds or more on the network. As observed in use, the entire result list stayed empty during that wait, not only open-url's row, and later searches stayed empty too, even after the query was cleared and changed. The cause was never found. It matters because gadgets have separate instances with separate locks, so a slow one should cost only its own row.
 
 That particular stall is gone: no host import blocks a gadget's call on the network any more, and open-url waits for its lookup in a task (`look_up` in `gadgets/app-torchsnap-open-url/src/lib.rs`). A gadget whose own `search` computes for long can still hold its instance, so the question stays open for that case.
 

@@ -4,11 +4,11 @@ kind: chore
 component: project
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling, performance]
+tags: [gpui-rewrite, review-finding, testing, tooling, performance]
 ---
 # Replace the release-profile clippy pass with a pass that shares the debug build
 
-`just lint` checks the whole dependency graph a second time in the release profile (153 s cold on the Linux machine) so that clippy sees code under `#[cfg(not(debug_assertions))]`. Two places in the workspace have such code. If those two used `cfg!(debug_assertions)` in an `if`, both branches would compile in every profile and the release pass would have nothing left that a debug pass cannot see.
+`just lint` checks the whole dependency graph a second time in the release profile (153 s cold on a Linux machine) so that clippy sees code under `#[cfg(not(debug_assertions))]`. Two places in the workspace have such code. If those two used `cfg!(debug_assertions)` in an `if`, both branches would compile in every profile and the release pass would have nothing left that a debug pass cannot see.
 
 ## Finding
 
@@ -19,7 +19,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling, perfor
   - `crates/torchsnap-gadget-host/src/discovery.rs`: a block that adds the repository's `gadgets/` as a source root.
   - `crates/torchsnap-platform/src/resources_tests.rs`: `#[cfg(not(debug_assertions))] #[test] fn a_release_build_has_no_checkout_place`. No recipe runs tests in the release profile, so this test never runs.
   - Every other use is already `cfg!(debug_assertions)` as an expression (`torchsnap-app/src/log.rs`, `file_log.rs`, `torchsnap-base/src/console/collector.rs`), which compiles both sides in both profiles.
-- The gate-savings todo `01M8AF42Z9NQCB0A08BPD0290C` records the workaround (skip the pass by the diff) for the Linux and the Mac gate scripts, each with its own rule to maintain.
+- The gate-savings todo `01M8AF42Z9NQCB0A08BPD0290C` records the workaround (skip the pass by the diff) for the gate scripts on Linux and on macOS, each with its own rule to maintain.
 
 ## Why it is worth less than it costs
 
@@ -44,9 +44,7 @@ Small. Two code sites (product code, behaviour unchanged), one recipe, one docs 
 - Is the guarantee by attribute wanted for the checkout path, or is the bundle's path check the guard?
 - Does the plain debug clippy pass really reuse the artifacts `bundle-smoke` builds (same features, same profile)? Measure once: cold `just lint` plus `just bundle-smoke` before and after.
 
-Found by Fable in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Holds. `discovery.rs:72` uses `env!("CARGO_MANIFEST_DIR")`; with `cfg!` the string stays until the optimiser drops it, the same as `resources.rs`. Keep the attribute on `resources.rs` if the path guarantee should not rest on the optimiser, as the todo offers; `verify-bundle --check-paths` guards the release either way.

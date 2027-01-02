@@ -8,8 +8,7 @@ tags: [gpui-rewrite]
 ---
 # Use h_flex and v_flex where rows and columns are still spelled out
 
-Found on 2026-11-22 while comparing the rewrite with GPUI's own practice
-in a GPUI learning session; rewritten on 2026-11-29. Zed names a row and
+Zed names a row and
 a column once, and its UI code reads as what an element is rather than how
 it is laid out. `h_flex()` (`div().flex()`) and `v_flex()`
 (`div().flex().flex_col()`) now exist in `crates/torchsnap-ui/src/flex.rs`,
@@ -19,7 +18,7 @@ layout out.
 
 ## What is left
 
-Counted with `rg` on 2026-12-05 (the count of 2026-12-01 was 45, 43 call sites and 36 in 22 files; it dropped slightly):
+Counted with `rg` on 2026-12-05:
 
 - `.flex_col()` appears 42 times in 33 `.rs` files of `crates/`. Two of them are in
   `flex.rs` itself, so 40 call sites remain to convert to `v_flex()`.

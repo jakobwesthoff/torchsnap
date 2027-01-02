@@ -4,7 +4,7 @@ kind: refactor
 component: backend
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
+tags: [gpui-rewrite, review-finding, testing]
 ---
 # Test in the app's thin adapters only what the adapter adds
 
@@ -34,12 +34,10 @@ Small. Test code only, about 400 lines. The risk is deleting a test whose twin i
 
 ## To assess
 
-- Does Jakob want an adapter-level scenario per feature as an integration check? Then one per adapter, not the list.
-- The same question applies to `adapters/gadgets_tests.rs` (547 lines over a 334-line adapter on 2026-12-05) and `adapters/host_services_tests.rs`; I did not compare those against `torchsnap-gadget-host`.
+- Open: is an adapter-level scenario per feature wanted as an integration check? Then one per adapter, not the list.
+- The same question applies to `adapters/gadgets_tests.rs` (547 lines over a 334-line adapter on 2026-12-05) and `adapters/host_services_tests.rs`; those were not compared against `torchsnap-gadget-host`.
 
-Found by Fable in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Holds; one twin differs in body (`closing_the_window_keeps_an_offer_that_waits` against `..._and_settles_a_result`), so compare bodies, as the todo warns. The install tests: 18, not 17.

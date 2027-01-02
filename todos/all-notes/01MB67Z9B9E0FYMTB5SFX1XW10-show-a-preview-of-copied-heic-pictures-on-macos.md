@@ -28,4 +28,4 @@ The limits on side length, pixels and memory hold for this path too. They are ch
 
 ## Decisions
 
-- 2026-12-31, user: pictures in a format we cannot read are kept without a preview for now. The preview through macOS comes later.
+- 2026-12-31: pictures in a format we cannot read are kept without a preview for now. The preview through macOS comes later.

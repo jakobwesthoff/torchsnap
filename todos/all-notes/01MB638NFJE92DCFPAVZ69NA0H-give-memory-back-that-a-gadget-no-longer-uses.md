@@ -31,7 +31,7 @@ Today there is little to gain. On 2026-12-05 each gadget that ships with Torchsn
 
 ## Decisions
 
-- 2026-12-31, Jakob: wait and measure first. Neither way is built until a gadget holds much memory in daily use.
+- 2026-12-31: wait and measure first. Neither way is built until a gadget holds much memory in daily use.
 
 ## Relations
 

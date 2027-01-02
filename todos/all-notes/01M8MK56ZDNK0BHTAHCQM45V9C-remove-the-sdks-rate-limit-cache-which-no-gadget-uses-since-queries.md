@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-sdk
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, api-design]
+tags: [gpui-rewrite, review-finding, simplification, api-design]
 ---
 # Remove the SDK's rate-limit cache, which no gadget uses since queries stopped fetching
 
@@ -39,15 +39,13 @@ Small. The API snapshot in `gadgets/released-api/` is about the WIT, not the Rus
 
 ## To assess
 
-- Are there other SDK helpers written for the per-keystroke model that the 0.12 model made pointless? I found none in `gadget-sdk/src/` beyond this module and the one comment, but did not read the SDK's `testing` module in full.
+- Are there other SDK helpers written for the per-keystroke model that the 0.12 model made pointless? None found in `gadget-sdk/src/` beyond this module and the one comment; the SDK's `testing` module was not read in full.
 
-Found by Fable in the review of 2026-11-29 (simplification).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Holds. zerotier's tests use `DEFAULT_TTL` in six places. ADR 0022 names the constant `DEFAULT_TTL` and `docs/research/native-keep-awake.md` names the type; adjust those.
 
-## Found in the check of 2026-11-29 (verify batch 02)
+## Checked in the code on 2026-11-29
 
 `gadgets/app-torchsnap-zerotier/src/tests.rs` uses `DEFAULT_TTL` in 6 places. ADR 0022 names the constant `DEFAULT_TTL` and `docs/research/native-keep-awake.md` names the type too.

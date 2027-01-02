@@ -10,7 +10,7 @@ tags: [memory]
 
 The WASM runtime's default allocator gives every gadget instance its own linear memory, VMContext, trampolines and resource tables, and frees them back to the OS on disable. With seven or more gadgets, that per-instance overhead and heap fragmentation add up. Configuring wasmtime's pooling allocator would reuse instance slots and bound guest memory, but the payoff is smaller from the current idle baseline.
 
-**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion and decision first (2026-12-06).
 
 ## Problem
 
@@ -21,7 +21,7 @@ allocator makes no attempt to reuse memory across disable/re-enable cycles:
 every `instantiate()` allocates fresh, and `disable()` frees everything back to
 the OS (which may or may not actually reclaim it due to allocator fragmentation).
 
-After the Winch + compile cache changes (ADR 0017, `CachedComponent`; the
+With the compile cache (ADR 0017, `CachedComponent`; the
 engine compiles with Cranelift in the compile helper since ADR 63 and 17), the
 `torchsnap` process idle RSS is ~52 MB, only ~7 MB above the pre-WASM
 baseline. The remaining overhead is primarily per-instance Store allocations,
@@ -57,7 +57,7 @@ pool.table_elements(10_000);
 ```
 
 The exact numbers need empirical tuning against the current gadget set.
-They also have to agree with the per-store memory budget step U2 added
+They also have to agree with the per-store memory budget
 (`GuestLimiter` and `memory_bytes`, 256 MiB by default, in
 `crates/torchsnap-gadget-runtime/src/runtime/limits.rs`, ADR 0045): a pool
 whose `max_memory_size` is below the budget refuses growth the limiter
@@ -71,7 +71,7 @@ the limiter's numbers.
   when configured on the `Engine`.
 - `WasmGadgetBridge::disable_by()`: dropping the `Store` returns the instance
   slot to the pool instead of freeing to the OS. Re-enabling reuses a slot.
-  A store left behind by a call that ignored the cut (R3, ADR 0044) keeps its
+  A store left behind by a call that ignored the cut (ADR 0044) keeps its
   slot until that call ends.
 - The pooling allocator uses `mmap` + `mprotect` to reserve virtual address
   space up front. On macOS this is cheap (virtual != physical).

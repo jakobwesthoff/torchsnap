@@ -8,8 +8,7 @@ tags: [linux, rendering]
 ---
 # Prefer an installed colour emoji font on Linux when GPUI can draw it
 
-Decided while designing emoji for Linux (step 5 of the Linux port,
-2026-12-11): Torchsnap ships its own colour emoji font, the bitmap (CBDT)
+Decided 2026-12-11: Torchsnap ships its own colour emoji font, the bitmap (CBDT)
 Noto Color Emoji renamed to "Torchsnap Emoji", as a resource file and
 names it as a font fallback on Linux. GPUI 0.3.0 cannot draw the COLRv1
 Noto font that Fedora installs. Where a user has a colour emoji font GPUI

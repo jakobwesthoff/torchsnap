@@ -38,8 +38,7 @@ launcher is gone.
 Clear the `EntryStore` from the host when the launcher is dismissed. This
 needs a host call that the dismiss path in `session.rs` (`dismiss`)
 makes. A plain hide does not clear it, as a hide keeps the query and so
-the results the entries belong to. The old Tauri command `search_reset`
-no longer exists, so there is nothing to revive.
+the results the entries belong to.
 
 Only worth implementing if profiling shows the retained entries consume
 meaningful memory, such as large command payloads or a replaced catalog.

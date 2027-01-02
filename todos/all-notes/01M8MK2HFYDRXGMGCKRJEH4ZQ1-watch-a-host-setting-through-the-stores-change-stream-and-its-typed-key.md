@@ -4,11 +4,11 @@ kind: refactor
 component: backend
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification]
+tags: [gpui-rewrite, review-finding, simplification]
 ---
 # Watch a host setting through the store's change stream and its typed key instead of the SettingsNotifier
 
-Found in the simplification review of 2026-11-29. A setting change reaches its watchers through two fan-outs in a row: the store's `broadcast` of `SettingChange`, read by the settings-dispatch thread, which hands every change to `SettingsNotifier`, which keeps one `watch` channel per key for nine watches. The watchers name their key as a raw string and read it through a typed `get` that panics on a value of the wrong type, although `torchsnap_base::settings::keys` already has a typed key per host setting with a default and a non-panicking `read`. A typed watch built on the store's own stream would leave one mechanism and one way to read a host key.
+A setting change reaches its watchers through two fan-outs in a row: the store's `broadcast` of `SettingChange`, read by the settings-dispatch thread, which hands every change to `SettingsNotifier`, which keeps one `watch` channel per key for nine watches. The watchers name their key as a raw string and read it through a typed `get` that panics on a value of the wrong type, although `torchsnap_base::settings::keys` already has a typed key per host setting with a default and a non-panicking `read`. A typed watch built on the store's own stream would leave one mechanism and one way to read a host key.
 
 ## Finding
 
@@ -37,19 +37,16 @@ Small to medium. Check the console, control, frecency and website metadata tests
 - Does the early console need a watch before the settings store exists? If so, that one case needs a small bridge, or the console waits for the store.
 - `blocking_changed` has one user, the website metadata TTL thread (`torchsnap-gadget-services/src/network/website_metadata/mod.rs`); the new watch needs a blocking form for it, or that thread becomes a task.
 
-Found by Opus in the review of 2026-11-29 (simplification).
-
 ## Open choice
 
 This proposal and the related todo below exclude each other: that one
 extends `SettingsNotifier` into the single bus, this one removes it and
-puts typed watches on the store's stream. 2026-12-26, Jakob: undecided; a
-comparison of both with code comes first, then the decision.
+puts typed watches on the store's stream. Open (2026-12-26): a comparison of both with code comes first, then the decision.
 
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small to medium. (Given before the open choice above was raised.)
-- Holds. The website metadata cache TTL setting stays (Jakob, asqr round 96, 2026-11-30), so its watcher thread remains the only `blocking_changed` user and the new watch still needs a blocking form.
+- Holds. The website metadata cache TTL setting stays (decided 2026-11-30), so its watcher thread remains the only `blocking_changed` user and the new watch still needs a blocking form.
 
 ## Relations
 

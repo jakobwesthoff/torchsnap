@@ -9,7 +9,7 @@ tags: [linux, performance]
 ---
 # Let the shortcut skip the AppImage mount while Torchsnap runs
 
-An idea from the review of the Linux install docs (2026-12-11), kept for later. With the AppImage, every press of the desktop shortcut starts the AppImage again: its runtime mounts the squashfs via FUSE, starts `torchsnap`, which hands the toggle to the running instance and exits. The mount makes each toggle slower than with the tarball install, which runs `~/.local/bin/torchsnap` directly. A first measurement in the GNOME VM (software rendering, screenshot polling included) gave medians of about 195 ms with the AppImage and 93 ms with the tarball.
+An idea of 2026-12-11, kept for later. With the AppImage, every press of the desktop shortcut starts the AppImage again: its runtime mounts the squashfs via FUSE, starts `torchsnap`, which hands the toggle to the running instance and exits. The mount makes each toggle slower than with the tarball install, which runs `~/.local/bin/torchsnap` directly. A first measurement in the GNOME VM (software rendering, screenshot polling included) gave medians of about 195 ms with the AppImage and 93 ms with the tarball.
 
 ## The idea
 
@@ -23,7 +23,7 @@ While Torchsnap runs from the AppImage, its executable already sits in a mounted
 
 ## Decisions
 
-- 2026-12-11, Jakob: not offered for the first Linux release; keep it as an idea.
+- Decided 2026-12-11: not offered for the first Linux release; keep it as an idea.
 
 ## Revisit when
 

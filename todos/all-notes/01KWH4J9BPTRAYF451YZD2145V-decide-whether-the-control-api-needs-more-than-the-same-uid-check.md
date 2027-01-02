@@ -17,7 +17,7 @@ The control server in `crates/torchsnap-control/src/server.rs` accepts every pee
 
 ## Decisions
 
-- 2026-12-10, Jakob: the same-uid check stays, no token. The channel is opt-in, and same-user access is the accepted consequence of turning it on. He sees no reason for more today.
+- Decided 2026-12-10: the same-uid check stays, no token. The channel is opt-in, and same-user access is the accepted consequence of turning it on. There is no reason for more today.
 
 ## Revisit when
 

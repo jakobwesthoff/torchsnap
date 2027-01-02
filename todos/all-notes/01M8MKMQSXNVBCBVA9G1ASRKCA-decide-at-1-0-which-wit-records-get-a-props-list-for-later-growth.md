@@ -5,13 +5,13 @@ component: gadget-sdk
 status: needs-discussion
 horizon: someday
 origin: review
-tags: [gpui-rewrite, review-2026-11-29, api-design]
+tags: [gpui-rewrite, api-design]
 ---
 # Decide at 1.0 which WIT records get a props list for later growth
 
 ADR 0026 (evolve the gadget interfaces additively) planned that every WIT record that may grow ends in `props: list<prop>`, a list of named, untyped values, so that a 1.x host can add data that a gadget built against an older 1.x minor ignores. Before 1.0 every minor is a hard cut, so the lists bought nothing, and the first real data went into them as untyped strings (the visible range of a collection, the dropped image keys). They were removed from API 0.12 on 2026-11-30, and that data now travels in typed fields (`collection-state.visible`, `host-state.images-missing`).
 
-The idea stays for 1.0: when the packages freeze their shape, decide whether a props list (or another growth mechanism) goes onto the records that are meant to grow, and which records those are. Jakob wants to discuss it again then; he is not sure the idea is the right one.
+The idea stays for 1.0: when the packages freeze their shape, decide whether a props list (or another growth mechanism) goes onto the records that are meant to grow, and which records those are. It needs a discussion again then; whether the idea is the right one is open.
 
 ## What the removed design looked like
 
@@ -27,7 +27,7 @@ The idea stays for 1.0: when the packages freeze their shape, decide whether a p
 
 ## Decisions
 
-- Jakob, asqr round 95, 2026-11-30: remove the props lists now and carry new data in typed fields; keep the idea as a todo for 1.0 and discuss it again then.
+- Decided 2026-11-30: remove the props lists now and carry new data in typed fields; keep the idea as a todo for 1.0 and discuss it again then.
 
 ## Revisit when
 

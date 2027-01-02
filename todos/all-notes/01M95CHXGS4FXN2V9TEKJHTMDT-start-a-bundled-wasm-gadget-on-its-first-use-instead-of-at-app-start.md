@@ -10,11 +10,11 @@ tags: [memory]
 
 Every enabled WASM gadget is instantiated at app start and stays (ADR 0017 instantiates while enabled). Warm, the five that were bundled at the measurement cost about 15 MB together (22 MB with every gadget off, 37-39 MB with all on), most of it heap that their start leaves behind rather than live data (only about 2.2 MB of the 15 MB are live blocks; linear memories are 1.1-2.1 MB each).
 
-**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion and decision first (2026-12-06).
 
 ## Measurement
 
-Measured on 2026-12-05 on the Mac (Apple M4 Pro, macOS 27.0.1, release build of 84e764b6), `phys_footprint`; the whole investigation is attached to this todo (`memory-report.md`, `memory-notes-optimize.md`, `memory-notes-attribution.md`). The prototype commits named below are attached as patches (`memopt-0001-*.patch` to `memopt-0006-*.patch`, made against `84e764b6` of 2026-12-05, which is on main), cumulative and not production code.
+Measured on 2026-12-05 on a Mac (Apple M4 Pro, macOS 27.0.1, release build of 84e764b6), `phys_footprint`; the whole investigation is attached to this todo (`memory-report.md`, `memory-notes-optimize.md`, `memory-notes-attribution.md`). The prototype commits named below are attached as patches (`memopt-0001-*.patch` to `memopt-0006-*.patch`, made against `84e764b6` of 2026-12-05, which is on main), cumulative and not production code.
 
 Not prototyped. The estimate of the saving is the measured warm WASM share (about 15 MB) for gadgets that are never used in a session, less what a later start leaves behind once used.
 

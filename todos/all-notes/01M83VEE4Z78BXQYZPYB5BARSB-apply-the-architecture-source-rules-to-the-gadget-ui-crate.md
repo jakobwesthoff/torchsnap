@@ -8,7 +8,7 @@ tags: [gpui-rewrite, testing]
 ---
 # Apply the architecture source rules to the gadget-ui crate
 
-The sqlfake report (2026-11-21) found that the architecture test's source rules (MPL header on every source file, no print macros that write to a terminal) skip `gadgets/gadget-ui`, although `torchsnap-gadget-host` links that crate (`crates/torchsnap-gadget-host/Cargo.toml` depends on `torchsnap-gadget-ui`).
+The architecture test's source rules (MPL header on every source file, no print macros that write to a terminal) skip `gadgets/gadget-ui`, although `torchsnap-gadget-host` links that crate (`crates/torchsnap-gadget-host/Cargo.toml` depends on `torchsnap-gadget-ui`). Found on 2026-11-21.
 
 ## Scope
 

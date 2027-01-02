@@ -4,7 +4,7 @@ kind: chore
 component: project
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling]
+tags: [gpui-rewrite, review-finding, testing, tooling]
 ---
 # Keep the checks of the cargo workspaces in one place and drop the ones a build already makes
 
@@ -39,9 +39,7 @@ Small. If the fixtures move into one workspace (todo `01M8MJKY64E6PTHKVG2XJG0DAY
 - Does `cargo about` (or `cargo deny`, if it is used) fail on a workspace package without a licence?
 - Is a general rule wanted: repository rules about Rust code and manifests go to the architecture crate, `tools/tests/` tests tools?
 
-Found by Fable in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Keep the `evalexpr` licence pin (a real licence risk). Check once whether `cargo about` in `bundle-smoke` fails on a package without a licence before dropping `test_workspace_licences.py`.

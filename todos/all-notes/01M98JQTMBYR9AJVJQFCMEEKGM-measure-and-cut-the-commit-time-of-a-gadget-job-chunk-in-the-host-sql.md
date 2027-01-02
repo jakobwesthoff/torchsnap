@@ -14,7 +14,7 @@ An option, not a plan. When the dictionary gadget imports the Ding word
 list as an SDK job, each chunk's `tx.commit()` takes 10 to 23 ms, on
 average 19 ms. Over a first import of about 280 chunks (1,000-row
 batches) that is 5.5 s of about 50 s; with 2,000-row batches the import
-takes 39.8 s in 214 chunks. Measured on mother on 2026-12-07 through the
+takes 39.8 s in 214 chunks. Measured on a Linux machine on 2026-12-07 through the
 real runtime with a temporary timing probe in the SDK driver.
 The helper's own
 checkpoint and status write in the same transaction costs 0.2 ms, so the
@@ -40,7 +40,7 @@ grows.
 ## Also seen
 
 Each `execute_batch` call has a fixed cost of about 1.2 ms (500-row
-against 1,000-row batches). The step-3 host benchmark (2 M rows/s) used
+against 1,000-row batches). The host benchmark (2 M rows/s) used
 one table without indexes and does not show it.
 
 ## Revisit when

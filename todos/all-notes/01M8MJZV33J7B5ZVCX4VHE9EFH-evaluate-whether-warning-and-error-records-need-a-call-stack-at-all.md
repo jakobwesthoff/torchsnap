@@ -5,11 +5,11 @@ component: backend
 status: needs-discussion
 horizon: someday
 origin: review
-tags: [gpui-rewrite, review-2026-11-29, simplification, logging]
+tags: [gpui-rewrite, simplification, logging]
 ---
 # Evaluate whether warning and error records need a call stack at all
 
-Every warn and error record captures the call stack of the code that logged it, for the dev console and for the log file. Jakob decided on 2026-11-30 to keep the stacks for now and to evaluate in the future whether they are needed at all. Because capturing and resolving stacks is slow and takes a process-wide lock, the capture is surrounded by five separate limits and a lazy resolution scheme. The errors themselves already say where they come from: the project's rule is a `.context()` before every `?`, so an error's chain names the steps. The stacks repeat that in a form that, in a release build, has function names and no source positions.
+Every warn and error record captures the call stack of the code that logged it, for the dev console and for the log file. Decided on 2026-11-30: keep the stacks for now and evaluate in the future whether they are needed at all. Because capturing and resolving stacks is slow and takes a process-wide lock, the capture is surrounded by five separate limits and a lazy resolution scheme. The errors themselves already say where they come from: the project's rule is a `.context()` before every `?`, so an error's chain names the steps. The stacks repeat that in a form that, in a release build, has function names and no source positions.
 
 ## Finding
 
@@ -46,10 +46,8 @@ Medium, removal only. the `console` module of `torchsnap-base` (stack, detail, c
 
 ## Decisions
 
-- Jakob, asqr round 96, 2026-11-30: keep the call stacks on records for now; evaluate in the future whether they are needed at all.
+- Decided (2026-11-30): keep the call stacks on records for now; evaluate in the future whether they are needed at all.
 
 ## Revisit when
 
 A session looks at the logging code again (the console's per-gadget bounds, the log file rotation), or someone has a record of whether a stack in the console or the log file ever helped find a bug. The questions above are then the agenda.
-
-Found by Fable in the review of 2026-11-29 (simplification).

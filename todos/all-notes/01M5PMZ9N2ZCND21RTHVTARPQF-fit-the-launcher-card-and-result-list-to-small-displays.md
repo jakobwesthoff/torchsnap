@@ -13,9 +13,9 @@ The GPUI launcher fits its card and its result list to the work area. What is le
 
 - 2026-10-24: keep the fixed-size window on Linux (no maximized window) and adapt the page instead.
 - 2026-10-24: when not all rows fit, cap the list to the room there is and let the rest scroll, on all platforms. This holds for gadget views as well, such as the emoji grid. Rejected: showing fewer results with no way to reach the others.
-- 2026-10-24: not now. The maintainer: it "hört sich nämlich gar nicht so unkompliziert an, weil es auch Gadgets und die Art, wie die Rendern und so weiter betrifft, da müssen wir uns definitiv über die API Gedanken machen und wie wir diese Informationen, die da zur Verfügung steht, überhaupt in die UI transportieren und dann auch zu den Gadget-Renderern wie Emoji und so weiter."
+- 2026-10-24: not now, as it is not simple: it also affects gadgets and how they render, so it needs thought about the API, and about how the information on the available room gets into the UI and on to gadget renderers such as the emoji one.
 - 2026-11-16: the GPUI launcher does this for the result list: `crates/torchsnap-app/src/windows/launcher/placement.rs` clamps the card to the work area (`BOTTOM_MARGIN` of 16 pt, headroom above, the room is `max_card_height`), `fit_to_work_height` (`crates/torchsnap-app/src/windows/launcher/mod.rs`) with `rows_in` (`results.rs` in the same folder) lowers the visible rows from 8 to what fits (at least 1), the rest scrolls, page keys move by the visible rows.
-- 2026-11-20, maintainer (gadget UI design, Q9): the launcher's content room stays 448 points.
+- 2026-11-20: the launcher's content room stays 448 points.
 
 ## How the gadget UI design answers the earlier questions
 
@@ -23,7 +23,7 @@ The gadget UI architecture document attached to the todo "Finish the declarative
 
 - A gadget gets no height through the API. The room is at most 8 rows of 56 points, 448 points, "less on a small work area" (section 4.5). Without a `split` the room scrolls as one and the host keeps the selected stop visible while the user moves through it; with a `split` the list pane scrolls on its own (4.5).
 - The inline view takes its height from its content, 56 to 140 points, and the result list takes the rest of the room in whole rows, at least one (3.2).
-- The emoji grid fits its columns to the width and moves by cell rows (4.3, step U5).
+- The emoji grid fits its columns to the width and moves by cell rows (4.3).
 
 Checked on 2026-12-05. The inline view takes its room from the same cap: `page_rows` in `crates/torchsnap-app/src/windows/launcher/mod.rs` subtracts the measured inline height from the card height that `fit_to_work_height` fixes, keeps at least one row, and `inline_tests.rs` covers it (`page_keys_walk_the_rows_beside_the_view_on_a_short_work_area`, `a_page_of_one_row_moves_one_row_from_the_view_and_back`). An open launcher view fills the height the card leaves (`view_panel.rs`), so its room follows the cap too.
 

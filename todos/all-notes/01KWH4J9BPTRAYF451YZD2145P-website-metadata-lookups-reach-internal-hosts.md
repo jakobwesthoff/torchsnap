@@ -16,8 +16,7 @@ gadget:
   exports `lookup: func(domain: string)` (cache only: a cold cache answers
   `pending` and fetches nothing), `start-fetch: func(domain: string)` (fetches,
   without waiting) and `take-fetch` (reads the outcome). It is gated by
-  manifest `[permissions] website-metadata = true`. Before the rewrite the interface
-  had one `lookup(domain, mode)`; `start-fetch` is the gadget-driven fetch now.
+  manifest `[permissions] website-metadata = true`. `start-fetch` is the gadget-driven fetch.
 - The host shim `GadgetState::start_fetch`
   (`crates/torchsnap-gadget-runtime/src/runtime/host/website_metadata.rs`) reads
   `self.caps.website_metadata` (present if and only if granted) and starts

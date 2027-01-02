@@ -11,9 +11,9 @@ On GNOME on Wayland the launcher works since 2026-12-11 (ADR 68): it opens as a 
 
 ## Decisions
 
-- 2026-12-10, Jakob: GNOME chooses the position, so the placement of ADR 0011 (the card at a quarter of the work area, on the monitor under the cursor) does not hold there. This is named in the user docs.
-- 2026-12-11, Jakob: place the launcher on X11 and give it client decorations on Linux (ADR 0068).
-- 2026-12-10, Jakob: layer-shell for KDE Plasma and the other compositors that offer it comes after the first Linux test build, in "Show the launcher through layer-shell where the compositor offers it".
+- 2026-12-10: GNOME chooses the position, so the placement of ADR 0011 (the card at a quarter of the work area, on the monitor under the cursor) does not hold there. This is named in the user docs.
+- 2026-12-11: place the launcher on X11 and give it client decorations on Linux (ADR 0068).
+- 2026-12-10: layer-shell for KDE Plasma and the other compositors that offer it comes after the first Linux test build, in "Show the launcher through layer-shell where the compositor offers it".
 
 ## Checks
 

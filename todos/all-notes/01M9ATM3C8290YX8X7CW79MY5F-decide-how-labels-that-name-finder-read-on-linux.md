@@ -8,11 +8,11 @@ tags: [linux, ux]
 ---
 # Decide how labels that name Finder read on Linux
 
-Several labels the user sees name Finder, the macOS file manager. On Linux there is no Finder, so these labels would be wrong there. Jakob asked on 2026-12-08 (asqr round 235, while the docs of the App Launcher were corrected from "Reveal in file manager" to "Reveal in Finder") to decide whether Linux should read the same or each platform gets its own texts.
+Several labels the user sees name Finder, the macOS file manager. On Linux there is no Finder, so these labels would be wrong there. To decide (2026-12-08): whether Linux should read the same or each platform gets its own texts.
 
 ## Decisions
 
-- 2026-12-10, Jakob: the first Linux release keeps the macOS wording (Dock, menu bar, Finder and the like). The platform texts come later, done properly, possibly together with localisation; how is to be discussed.
+- 2026-12-10: the first Linux release keeps the macOS wording (Dock, menu bar, Finder and the like). The platform texts come later, done properly, possibly together with localisation; how is to be discussed.
 
 ## Where Finder is named (2026-12-08)
 

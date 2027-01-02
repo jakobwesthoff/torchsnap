@@ -1,0 +1,34 @@
+---
+title: "Revisit the dark selection colour if the warm grey does not hold up"
+kind: improvement
+component: ui
+horizon: someday
+origin: discussion
+tags: [ux, gpui-rewrite]
+---
+# Revisit the dark selection colour if the warm grey does not hold up
+
+On 2026-12-01 a warm grey was chosen for the selected row and the open sidebar section in dark mode, built the same day (`selection` and `sidebar_selection` in the dark theme of `crates/torchsnap-ui/src/theme/colors.rs`). The other variants of that day are kept, so that a new attempt can start from them if the colour does not hold up.
+
+## The other variants
+
+Each shows the whole launcher in dark mode with Safari selected; contrast is the fill against the surface `#191919` (the old neutral 4 was 1.23). The blends are `base.blend(accent(n).opacity(a))` in the dark scales. Rendered on Linux (the fills are the same on macOS, the text's antialiasing is not).
+
+| Variant | Recipe | Hex | Contrast |
+|---|---|---|---|
+| [Warm grey, light (chosen 2026-12-01)](_assets/01M8RR1SSBSBDP7DRHB83KQZ7G-revisit-the-dark-selection-colour-if-the-warm-grey-does-not-hold-up/launcher-dark--w-n6-a6-20.png) | neutral 6 + accent 6 at 20 % | `#433931` | 1.56 |
+| [Desaturated orange](_assets/01M8RR1SSBSBDP7DRHB83KQZ7G-revisit-the-dark-selection-colour-if-the-warm-grey-does-not-hold-up/launcher-dark--d-a6-s50.png) | accent 6 with half its saturation | `#4f3722` | 1.59 |
+| [Warm grey, mild](_assets/01M8RR1SSBSBDP7DRHB83KQZ7G-revisit-the-dark-selection-colour-if-the-warm-grey-does-not-hold-up/launcher-dark--w-n5-a9-5.png) | neutral 5 + accent 9 at 5 % | `#3b3430` | 1.44 |
+| [Tinted accent](_assets/01M8RR1SSBSBDP7DRHB83KQZ7G-revisit-the-dark-selection-colour-if-the-warm-grey-does-not-hold-up/launcher-dark--t-a5-50.png) | neutral 4 + accent 5 at 50 % | `#402915` | 1.29 |
+| [Tinted accent](_assets/01M8RR1SSBSBDP7DRHB83KQZ7G-revisit-the-dark-selection-colour-if-the-warm-grey-does-not-hold-up/launcher-dark--t-a5-65.png) | neutral 4 + accent 5 at 65 % | `#47290f` | 1.33 |
+| [Tinted accent](_assets/01M8RR1SSBSBDP7DRHB83KQZ7G-revisit-the-dark-selection-colour-if-the-warm-grey-does-not-hold-up/launcher-dark--t-a4-50.png) | neutral 4 + accent 4 at 50 % | `#382515` | 1.21 |
+| [Tinted accent](_assets/01M8RR1SSBSBDP7DRHB83KQZ7G-revisit-the-dark-selection-colour-if-the-warm-grey-does-not-hold-up/launcher-dark--t-a4-65.png) | neutral 4 + accent 4 at 65 % | `#3c240f` | 1.22 |
+| [Tinted accent](_assets/01M8RR1SSBSBDP7DRHB83KQZ7G-revisit-the-dark-selection-colour-if-the-warm-grey-does-not-hold-up/launcher-dark--t-a6-50.png) | neutral 4 + accent 6 at 50 % | `#482f1b` | 1.42 |
+
+- [All 20 variants of the round before, side by side](_assets/01M8RR1SSBSBDP7DRHB83KQZ7G-revisit-the-dark-selection-colour-if-the-warm-grey-does-not-hold-up/overview-all-variants.png) (selected row over an unselected one, 2x), including neutral 6 (`#3a3a3a`, 1.55), blue 4 to 6 and accent 3.
+- Findings of that run: accent steps 3 to 5 stay dark over neutral 4 (1.16 to 1.33) and accent 4 barely changes lightness with its opacity; no fill reaches 3:1 (neutral 9 would, too bright behind text), so the accent bar carries the 3:1 cue; the text on every variant passed the contrast tests.
+- The scripts that rendered them (one build, the fill picked by environment variables) are attached to this todo (`make-round2.py`, `round2-candidates.py`), and so is the full table (`table.md`).
+
+## Revisit when
+
+The warm grey does not hold up in use, or the light theme's selection is reworked.

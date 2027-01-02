@@ -7,11 +7,10 @@ tags: [linux, ux]
 ---
 # Bring an already running app to the front when the launcher starts it on Linux
 
-Agreed while designing app launching on Linux (step 4 of the Linux port,
-2026-12-11). When the launcher starts an app that is already running, the
+Agreed while designing app launching on Linux (2026-12-11). When the launcher starts an app that is already running, the
 app stays behind the current window on GNOME Wayland instead of coming to
 the front. Seen in the GNOME test VM on 2026-12-10: `gio launch` of a
-running app did not raise its window. Jakob accepted this for the first
+running app did not raise its window. This is accepted for the first
 Linux version.
 
 ## Goal

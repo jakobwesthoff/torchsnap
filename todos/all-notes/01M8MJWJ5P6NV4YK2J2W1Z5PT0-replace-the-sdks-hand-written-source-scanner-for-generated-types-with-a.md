@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-sdk
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, api-design]
+tags: [gpui-rewrite, review-finding, testing, api-design]
 ---
 # Replace the SDK's hand-written source scanner for generated types with a syn rule or drop it
 
@@ -44,9 +44,7 @@ Medium: one new architecture rule, the scanner and its tests removed. Check with
 - Does the visibility route work with `wit_bindgen::generate!` and `define_gadget!`?
 - Todo `01M83VEE4Z78BXQYZPYB5BARSB` (apply the architecture source rules to the gadget-ui crate) moves in the same direction; do both in one step?
 
-Found by Fable in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do (the syn rule in `torchsnap-architecture`). Effort: medium.
 - Holds exactly. Do it with `01M83VEE4Z` (architecture source rules for gadget-ui), as the todo suggests.

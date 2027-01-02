@@ -9,7 +9,7 @@ tags: [windows]
 ---
 # Install updates in place on Windows
 
-Torchsnap updates itself on macOS through an own client of the feed at `https://torchsnap.app/updates/latest.json` (ADR 0025). The feed carries the entries `darwin-aarch64` and `linux-x86_64`. The client differs per system in `UpdateTarget` (`crates/torchsnap-updates/src/target.rs`), which is `Mac` or `Linux`: only `Mac` installs, and any other system counts as `Linux`, so Windows would look for a `linux-<arch>` entry and link to a release page. `crates/torchsnap-platform/src/unsupported/bundle.rs` refuses the install. This todo was split from the Linux one on 2026-12-11 and holds what was found about Windows while building the macOS updater.
+Torchsnap updates itself on macOS through an own client of the feed at `https://torchsnap.app/updates/latest.json` (ADR 0025). The feed carries the entries `darwin-aarch64` and `linux-x86_64`. The client differs per system in `UpdateTarget` (`crates/torchsnap-updates/src/target.rs`), which is `Mac` or `Linux`: only `Mac` installs, and any other system counts as `Linux`, so Windows would look for a `linux-<arch>` entry and link to a release page. `crates/torchsnap-platform/src/unsupported/bundle.rs` refuses the install. This todo holds what was found about Windows while building the macOS updater.
 
 ## What Windows lacks
 

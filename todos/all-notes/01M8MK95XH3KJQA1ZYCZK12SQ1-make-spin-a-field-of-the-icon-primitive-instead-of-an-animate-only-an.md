@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-sdk
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, api-design]
+tags: [gpui-rewrite, review-finding, rendering, simplification, api-design]
 ---
 # Make spin a field of the icon primitive instead of an animate only an icon may stand in
 
@@ -26,7 +26,7 @@ The wrapper form promises "animate turns its child" and then takes most of it ba
 
 `IconProps` gets `spin: bool` (default false, left out on the wire when false). `Animation::Spin`, the check's rule, `Context::spin` and the pass-through in `sizing_of` go. `icon.rs` reads its own prop. A spin on an emoji or a picture is refused by `IconProps::check` ("only a Heroicon spins"), so the no-op becomes an error with a path.
 
-A further step to weigh, not part of this proposal: `pulse` and `slide` also have one component each and their own layout rules (a pulse takes over its child's sizing and waits 150 ms, a slide fills its parent and takes only the child's grid placement). If no author is expected to animate anything else, `placeholder` and `progress` could be what the wire names, and `animate` would go. That removes the two layout special cases from the spec but makes the wire less general; I would not do it without a look at what third-party views want.
+A further step to weigh, not part of this proposal: `pulse` and `slide` also have one component each and their own layout rules (a pulse takes over its child's sizing and waits 150 ms, a slide fills its parent and takes only the child's grid placement). If no author is expected to animate anything else, `placeholder` and `progress` could be what the wire names, and `animate` would go. That removes the two layout special cases from the spec but makes the wire less general; It should not be done without a look at what third-party views want.
 
 What it loses: nothing that works today. An author who wrote `animate(spin, icon)` by hand writes `icon { spin: true }`.
 
@@ -39,9 +39,7 @@ Small in code. The gadget API is released (0.17.0, `gadgets/released-api/`), so 
 - Should the pressed colour of a spinning icon work (the `TODO` in `icon.rs:57-60`)? Independent of this, but the same file.
 - Keep `animate` for pulse and slide, or name the two components on the wire?
 
-Found by Fable in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Leave `animate` for pulse and slide as the todo says. Do with 01M8MKKEHN, which needs the same decision about a spinning icon's pressed colour.
+- Leave `animate` for pulse and slide as the todo says. Do with 01M8MKKEHNQFD0RQPST2E1F52H-treat-every-state-look-that-cannot-show-the-same-way-instead-of.md, which needs the same decision about a spinning icon's pressed colour.

@@ -9,7 +9,7 @@ tags: [accessibility, gpui-rewrite]
 ---
 # Walk Torchsnap with VoiceOver and fix what it reads wrong
 
-No full VoiceOver pass has been made. Jakob's hand check of VoiceOver on the launcher's text field passed with GPUI 0.3.0 (2026-12-10); which of the points below it covered is not recorded. The accessibility work so far is based on the code and on tests of what each component hands to GPUI, not of what macOS then reads from the AccessKit tree. Until a person has walked every window, the docs must not claim screen reader support.
+No full VoiceOver pass has been made. A hand check of VoiceOver on the launcher's text field passed with GPUI 0.3.0 (2026-12-10); which of the points below it covered is not recorded. The accessibility work so far is based on the code and on tests of what each component hands to GPUI, not of what macOS then reads from the AccessKit tree. Until a person has walked every window, the docs must not claim screen reader support.
 
 ## What to check
 
@@ -39,7 +39,7 @@ Each question has an answer written into the todo it belongs to or into a new to
 
 ## Revisit when
 
-Towards 1.0. Jakob parked the walk far back on 2026-12-08 (asqr round 232); it does not gate 0.17.0.
+Towards 1.0. Decided on 2026-12-08: the walk is parked far back; it does not gate 0.17.0.
 
 ## Relations
 

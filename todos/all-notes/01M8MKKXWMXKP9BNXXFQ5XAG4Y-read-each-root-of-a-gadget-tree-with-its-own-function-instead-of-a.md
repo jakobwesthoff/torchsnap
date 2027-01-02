@@ -4,11 +4,11 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, api-design]
+tags: [gpui-rewrite, review-finding, rendering, simplification, api-design]
 ---
 # Read each root of a gadget tree with its own function instead of a trait that takes the root and can refuse it
 
-The host reads a gadget's tree through `FromWire::from_wire(tree, root, caps)`, a trait implemented for `Primitive<String>` and for `InlineTree<String>`. The `root` argument says which of the four roots (view, inline, stats, and since the settings `view` item the settings view) the tree is. Four of the eight combinations of type and root make no sense, so each implementation starts by refusing them with `RefusalKind::WrongRoot`, an error only the host's own code can cause. Four functions, one per root, each returning its type, cannot be called wrongly.
+The host reads a gadget's tree through `FromWire::from_wire(tree, root, caps)`, a trait implemented for `Primitive<String>` and for `InlineTree<String>`. The `root` argument says which of the four roots (view, inline, stats, or the settings view of the settings `view` item) the tree is. Four of the eight combinations of type and root make no sense, so each implementation starts by refusing them with `RefusalKind::WrongRoot`, an error only the host's own code can cause. Four functions, one per root, each returning its type, cannot be called wrongly.
 
 ## Finding
 
@@ -38,9 +38,7 @@ Small. Compiler-driven. Update `gadgets/gadget-ui-host/README.md` (lines 21, 58)
 
 - Keep `caps` as a parameter for the tests' sake, or hide it?
 
-Found by Fable in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small, compiler-driven.
 - More callers than seven: test code and test support also call it (`decode_alloc.rs`, the emoji-picker and calculator tests through the SDK re-export, the clipboard tests, `bundled_gadget_wasm.rs`). Keep `caps` crate-private for the tests that build custom caps.

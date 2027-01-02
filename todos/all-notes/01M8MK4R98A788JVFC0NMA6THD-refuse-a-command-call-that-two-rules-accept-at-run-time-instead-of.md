@@ -4,11 +4,11 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, security, capabilities]
+tags: [gpui-rewrite, review-finding, simplification, security, capabilities]
 ---
 # Refuse a command call that two rules accept at run time instead of guessing rule overlap from the manifest
 
-Found in the simplification review of 2026-11-29. ADR 0021 (WASM plugin command API) refuses a manifest in which two `[[permissions.command]]` rules for one binary could accept the same call, so that a permission decision never depends on rule order. The check works on the rule shapes before any call and cannot compare `glob`, `regex` or `path-under`, so it assumes those always overlap. The one gadget that runs commands had to fold its three scripts into one anchored regex alternation because of it. Counting the matching rules when a call is made gives the same guarantee exactly, with no false positives and almost no code.
+ADR 0021 (WASM plugin command API) refuses a manifest in which two `[[permissions.command]]` rules for one binary could accept the same call, so that a permission decision never depends on rule order. The check works on the rule shapes before any call and cannot compare `glob`, `regex` or `path-under`, so it assumes those always overlap. The one gadget that runs commands had to fold its three scripts into one anchored regex alternation because of it. Counting the matching rules when a call is made gives the same guarantee exactly, with no false positives and almost no code.
 
 ## Finding
 
@@ -36,15 +36,13 @@ Small. Check the command permission tests in `gadget-manifest` and the `caps` mo
 - Is a refusal at call time acceptable for the install review's promise ("what you approve is what runs")? The approved rules do not change; only an ambiguous call is refused.
 - Should the SDK test harness flag a call that matches two rules as a test failure with the rule indices, so authors still find it before shipping?
 
-Found by Opus in the review of 2026-11-29 (simplification).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Holds. The runtime caller of `argv_matcher::matches` is `crates/torchsnap-gadget-services/src/caps/command/mod.rs` (`let Ok(rule) = ... else`); it changes with the matcher.
 - The install review's promise holds: the approved rules do not change, only an ambiguous call is refused. Add the SDK harness check the todo asks for, so authors meet the refusal in their own tests.
-- Depends on the decision of 01M8MKH7DV (the rule shape it matches); do after it. Lets awake go back to readable rules.
+- Depends on the decision of 01M8MKH7DVDYA51QBDPBWKRXHV-decide-whether-gadgets-need-the-command-permissions-path-under.md (the rule shape it matches); do after it. Lets awake go back to readable rules.
 
-## Found in the check of 2026-11-29 (verify batch 02)
+## Found in the check of 2026-11-29
 
 The runtime caller of `matches` that has to change too is `crates/torchsnap-gadget-services/src/caps/command/mod.rs`.

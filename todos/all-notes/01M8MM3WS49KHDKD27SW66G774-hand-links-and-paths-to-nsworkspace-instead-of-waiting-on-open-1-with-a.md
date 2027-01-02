@@ -4,11 +4,11 @@ kind: refactor
 component: platform
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, macos]
+tags: [gpui-rewrite, review-finding, simplification, macos]
 ---
 # Hand links and paths to NSWorkspace instead of waiting on open(1) with a deadline, a cancel flag and a process-group kill
 
-Found in the simplification review of 2026-11-29. Every open of a URL or a path, and every reveal in Finder, runs `/usr/bin/open` as a child process and waits for it to exit. Because nothing bounds how long `open(1)` takes, each call carries an `OpenLimit` (a deadline and a cancel flag), the platform polls the child every 10 ms, puts it in a process group of its own and kills the group at the limit, and every caller picks a limit: 30 s for windows, the time left of the call's wall-time limit (60 s quick, 120 s long) for a WASM gadget. AppKit's `NSWorkspace` hands the same request to LaunchServices without a child process and answers on a completion handler, so no thread waits and nothing needs killing.
+Every open of a URL or a path, and every reveal in Finder, runs `/usr/bin/open` as a child process and waits for it to exit. Because nothing bounds how long `open(1)` takes, each call carries an `OpenLimit` (a deadline and a cancel flag), the platform polls the child every 10 ms, puts it in a process group of its own and kills the group at the limit, and every caller picks a limit: 30 s for windows, the time left of the call's wall-time limit (60 s quick, 120 s long) for a WASM gadget. AppKit's `NSWorkspace` hands the same request to LaunchServices without a child process and answers on a completion handler, so no thread waits and nothing needs killing.
 
 ## Finding
 
@@ -27,7 +27,7 @@ Implement the macOS `Opener` with `NSWorkspace`: `openURL:configuration:completi
 
 What is lost: the guarantee that a hung open ends a process (no process exists), and the exact error text "open exited with <status>"; a failure comes back as the `NSError` of the completion handler. `open(1)`'s `--` guard is not needed, since no arguments are parsed.
 
-This is a smaller gain than when the review found it, since the kill and poll code now serves Linux as well.
+The gain is limited, since the kill and poll code serves Linux as well.
 
 ## Effort and risk
 
@@ -39,15 +39,13 @@ Medium. `objc2-app-kit` with the `NSWorkspace` feature is already a dependency o
 - Does `NSWorkspace` ever block the calling thread for a path on an unresponsive network volume (the case that motivated the bound)? Try it once with an unmounted SMB share before deciding.
 - Should a gadget's open report success when LaunchServices accepted the request, without waiting for the completion handler at all?
 
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: refine. Effort: medium. Mac-only.
-- Held against the code of that day, before Linux shared the runner. `objc2-app-kit` with `NSWorkspace` is already a dependency.
-- What needs work first: the todo's own check (an unresponsive SMB share) must run on the Mac before any code changes, and Linux keeps a process opener, so the shared signature must still allow a bound there. Then decide whether `OpenerJobs` keeps the blocking pool.
-- Depends on: Mac access (todo 01M8EG6PGT). The call's time limit is wall time since ADR 0045, so this work touches no compute clock and no ceiling.
+- `objc2-app-kit` with `NSWorkspace` is already a dependency.
+- What needs work first: the todo's own check (an unresponsive SMB share) must run on a Mac before any code changes, and Linux keeps a process opener, so the shared signature must still allow a bound there. Then decide whether `OpenerJobs` keeps the blocking pool.
+- Depends on: Mac access (todo 01M8EG6PGT2RKZMHCR8B1DE307-run-and-check-on-macos-what-the-work-on-linux-left-for-it.md). The call's time limit is wall time since ADR 0045, so this work touches no compute clock and no ceiling.
 
 ## Relations
 
-- Blocked by: Mac access (todo 01M8EG6PGT)
-
-Found by Opus in the review of 2026-11-29 (simplification).
+- Blocked by: Mac access (todo 01M8EG6PGT2RKZMHCR8B1DE307-run-and-check-on-macos-what-the-work-on-linux-left-for-it.md)

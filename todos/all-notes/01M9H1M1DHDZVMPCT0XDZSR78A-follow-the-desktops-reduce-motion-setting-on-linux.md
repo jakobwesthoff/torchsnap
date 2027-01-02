@@ -7,7 +7,7 @@ tags: [linux, accessibility]
 ---
 # Follow the desktop's Reduce motion setting on Linux
 
-On Linux the app never reduces motion: the launcher always fades in (80 ms) and out (100 ms), whatever the desktop says. Jakob left it out of the first Linux release on 2026-12-10. That release is out since 0.18.0-beta.2, so this can be built.
+On Linux the app never reduces motion: the launcher always fades in (80 ms) and out (100 ms), whatever the desktop says. It was left out of the first Linux release (decided 2026-12-10). That release is out since 0.18.0-beta.2, so this can be built.
 
 ## Goal
 

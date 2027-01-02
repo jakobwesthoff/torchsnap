@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
+tags: [gpui-rewrite, review-finding, testing]
 ---
 # Give the host tests one scripted gadget instead of a type for each behaviour
 
@@ -35,9 +35,7 @@ Medium, mechanical, test code only. `host_services_tests/` first, since it holds
 - Which of the types need behaviour a script cannot express?
 - Does the shared fake belong in `torchsnap-gadget-services` (the trait's crate) or in `torchsnap-gadget-host`?
 
-Found by Fable in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: medium, test code only. Put the shared gadget in the `host_api` test support of `torchsnap-gadget-services` next to `host_testing.rs`.
 - Do after or beside 01M8MJYPJG so the adapter tests get one fake on each side.

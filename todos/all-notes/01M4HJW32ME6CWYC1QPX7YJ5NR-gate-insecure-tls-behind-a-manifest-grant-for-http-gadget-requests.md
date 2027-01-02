@@ -7,7 +7,7 @@ tags: [security, capabilities]
 ---
 # Gate insecure_tls behind a manifest grant for HTTP gadget requests
 
-Any gadget with any HTTP grant can turn off TLS certificate validation per request, because `insecure_tls` is not gated by the manifest. Found in a review of the HTTP capability (`HttpCap`, per-gadget); the review's date is not recorded in the original todo. The gadget author controls every request field, and the manifest grants only destinations (`origins` and `local-network`), so nothing stops the author from setting the flag.
+Any gadget with any HTTP grant can turn off TLS certificate validation per request, because `insecure_tls` is not gated by the manifest. The gadget author controls every request field, and the manifest grants only destinations (`origins` and `local-network`), so nothing stops the author from setting the flag.
 
 ## Problem
 `insecure-tls: bool` is a plain per-request WIT field (`http-request`
@@ -48,15 +48,15 @@ honouring it.
 
 ## Decisions
 
-- 2026-11-23, Jakob (asqr 01M83W43D8T2DGJRKXZPQ3MKFG, whole-API review P5): the proposal to drop the per-request field and list the origins whose certificate the host does not check in the manifest (`[permissions.http] insecure-tls = ["https://localhost:2376"]`, only `localhost` or IP literals, each also in `origins`, shown as a warning in the install review) is not taken now. Verbatim: "wir sind ja noch nicht bei 1.0 sondern nur auf dem weg dahin, wir lassen es erstmal so und entscheiden dann vor 1.0 nochmal". The field stays; this todo must be decided before the 1.0 declaration, because a gate added after 1.0 would refuse 1.0 gadgets that set the flag.
+- 2026-11-23: the proposal to drop the per-request field and list the origins whose certificate the host does not check in the manifest (`[permissions.http] insecure-tls = ["https://localhost:2376"]`, only `localhost` or IP literals, each also in `origins`, shown as a warning in the install review) is not taken now. Torchsnap is not at 1.0 yet, only on the way there, so it stays as it is for now and is decided again before 1.0. The field stays; this todo must be decided before the 1.0 declaration, because a gate added after 1.0 would refuse 1.0 gadgets that set the flag.
 
 ## Relations
 
 - Relates to: [Make both gadget packages 1.0.0 with the additive-only promise](01M7V7V4PMH270VXMTR8972F2S-make-both-gadget-packages-1-0-0-with-the-additive-only-promise.md)
 
-## Also found by Fable
+## Removing the flag instead
 
-Added in the simplification review of 2026-11-29. The fix proposed above adds a manifest grant, a review line and a check. The simpler fix is to remove the flag.
+The fix proposed above adds a manifest grant, a review line and a check. The simpler fix is to remove the flag.
 
 No gadget in the repository sets it: `rg -i insecure gadgets/<each gadget>/src gadgets/*/manifest.toml` finds nothing outside the SDK (2026-11-29). The cases named for it (Docker over TLS, k3s, a local daemon with a self-signed certificate) are gadgets nobody has written. What exists for them today: the `insecure-tls` field of `http-request` in the WIT, `insecure_tls` on the SDK's request builder (`gadgets/gadget-sdk/src/http.rs:158-254`), and in `crates/torchsnap-gadget-services/src/caps/http.rs` a second, lazily built client with certificate checks off, which has to carry the same redirect check and the same guarded resolver as the first (15 lines name it; the module doc: "two clients are maintained").
 

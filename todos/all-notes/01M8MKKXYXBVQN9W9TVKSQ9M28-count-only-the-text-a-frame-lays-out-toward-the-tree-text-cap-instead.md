@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, performance]
+tags: [gpui-rewrite, review-finding, rendering, simplification, performance]
 ---
 # Count only the text a frame lays out toward the tree text cap instead of every string of every props type
 
@@ -37,9 +37,7 @@ Small. Check the tests that pin `TooMuchText` with keys or commands, the spec's 
 - Should a `time` or a list entry's subtitle count? They are laid out but short and bounded by `Line`.
 - Do the rows' `Tally` and this function share one helper afterwards?
 
-Found by Fable in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Holds. Add the test the todo names (a tree with every text-bearing primitive at the cap) so a new laid-out field is not missed. Count `time` and list subtitles as laid-out text if they are drawn; they are short anyway.

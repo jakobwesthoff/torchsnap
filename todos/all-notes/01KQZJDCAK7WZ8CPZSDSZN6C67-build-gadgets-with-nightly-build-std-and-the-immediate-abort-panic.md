@@ -9,7 +9,7 @@ tags: [memory, performance]
 
 Even with `panic = "abort"`, every `unwrap`, `expect`, slice index and overflow check pulls in panic formatting code that runs once, right before abort. Building `std` on nightly with the panic strategy `immediate-abort` removes that code. It is the largest size lever left after `wasm-opt`, profile tuning and dependency slimming, but it needs a pinned nightly toolchain, so it stays last.
 
-**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion first (2026-12-06).
 
 ## Problem
 

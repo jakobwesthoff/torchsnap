@@ -26,7 +26,7 @@ The day-to-day developer loop still carries too much manual ceremony. Starting t
 
 ## Related work
 
-- The Justfile-extraction work (already done: TOML parsing moved to `tools/list-bundled-gadgets` and `tools/toml-get`) argues that any non-trivial build logic should move out of the Justfile anyway. Any implementation of this todo should respect that direction.
+- Any non-trivial build logic belongs outside the Justfile anyway, as the TOML parsing in `tools/list-bundled-gadgets` and `tools/toml-get` does. Any implementation of this todo should respect that direction.
 - The test-fixture build recipe (`just build-test-fixtures`) should be folded into the same "build what's stale" machinery.
 
 ## Open questions

@@ -22,7 +22,7 @@ Confirmed in a VM and in the Mutter source on 2026-12-11:
 
 ## Decisions
 
-- 2026-12-11, Jakob: document it for now. The `overlay.rs` module comment states the cause, and the Linux page of torchsnap-docs ("Limits on GNOME") names the affected versions and the `center-new-windows` setting. Setting that preference from the app is rejected, as it changes a global user setting.
+- 2026-12-11: document it for now. The `overlay.rs` module comment states the cause, and the Linux page of torchsnap-docs ("Limits on GNOME") names the affected versions and the `center-new-windows` setting. Setting that preference from the app is rejected, as it changes a global user setting.
 
 ## Options for later
 

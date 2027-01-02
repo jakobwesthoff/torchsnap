@@ -9,7 +9,7 @@ tags: [api-design, ux]
 ---
 # Let the host run a gadget's long work as jobs with progress, cancel and resume in Settings
 
-An option from the 2026-12-07 study of how gadgets should do long work (an import, indexing, building a cache), made while planning the dictionary gadget, which imports the Ding word list (about 205,000 entries, several million SQL rows). The study compared six designs. Two of them come with the dictionary: a chunked, resumable job helper in the SDK on today's API, and synchronous host bulk calls in the 0.13 API (`execute-batch`, a `transaction` resource that rolls back when dropped, a `file-reader` with `read-at`). This todo keeps the next step: jobs the host owns. It is an option, not a plan.
+An option for how gadgets should do long work (an import, indexing, building a cache), from comparing designs on 2026-12-07 while planning the dictionary gadget, which imports the Ding word list (about 205,000 entries, several million SQL rows). Six designs were compared. Two of them come with the dictionary: a chunked, resumable job helper in the SDK on today's API, and synchronous host bulk calls in the 0.13 API (`execute-batch`, a `transaction` resource that rolls back when dropped, a `file-reader` with `read-at`). This todo keeps the next step: jobs the host owns. It is an option, not a plan.
 
 ## What it would solve
 
@@ -19,7 +19,7 @@ With the SDK helper the gadget still draws its own progress, and resume and canc
 - resume after a quit, a turn-off or a crash, driven by the host, exactly once per step, because the host commits the checkpoint in the same transaction as the step's rows; after two interruptions at the same checkpoint the host switches to clean-up and the card offers Retry;
 - steps scheduled below every user event, so a keystroke waits at most one step.
 
-## Proposal (sketch from the study)
+## Proposal (sketch)
 
 - WIT, gadget package: an optional export `jobs` with `step(step-request) -> step-outcome`. The request holds key, kind, the start input, the last checkpoint, the phase (`run` or `clean-up(end-reason)`) and a soft budget in ms. The outcome is `more(checkpoint, progress)`, `done(summary)`, `waiting(checkpoint, progress)` (step again only after `jobs.wake`) or `failed(reason)`. `gadget-event` gains `job-ended`.
 - WIT, host package: an import `jobs` (gated by `[storage.sql]`) with `start(key, kind, label, input)`, `cancel(key)`, `wake(key)` and `state(key)`.
@@ -37,8 +37,8 @@ If after the SDK helper and the bulk calls the only complaint is lane time durin
 
 ## Open questions
 
-- Jobs for a gadget without `[storage.sql]` (checkpoint in a host store, no atomicity)? The study suggests no.
-- How many concurrent jobs per gadget, and in what order (the study suggests 4, round robin)?
+- Jobs for a gadget without `[storage.sql]` (checkpoint in a host store, no atomicity)? The suggestion is no.
+- How many concurrent jobs per gadget, and in what order (suggested: 4, round robin)?
 - Should steps pause while the launcher is shown? Measure first.
 
 ## Revisit when

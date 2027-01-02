@@ -8,7 +8,7 @@ tags: [logging]
 ---
 # Settings changes are delivered to disabled gadgets
 
-`GadgetHost::queue_setting_change` in `crates/torchsnap-gadget-host/src/lib.rs` dispatches `gadgets.<id>.<key>` changes without checking whether the gadget is active: `slot_change` routes the key to the gadget's slot, whose `SlotChange::Setting` arm in `GadgetSlot::apply_queued` calls `setting_changed` whether or not the slot is `running`. A disabled WASM gadget then logs `bug: setting_changed(<key>) dispatched on disabled gadget` at error level (`WasmGadgetBridge::log_dispatched_while_disabled` in `crates/torchsnap-gadget-runtime/src/bridge/mod.rs`; a crashed gadget gets a debug line instead) for every change. Found on 2026-10-21 in the review of the settings dispatcher fix, read in the code. Still so on 2026-12-05: `setting_changed` queues an `Event::Setting` on the gadget's lane and takes the log branch when there is no lane.
+`GadgetHost::queue_setting_change` in `crates/torchsnap-gadget-host/src/lib.rs` dispatches `gadgets.<id>.<key>` changes without checking whether the gadget is active: `slot_change` routes the key to the gadget's slot, whose `SlotChange::Setting` arm in `GadgetSlot::apply_queued` calls `setting_changed` whether or not the slot is `running`. A disabled WASM gadget then logs `bug: setting_changed(<key>) dispatched on disabled gadget` at error level (`WasmGadgetBridge::log_dispatched_while_disabled` in `crates/torchsnap-gadget-runtime/src/bridge/mod.rs`; a crashed gadget gets a debug line instead) for every change. Read in the code on 2026-10-21. Still so on 2026-12-05: `setting_changed` queues an `Event::Setting` on the gadget's lane and takes the log branch when there is no lane.
 
 ## Impact
 

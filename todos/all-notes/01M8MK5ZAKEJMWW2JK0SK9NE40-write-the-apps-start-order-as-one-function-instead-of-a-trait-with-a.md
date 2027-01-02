@@ -4,7 +4,7 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification]
+tags: [gpui-rewrite, review-finding, rendering, simplification]
 ---
 # Write the app's start order as one function instead of a trait with a recording fake
 
@@ -34,7 +34,7 @@ The trait costs the 22 signatures three times (trait, real, fake), the `Option` 
 
 `pub fn run(cx: &mut App) -> Result<(), StartFailure>`: the steps as statements in order, `let core = adapters::core::start(..)?;`, the ports moved out of `core` into the calls that need them. `main.rs` reports the failure (`spawn_failed_start_report`, which stays as it is with its own tests). `StartSteps`, `AppStart`'s fields, `Recording` and the two order tests go. The order is documented where it is written; the step numbers in comments go, since `start.rs` numbers no steps and no document in the repository does. Comments elsewhere that say 'start step 14' name the function instead (`rg -n 'start step' crates`).
 
-What it loses: the order is no longer pinned by a test. A reordering that compiles and breaks at run time (the tray before the keymap, say) would be caught by the app tests that start the whole app (`crates/torchsnap-app/tests/`), not by a unit test. I think that is the right place for it.
+What it loses: the order is no longer pinned by a test. A reordering that compiles and breaks at run time (the tray before the keymap, say) would be caught by the app tests that start the whole app (`crates/torchsnap-app/tests/`), not by a unit test. That is probably the right place for it.
 
 ## Effort and risk
 
@@ -57,9 +57,7 @@ The long-lived models show the same split in a smaller form: three live in `AppS
 
 - Does a test or tool start the app with only some of the steps (a reason to keep them separately callable)? Then keep free functions per step, still without the trait.
 
-Found by Fable in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small; the hand-over globals are the medium part and can follow.
 - Holds (nine `Option` fields with `failure`, not eight). No doc names `StartSteps`.

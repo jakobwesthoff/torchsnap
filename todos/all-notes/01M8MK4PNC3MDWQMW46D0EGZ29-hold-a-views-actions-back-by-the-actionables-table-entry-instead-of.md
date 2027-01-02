@@ -4,7 +4,7 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, security]
+tags: [gpui-rewrite, review-finding, rendering, simplification, security]
 ---
 # Hold a view's actions back by the actionable's table entry instead of comparing subtrees of painted trees
 
@@ -49,9 +49,7 @@ Medium. `view_session_tests/` tests the dwell, mostly in `activation_tests.rs`; 
 - Can `painted` shrink to a version number?
 - Should the result list and the view share one `changed_just_now` helper once both compare entries?
 
-Found by Fable in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: medium.
-- Holds (`user_input` has 7 callers, not nine; the entry also has `item`). Compare key, label, actions and disabled, as proposed; if Jakob wants a changed subtitle to hold Return too, add the entry's title text to the table, still a lookup.
+- Holds (`user_input` has 7 callers, not nine; the entry also has `item`). Compare key, label, actions and disabled, as proposed; Open: whether a changed subtitle should hold Return too; if so, add the entry's title text to the table, still a lookup.

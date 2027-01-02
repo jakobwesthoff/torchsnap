@@ -8,7 +8,7 @@ tags: [gpui-rewrite, ux]
 ---
 # Consider rendering HTML and rich-text clipboard entries in the detail
 
-The clipboard history view (U5) shows an entry that holds only HTML or RTF, with no plain text, as its markup in a code block in the detail pane. The released app showed an empty pane. Jakob, 2026-11-21, accepted the code display and asked for a todo to think about a real renderer for such entries later.
+The clipboard history view shows an entry that holds only HTML or RTF, with no plain text, as its markup in a code block in the detail pane. Releases up to 0.16 showed an empty pane. Decided 2026-11-21: the code display is accepted, and a real renderer for such entries is to be thought about later.
 
 ## Open question
 

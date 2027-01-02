@@ -17,7 +17,7 @@ incomplete result.
 
 ## Incident (2026-07-15)
 
-On the development machine, the exact query the app runs returned 290
+On a Mac, the exact query the app runs returned 290
 bundles, of which only 65 survived the `/Applications/` path filter:
 64 from `/System/Applications/` and a single one from `/Applications/`
 (Safari.app). `/Applications` contained 61 apps at the time, including

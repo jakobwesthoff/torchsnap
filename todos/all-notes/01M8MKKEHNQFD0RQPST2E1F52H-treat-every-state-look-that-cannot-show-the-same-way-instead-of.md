@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-sdk
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, api-design]
+tags: [gpui-rewrite, review-finding, rendering, simplification, api-design]
 ---
 # Treat every state look that cannot show the same way, instead of refusing only a div's pressed look outside an actionable
 
@@ -68,9 +68,8 @@ Pick one of two consistent rules:
    actionable, and a pressed colour on a spinning icon, never shows".
 
 Option 1 gives authors a message for every such mistake at the cost of
-a slightly larger walk; option 2 removes code. Jakob's round 82 answer
-on `pressed` without `hover` ("dokumentieren und loggen") leans to
-documenting.
+a slightly larger walk; option 2 removes code. The decision on `pressed`
+without `hover` ("document and log") leans to documenting.
 
 ## Effort and risk
 
@@ -85,15 +84,13 @@ refused. No pixels change.
   maybe wanted later (a tooltip area)? Then it stays allowed and the spec
   says why.
 
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: refine. Effort: small. Holds against the code.
-- Correction: the review brief of that round records the round 82 decision as "a `pressed` look needs a `hover` look: documented and refused rather than supported". So the precedent is refusal, which also matches ADR 50 (the host repairs nothing). I would take option 1, refuse every state look or `color_in` state outside an actionable (with `selected` allowed in a placeholder), after the sweep of the kit and the bundled trees the todo asks for.
-- Do with 01M8MK95XH.
-- Sweep of 2026-12-05: `docs/spec/gadget-ui.md`, "States", now allows "a `pressed` look or colour with or without a `hover` one", so the round 82 precedent of refusing a `pressed` look without `hover` is no longer in the spec. Check the precedent before choosing option 1.
+- Correction: the decision on `pressed` without `hover` is also recorded as "a `pressed` look needs a `hover` look: documented and refused rather than supported". So the precedent is refusal, which also matches ADR 50 (the host repairs nothing). Take option 1, refuse every state look or `color_in` state outside an actionable (with `selected` allowed in a placeholder), after the sweep of the kit and the bundled trees the todo asks for.
+- Do with 01M8MK95XH3KJQA1ZYCZK12SQ1-make-spin-a-field-of-the-icon-primitive-instead-of-an-animate-only-an.md.
+- Checked in the code and the spec on 2026-12-05: `docs/spec/gadget-ui.md`, "States", now allows "a `pressed` look or colour with or without a `hover` one", so the precedent of refusing a `pressed` look without `hover` is no longer in the spec. Check the precedent before choosing option 1.
 
 ## Relations
 
 - Relates to: [Make spin a field of the icon primitive instead of an animate only an icon may stand in](01M8MK95XH3KJQA1ZYCZK12SQ1-make-spin-a-field-of-the-icon-primitive-instead-of-an-animate-only-an.md)
-
-Found by Opus in the review of 2026-11-29 (rendering).

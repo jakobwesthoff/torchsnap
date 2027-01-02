@@ -9,10 +9,10 @@ tags: [gpui-rewrite, api-design]
 
 A gadget settings page has an item type `view` that shows a tree of
 primitives through a settings session like a launcher view (ADR 0015). Its
-first version takes only actionables. Jakob decided in asqr round 94
-(2026-11-29) that inputs inside such an item (`input`, `slider`, the select
-component) come after it as this follow-up: "erst mal nur die
-Actionables-Variante, und dann schauen wir weiter". Today no primitive is an
+first version takes only actionables. Decided on
+2026-11-29: inputs inside such an item (`input`, `slider`, the select
+component) come after it as this follow-up. The first version is the
+actionables one only, and what follows is looked at then. Today no primitive is an
 input, and `Root::SettingsView` pins that with a test
 (`a_settings_view_holds_no_input` in `primitive_check_tests.rs`).
 

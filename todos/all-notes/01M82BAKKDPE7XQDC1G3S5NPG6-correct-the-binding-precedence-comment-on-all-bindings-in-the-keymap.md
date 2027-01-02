@@ -15,7 +15,6 @@ The first half is GPUI's rule. The second half suggests that a window key
 can override a global one by coming later, which it cannot, because GPUI
 treats a binding without a context as the deepest. Nothing misbehaves
 today, but the comment invites a window binding that would silently lose.
-Found on 2026-11-22 in a GPUI learning session.
 
 ## What GPUI does (read in zed `2ef6b6b4`)
 
@@ -31,9 +30,9 @@ Found on 2026-11-22 in a GPUI learning session.
   context such as `"Launcher"` therefore loses to the earlier global
   one whenever its context is not the deepest on the focus path, for
   example while a `TextField` inside the window has focus.
-- Checked on 2026-11-20 with a probe test (`later_shallow_binding_against_earlier_context_free`) in a GPUI learning session: the earlier context-free binding wins.
+- Checked on 2026-11-20 with a probe test (`later_shallow_binding_against_earlier_context_free`): the earlier context-free binding wins.
 
-No window rebinds an app key today (comparison of 2026-11-22), so
+No window rebinds an app key today (compared on 2026-11-22), so
 there is no bug to fix, only the comment.
 
 ## Scope

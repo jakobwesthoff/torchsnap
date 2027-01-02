@@ -46,8 +46,8 @@ What speaks against deleting A:
   pixels differ.
 
 The [attached list](_assets/01MAYASRHCM067HD79STJD2AEE-decide-which-layout-tests-stay-beside-the-visual-tests/layout-tests-audit.md) names every test of A, B and C with its picture or its
-missing state. One agent sorted them by hand and opened about 80 pictures. It
-did not compare each test with its picture, so check a test before deleting
+missing state. The tests were sorted by hand and about 80 pictures opened. Not
+every test was compared with its picture, so check a test before deleting
 it.
 
 ## Options
@@ -77,8 +77,8 @@ For the tests of B:
 
 ## Decisions
 
-- 2026-12-28, user: keep the tests of A and B for now and discuss both here.
-- 2026-12-28, user: no rule for new tests before that.
+- 2026-12-28: keep the tests of A and B for now and discuss both here.
+- 2026-12-28: no rule for new tests before that.
 
 ## Relations
 

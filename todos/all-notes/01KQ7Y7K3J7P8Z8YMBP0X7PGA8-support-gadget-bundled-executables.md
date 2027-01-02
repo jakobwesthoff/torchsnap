@@ -36,4 +36,4 @@ Bundled executables let gadgets ship narrow, purpose-built tools (a Rust binary 
 
 ## Decisions
 
-Jakob, 2026-11-21: item 3 uses manifest-level platform tables, and item 5 has the gadget author sign at build time. Both are a first choice: revisit them before the gadget API is declared 1.0, once a real gadget ships its own binary, since it is not yet clear the scheme works well in practice.
+Decided 2026-11-21: item 3 uses manifest-level platform tables, and item 5 has the gadget author sign at build time. Both are a first choice: revisit them before the gadget API is declared 1.0, once a real gadget ships its own binary, since it is not yet clear the scheme works well in practice.

@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling]
+tags: [gpui-rewrite, review-finding, testing, tooling]
 ---
 # Fold the one-line variants of the minimal test gadget into one fixture that takes its behaviour from the test
 
@@ -25,7 +25,7 @@ The runtime's tests load committed wasm fixtures, all but `loop-at-start` crates
   - `sql-transaction-gadget`.
 - More single-user fixtures: `bad-prefix-gadget`, `bad-views-gadget`, `events-only-gadget`, `no-lifecycle-gadget`, `changed-lifecycle-gadget`, `changed-type-gadget`, `loop-at-enable` (one mention each outside the fixtures, counted with `rg` over `crates/` and `gadgets/`).
 - The repository already has the other shape: `bounds-gadget` picks its misuse by the query keyword, by the action name and by a settings change (`LOOP_ENABLE`), and 18 test sites share that one file.
-- `just build-test-fixtures` (`just/gadgets.just`) loops over the directories and runs one `cargo build --release` per crate, each outside any workspace, so each resolves and compiles `wit-bindgen` or the SDK into its own `target/`. On the Linux gate machine these build directories took about 7 GB of the build tmpfs and had to run apart from the workspace build.
+- `just build-test-fixtures` (`just/gadgets.just`) loops over the directories and runs one `cargo build --release` per crate, each outside any workspace, so each resolves and compiles `wit-bindgen` or the SDK into its own `target/`. On a Linux machine these build directories took about 7 GB and had to run apart from the workspace build.
 - Since v0.16.0, 26 commits rebuilt fixtures and changed their `.wasm` files (`git log v0.16.0..HEAD -- '.../fixtures/*/*.wasm'`, 2026-12-05). Each such commit is binary noise in review, and todo `01M83VDFJB734WR64Y9NVPKGXT` records that the bytes also differ per worktree path.
 - `loop-at-start` is `minimal_gadget.wasm` edited by hand in WAT; its README says to redo that by hand after every WIT change of `minimal-gadget`.
 
@@ -56,10 +56,8 @@ Medium. No product code. About 20 test sites change the fixture name and add the
 - Is the one-workspace step wanted on its own? It removes the 7 GB of build directories and most of the build time without touching a test.
 - Should the fixtures that link the SDK (500 to 880 KB each) be looked at the same way: `collection`, `views`, `async-view`, `bad-views` are all small SDK gadgets with one view each.
 
-Found by Fable in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: refine. Effort: medium.
 - Holds. Do the second step first: one cargo workspace for the fixtures with a shared skeleton crate removes the 7 GB of build directories and most of the rebuild time without touching a test. The fault switch per fixture (the first step) then follows, starting with the faults that a query or action name can select; the enable-time faults need a channel before `enable` and may stay apart.
-- 01M8MK8F9A's `test_fixture_crates.py` loses its subject with the workspace.
+- `test_fixture_crates.py` of 01M8MK8F9A5HJ3YX086KQJ5YDN-keep-the-checks-of-the-cargo-workspaces-in-one-place-and-drop-the-ones.md loses its subject with the workspace.

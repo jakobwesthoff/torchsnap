@@ -8,11 +8,11 @@ tags: [error-handling, logging]
 ---
 # Log calculator history rows that are dropped
 
-A polish item from the post-migration validation review of 2026-04-08 (seven parallel review agents covering D1-D6 and the calculator port; items #29 and #33 there). A history row of the calculator gadget that cannot be read is dropped without a record, so the history list can silently lack entries.
+A polish item. A history row of the calculator gadget that cannot be read is dropped without a record, so the history list can silently lack entries.
 
 ## Problem
 
-The error of `db.query(..)` is no longer swallowed: `read_history` in `gadgets/app-torchsnap-calculator/src/history.rs` (which reads the history a page at a time; it was `query_history` when this todo was written) returns `Result<Vec<HistoryRow>, String>` and maps the error with `map_err`.
+The error of `db.query(..)` is not swallowed: `read_history` in `gadgets/app-torchsnap-calculator/src/history.rs` (which reads the history a page at a time) returns `Result<Vec<HistoryRow>, String>` and maps the error with `map_err`.
 
 The remaining gap is a dropped row (checked again 2026-12-05). `HistoryRow::from_row` reads each column through `Row::text`, which returns `None` for a value that is not `SqlValue::Text`. The `filter_map` in `read_history` then drops that row with no record, and `load_history_row` returns `None` for it as it does for a missing row. The path is unreachable with the current schema.
 

@@ -9,7 +9,7 @@ tags: [memory, performance]
 
 Each running gadget instance uses RAM through wasmtime's linear-memory handling and its compiled-image caching, and several `Config` knobs control that. They are at their defaults in `engine_config()` of `torchsnap-helper-compile`. Profiling them and tuning the ones that matter should lower steady-state and idle memory without slowing instantiation beyond a set budget.
 
-**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion and decision first (2026-12-06).
 
 ## Problem
 
@@ -23,7 +23,7 @@ only the component model, `Strategy::Cranelift` (ADR 17),
 `wasm_wide_arithmetic(true)`, `epoch_interruption(true)` and
 `wasm_backtrace_details(Disable)`; wasmtime is 52 with
 `default-features = false` and the features `async`, `component-model` and
-`cranelift`. Since step U2 each store has a memory budget of its own
+`cranelift`. Each store has a memory budget of its own
 (`GuestLimiter` in `crates/torchsnap-gadget-runtime/src/runtime/limits.rs`, 256 MiB by default), which
 bounds what a guest can commit but not the reservation below.
 
@@ -134,8 +134,8 @@ change without profile data.
 
 ### `epoch_interruption` / `consume_fuel`
 
-`epoch_interruption` is on and relied on: the call deadline of U2 and
-the cut of a call when a gadget is turned off (R3, ADR 0044) both work
+`epoch_interruption` is on and relied on: the call deadline and
+the cut of a call when a gadget is turned off (ADR 0044) both work
 through the epoch. `consume_fuel` is off (the store's hostcall fuel,
 `set_hostcall_fuel`, is a different setting that bounds what one lift
 copies). Nothing to change here; keep `consume_fuel` off explicitly if

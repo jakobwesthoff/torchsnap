@@ -11,8 +11,8 @@ tags: [linux, ux]
 While the launcher is open, KDE Plasma (Wayland) and XFCE (X11) show it
 as a button in the taskbar, titled "Torchsnap". Seen in the VM checks of
 2026-12-11. The launcher is a short-lived overlay, so the entry adds
-nothing and comes and goes each time the launcher opens. Jakob asked on
-2026-12-11 to find out later whether Torchsnap can prevent it.
+nothing and comes and goes each time the launcher opens. To find out
+later (2026-12-11) whether Torchsnap can prevent it.
 
 ## Context
 

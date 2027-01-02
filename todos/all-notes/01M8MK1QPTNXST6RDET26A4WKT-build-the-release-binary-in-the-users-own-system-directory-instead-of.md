@@ -4,7 +4,7 @@ kind: improvement
 component: project
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, security, tooling, macos]
+tags: [gpui-rewrite, review-finding, simplification, security, tooling, macos]
 ---
 # Build the release binary in the user's own system directory instead of guarding a shared one
 
@@ -37,10 +37,8 @@ Small. `just/macos.just`, `just/maintenance.just`, the path allowlist or one mor
 - Does any embedded path from the new location reach the binary that the remap cannot remove?
 - Is `TORCHSNAP_RELEASE_TARGET_DIR` still needed as an override at all (`TORCHSNAP_RELEASE_CACHE` and the release recipe tests use it)?
 
-Found by Fable in the review of 2026-11-29 (simplification).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small. Mac-only, outside a release window.
 - Holds. `TORCHSNAP_RELEASE_CACHE` is the download cache and unrelated; only `TORCHSNAP_RELEASE_TARGET_DIR` matters. Also changes `tools/tests/test_bundle_recipe.py`.
-- Needs one release rehearsal on the Mac for `verify-bundle --check-paths` with the new path (remap the target directory).
+- Needs one release rehearsal on a Mac for `verify-bundle --check-paths` with the new path (remap the target directory).

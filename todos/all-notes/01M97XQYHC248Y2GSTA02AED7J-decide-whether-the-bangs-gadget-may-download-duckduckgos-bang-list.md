@@ -14,7 +14,7 @@ At its first start on a profile, the bangs gadget contacts duckduckgo.com on its
 
 `gadgets/app-torchsnap-bangs/src/lib.rs`, `start`: when the gadget's SQL store holds no bangs (first start after install, or a cleared store), it imports the bundled `bang.json` and runs the `refresh` task. `refresh_from_network` sends a GET to `https://duckduckgo.com/bang.js` with a 30 s timeout and a 10 MiB body limit; the file is about 2.2 MB per the code comment. A failed download leaves the bundled rows and only logs a warning. Later starts find data and skip both. The settings page's "Refresh bang database" action runs the same download on demand. The manifest grants `[permissions.http] origins = ["https://duckduckgo.com"]`.
 
-Observed on 2026-12-06 on the Mac: a test instance on a fresh profile received 515 KB over HTTPS in its first 20 s, with automatic update checks off in that profile. Every fresh profile, every test instance included, makes this request.
+Observed on 2026-12-06 on a Mac: a test instance on a fresh profile received 515 KB over HTTPS in its first 20 s, with automatic update checks off in that profile. Every fresh profile, every test instance included, makes this request.
 
 The user docs (`torchsnap-docs`, `src/content/docs/start/gadgets/bangs.mdx`) describe the manual "Refresh bang database" action but not the download at the first start.
 

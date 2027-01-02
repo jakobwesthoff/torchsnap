@@ -25,11 +25,11 @@ only.
 
 ## Solutions compared
 
-Worked out and reviewed on 2026-12-22. Line counts are estimates. None of
+Worked out on 2026-12-22. Line counts are estimates. None of
 them changes anything for the user.
 
 1. **The app checks, core compares** (about 50 lines or a little more, the
-   favourite of the reviews). A new method of `SystemServices` takes a stored
+   preferred one). A new method of `SystemServices` takes a stored
    combination and returns its uniform spelling, or nothing if it is invalid.
    The app uses the parser and `Display` of `HotKey` for it, off the main
    thread and on Linux too. `plan_shortcuts` compares the texts and keeps its
@@ -48,7 +48,7 @@ On macOS `security-framework` and `core-foundation` stay in core through
 
 ## Decisions
 
-- 2026-12-22, Jakob: the shortcut type stays as it is for now, as the change
+- 2026-12-22: the shortcut type stays as it is for now, as the change
   gains little more than a stricter rule (ADR 76). A cleaner solution stays an
   option for the future and is built when we find one that needs little code.
 

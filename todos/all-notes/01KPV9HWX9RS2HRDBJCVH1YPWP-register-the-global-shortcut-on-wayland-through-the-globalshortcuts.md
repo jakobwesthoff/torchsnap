@@ -90,8 +90,8 @@ Runtime detection: `std::env::var("WAYLAND_DISPLAY").is_ok()`.
 
 ## Decisions
 
-- 2026-12-10, Jakob: Wayland first. X11 sessions keep the `global-hotkey` path, tried with XFCE.
-- 2026-12-10, Jakob: not part of the first Linux release, which is out since 0.18.0-beta.2 (2026-12-26, Jakob: the beta counts). It uses the desktop's keyboard shortcut running the executable, and its settings explain the setup in place of the recorder. Linux's `Platform` has `Features::global_shortcut` false, which hides the recorders in Settings and the welcome and keeps `GpuiHostServices::register_shortcuts` from registering anything; this todo sets it true where the portal registers.
+- 2026-12-10: Wayland first. X11 sessions keep the `global-hotkey` path, tried with XFCE.
+- 2026-12-10: not part of the first Linux release, which is out since 0.18.0-beta.2 (the beta counts, decided 2026-12-26). It uses the desktop's keyboard shortcut running the executable, and its settings explain the setup in place of the recorder. Linux's `Platform` has `Features::global_shortcut` false, which hides the recorders in Settings and the welcome and keeps `GpuiHostServices::register_shortcuts` from registering anything; this todo sets it true where the portal registers.
 
 ## Ideas and questions to discuss
 

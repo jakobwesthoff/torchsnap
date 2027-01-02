@@ -8,7 +8,7 @@ tags: [testing]
 # Clear the build warnings of the test fixture gadgets
 
 Building the test fixtures (`just build-test-fixtures`) printed warnings
-that predate the U7 work of 2026-11-23 (seen in its lockstep runs, present
+(seen on 2026-11-23, present
 at be7a2a33). The unused `use torchsnap_gadget_sdk::model;`
 lines of `async-view-gadget`, `bad-views-gadget`, `collection-gadget`,
 `collection-plain-gadget` and `views-gadget` are gone (checked 2026-12-01;

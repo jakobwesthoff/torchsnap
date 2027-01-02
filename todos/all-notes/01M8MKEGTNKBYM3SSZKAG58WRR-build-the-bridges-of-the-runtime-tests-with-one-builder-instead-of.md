@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
+tags: [gpui-rewrite, review-finding, testing]
 ---
 # Build the bridges of the runtime tests with one builder instead of forty constructor functions
 
@@ -53,21 +53,17 @@ Medium: the setup lines of the tests across `bridge_tests/`, mechanically. Do it
 
 ## To assess
 
-- Is the churn in the bridge tests acceptable while implementation agents still edit them? If not, add the builder now, use it for new tests, and convert the rest when the files are quiet.
+- Is the churn in the bridge tests acceptable while they are still being edited elsewhere? If not, add the builder now, use it for new tests, and convert the rest when the files are quiet.
 
-Found by Fable in the review of 2026-11-29 (tests).
+## The test bodies
 
-## Also found by Opus
-
-I read the bodies of the bridge tests independently and agree that the constructors are the one real cost. What I add:
+The constructors are the one real cost:
 
 - Past their first lines the bodies are in good shape. Shared assertions already exist and are used (`assert_turned_off` with the `a_trap_turns_the_gadget_off(call)` wrapper in `crash_tests.rs`, `assert_start_was_cut`, `assert_refresh_asked`, `assert_no_more_ticks`), and the real `std::thread::sleep` calls sit in polling loops (`sql_tests.rs`, and `eventually` in `limits_tests.rs`). The builder therefore changes the setup and nothing else, which keeps the churn mechanical.
-- The bridge tests barely repeat the lane's tests. I compared the 240 function names of the bridge tests with those of `runtime/lane_tests.rs` and `runtime/lane_sessions_tests.rs`, and the only behaviour pair is `open_then_update_then_close_reach_the_gadget_in_order` against `open_then_update_then_close_reach_the_target_in_order`, where the bridge test adds the real guest. So I found nothing to delete next to the builder.
-- The knobs the builder needs come from what the constructors vary: fixture, `GuestLimits`, console (quiet or collecting), caps, manifest edit, crash hook, enabled or not. I would leave out the probe and the held-lane variants (`bridge_behind_a_busy_lane`, `bridge_whose_start_loops`). They do work after construction and read better as functions that take a built bridge.
+- The bridge tests barely repeat the lane's tests. A comparison of the 240 function names of the bridge tests with those of `runtime/lane_tests.rs` and `runtime/lane_sessions_tests.rs` shows that the only behaviour pair is `open_then_update_then_close_reach_the_gadget_in_order` against `open_then_update_then_close_reach_the_target_in_order`, where the bridge test adds the real guest. So there is nothing to delete next to the builder.
+- The knobs the builder needs come from what the constructors vary: fixture, `GuestLimits`, console (quiet or collecting), caps, manifest edit, crash hook, enabled or not. Leave out the probe and the held-lane variants (`bridge_behind_a_busy_lane`, `bridge_whose_start_loops`). They do work after construction and read better as functions that take a built bridge.
 
-Found by Opus in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: medium. Fewer than 40 real constructors (some matches are helpers), the 28 calls hold.
-- Take Opus's scope (leave the probe and held-lane variants as functions over a built bridge). Do it with 01M8MJKY64, which renames fixtures in the same lines, and with 01M8MKBGB4's shared `test_runtime`, `test_caps`, `shared_compile_cache`.
+- Take the narrower scope (leave the probe and held-lane variants as functions over a built bridge). Do it with 01M8MJKY64E6PTHKVG2XJG0DAY-fold-the-one-line-variants-of-the-minimal-test-gadget-into-one-fixture.md, which renames fixtures in the same lines, and with the shared `test_runtime`, `test_caps`, `shared_compile_cache` of 01M8MKBGB428W16GTGBCCA9V0A-give-the-test-helpers-that-are-copied-between-test-files-one-definition.md.

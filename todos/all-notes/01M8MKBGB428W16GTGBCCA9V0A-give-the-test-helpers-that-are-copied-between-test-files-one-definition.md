@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
+tags: [gpui-rewrite, review-finding, testing]
 ---
 # Give the test helpers that are copied between test files one definition each
 
@@ -35,7 +35,7 @@ GPUI input helpers, counted by function body on 2026-12-26 in `torchsnap-ui` and
 
 Checked again on 2026-12-05: every helper still has its copies, and the line numbers above drifted. One copy came in since: `shared_compile_cache` in `crates/torchsnap-app/src/test_support/built_gadgets.rs` (line 164); `interface_gate_tests.rs` and `runtime/tests.rs` hold the `test_runtime` copies.
 
-Opus's todo `01M8MJV85W0VYMK6HHCPJRQNWC` covers the hand-fired timers, and `01M8MJYPJG7TX3RC12X34V00ZQ` the launcher port; they are the same pattern at a larger size.
+The todo `01M8MJV85W0VYMK6HHCPJRQNWC-use-manualtime-instead-of-four-hand-fired-timers-fakes-in-the-tests.md` covers the hand-fired timers, and `01M8MJYPJG7TX3RC12X34V00ZQ-give-the-launcher-port-one-scripted-fake-instead-of-fifteen-hand.md` the launcher port; they are the same pattern at a larger size.
 
 ## Why it is worth less than it costs
 
@@ -60,8 +60,6 @@ Small, mechanical, test code only. Each move can be its own commit.
 
 - Is one sweep worth a task, or should this ride along when the files are touched for the fixture and fake todos?
 
-Found by Fable in the review of 2026-11-29 (tests).
+## Assessment (2026-11-30)
 
-## Lead's pre-assessment (2026-11-30)
-
-- Verdict: do, riding along with 01M8MKEGTN, 01M8MJV85W and the fixture work. Effort: small.
+- Verdict: do, riding along with 01M8MKEGTNKBYM3SSZKAG58WRR-build-the-bridges-of-the-runtime-tests-with-one-builder-instead-of.md, 01M8MJV85W0VYMK6HHCPJRQNWC-use-manualtime-instead-of-four-hand-fired-timers-fakes-in-the-tests.md and the fixture work. Effort: small.

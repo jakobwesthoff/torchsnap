@@ -4,11 +4,11 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification]
+tags: [gpui-rewrite, review-finding, simplification]
 ---
 # Mark every shortcut unregistered when the main thread does not answer instead of diffing against the last answered registration
 
-Found in the simplification review of 2026-11-29. The gadget host registers global shortcuts through `ShellServices::register_shortcuts`, which asks the GPUI main thread and gives up after `ASK_TIMEOUT` (2 s). For that timeout the host keeps a copy of the last answered registration, and on a timeout decides per key whether its problem state carries over (unchanged combo) or becomes "may not be registered" (new or changed combo), then runs one extra registration without a signal. The extra registration alone already settles the state a moment later; the per-key carry-over only decides what Settings shows in between.
+The gadget host registers global shortcuts through `ShellServices::register_shortcuts`, which asks the GPUI main thread and gives up after `ASK_TIMEOUT` (2 s). For that timeout the host keeps a copy of the last answered registration, and on a timeout decides per key whether its problem state carries over (unchanged combo) or becomes "may not be registered" (new or changed combo), then runs one extra registration without a signal. The extra registration alone already settles the state a moment later; the per-key carry-over only decides what Settings shows in between.
 
 ## Finding
 
@@ -36,9 +36,7 @@ Small. Check the reactor tests in `host_services_tests/shortcuts_tests.rs` that 
 
 - Keep the one retry, or drop it as well?
 
-Found by Opus in the review of 2026-11-29 (simplification).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small. Keep the one retry.
 - Holds; the only `Err` source is the 2 s `main_thread.ask`. The tests are in `crates/torchsnap-gadget-host/src/host_services_tests/shortcuts_tests.rs` (not the app's adapter file of the same name).

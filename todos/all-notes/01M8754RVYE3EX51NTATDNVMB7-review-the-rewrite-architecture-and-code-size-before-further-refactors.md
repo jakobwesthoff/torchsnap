@@ -7,10 +7,10 @@ tags: [gpui-rewrite, migration]
 ---
 # Review the rewrite architecture and code size before further refactors
 
-On 2026-11-24 Jakob questioned how much code the GPUI rewrite needs and
+On 2026-11-24 the question came up how much code the GPUI rewrite needs and
 whether its architecture is unfavourable. This plan holds the review and
 the decisions it leads to; each question is a step todo that points here.
-Nothing was refactored before the review steps reported and Jakob decided.
+Nothing was refactored before the review steps reported and a decision was made.
 
 Status 2026-12-09: the review is done and its refactors landed: the
 layout rule (ADR 49, enforced by `crates/torchsnap-architecture`), the
@@ -23,7 +23,7 @@ patterns ("Move the windows state and repeated patterns into shared
 models and components"). The figures below are the review's of
 2026-11-24 and are not kept current.
 
-## Principle (Jakob, 2026-11-24, binding for every step and agent)
+## Principle (2026-11-24, binding for every step)
 
 The aim is not fewer lines. Find and remove what bad architecture,
 missing software design, duplication, grown code or ill-considered
@@ -70,7 +70,7 @@ count.
   scroll 1 104, svg_policy 874, list 696, overlay 590.
 - torchsnap-core has about 161 000 Rust lines in all, tests included.
 
-## What Jakob said (2026-11-24, paraphrased)
+## Points raised (2026-11-24, paraphrased)
 
 - We may build a lot ourselves that a maintained library could do, and
   pay for it with maintenance and our own bugs.
@@ -87,7 +87,7 @@ count.
 - A lighter app/core bridge, possibly on GPUI's executor, but without
   coupling so tightly that leaving GPUI becomes impossible; staying on
   GPUI is the intent unless something absurd happens.
-- Re-examine GPUI Kit: he expects a gain, also internally; components
+- Re-examine GPUI Kit: a gain is expected, also internally; components
   must look and behave close to ours (not identical, open to talk), and
   Kit parts may serve as building blocks.
 
@@ -96,16 +96,7 @@ count.
 Read-only and cheap: per-file line counts, module docs and public APIs,
 targeted reads only where something looks off; no reading of every file.
 Each step reports a list of replace / simplify / keep with effort, then
-Jakob decides order and timing.
-
-## Models (Jakob, 2026-11-24)
-
-Most of the review is mechanical, well-structured work: haiku, at most
-sonnet, does the counting, listing and reading of module heads; the lead
-only structures the tasks, puts the results together and hands writing
-(documents, todos) to sonnet agents again. Opus only where a step needs a
-real architecture judgement, and only with a reason. Scripts do every
-count.
+order and timing are decided.
 
 ## Review results (2026-11-24)
 
@@ -140,13 +131,13 @@ asset. In short:
   can go and the stories can move into the tests, about 2 000 lines out
   of the library's production code.
 
-Lead's assessment: the volume (about 3 times) comes mostly from what the
-rewrite does and from thorough structure; the agents' savings add up to
+Assessment: the volume (about 3 times) comes mostly from what the
+rewrite does and from thorough structure; the estimated savings add up to
 about 5 500 to 6 500 production lines (estimates, overlaps not
 removed). The real problems are the layout rule breaks and the core
 cycle, not the line count.
 
-Suggested order, for Jakob to decide: first the cheap and independent
+Suggested order: first the cheap and independent
 work (the nine core cuts inside one crate, the layout enforcement with
 the detail and split chains, the gallery move, the screenshot test
 helper); then the bridge and windows trims; the Kit spike before any
@@ -158,7 +149,7 @@ leaves up, and the launcher card chain with the launcher model last.
 The first wave's savings were small (about 5 to 6 %), so a second wave
 asked of each large block what its lines do and whether it needs that
 size. Verdicts per sub-area: needed, oversized, duplicate, removable.
-Savings are the agents' estimates.
+Savings are estimates.
 
 | block | lines | needed | saving | report |
 |---|---|---|---|---|
@@ -167,7 +158,7 @@ Savings are the agents' estimates.
 | launcher window and `shared` | 9 885 | 9 053 | about 215 new (2 %); a render split into panels moves about 570 lines and saves none | [size-review-launcher-2026-11-24.md](_assets/01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors/size-review-launcher-2026-11-24.md) |
 | torchsnap-ui and the other windows | 22 025 | 17 294 | about 650 to 780 (3 %): a text component, flex helpers, switch row, permission list, merged duplicates, unused `Checkbox` | [size-review-components-2026-11-24.md](_assets/01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors/size-review-components-2026-11-24.md) |
 
-Findings that answer Jakob's questions:
+Findings that answer the points raised:
 
 - The gadget views are already props-in components
   (`shared/gadget_view`); the launcher's `view.rs` draws nothing (it is
@@ -193,10 +184,10 @@ removals are the old log system and a few duplicates.
 
 ## Decisions
 
-- 2026-11-24, Jakob: layout and the core cuts are to be done for sure. Order as suggested above; how agents, tests and review run for mechanical refactors is open (asqr 01M8797GMDR7XCYRGBMVE8P741, lead proposes sonnet or haiku, no plan review, `cargo check` per commit, full gates per batch).
-- 2026-11-24, Jakob: a second analysis wave on the large blocks (wasm, the gadget platform crates, the launcher with its gadget view, component structure of torchsnap-ui and the windows) runs.
-- 2026-11-24, Jakob: no GPUI Kit (ADR 33); the Kit step todo is closed.
-- 2026-11-24, Jakob: mechanical refactors (the core cuts, crate moves, gallery, helpers, bridge round, welcome and update) run lean: sonnet for steps with decisions, haiku for pure moves with an exact recipe, no plan review, a short what-goes-where list the lead approves, `cargo check` and clippy per commit, the touched crates' tests per step, full gates once per batch, review of the non-moved hunks only (`git diff --color-moved`), no coverage or mutants for moved code (new code gets tests).
-- 2026-11-24, Jakob: layout fixes get no initial multi-model plan review, but after the implementation at least an opus review against written criteria: the layout engine sizes everything, nothing got more complicated than before, and where a surrounding component or structure had to be refactored for things to fall into place cleanly and compactly, that refactoring was done. The implementation brief carries the same criteria.
-- 2026-11-24, Jakob: prefers smaller files over very large ones, as a preference and not a fixed rule: split a file where that makes semantic or architectural sense; a long file is often a sign that the architecture wants a refactor, which is then done when it makes the code better; never split only to make files smaller; components get a sensible file structure (not one file per component); the gadget view is split into separate files.
+- 2026-11-24: layout and the core cuts are to be done for sure. Order as suggested above; how tests and review run for mechanical refactors is open (proposed: no plan review, `cargo check` per commit, full gates per batch).
+- 2026-11-24: a second analysis wave on the large blocks (wasm, the gadget platform crates, the launcher with its gadget view, component structure of torchsnap-ui and the windows) runs.
+- 2026-11-24: no GPUI Kit (ADR 33); the Kit step todo is closed.
+- 2026-11-24: mechanical refactors (the core cuts, crate moves, gallery, helpers, bridge round, welcome and update) run lean: no plan review, an exact recipe for pure moves, a short what-goes-where list that is approved first, `cargo check` and clippy per commit, the touched crates' tests per step, full gates once per batch, review of the non-moved hunks only (`git diff --color-moved`), no coverage or mutants for moved code (new code gets tests).
+- 2026-11-24: layout fixes get no initial multi-model plan review, but after the implementation at least a review against written criteria: the layout engine sizes everything, nothing got more complicated than before, and where a surrounding component or structure had to be refactored for things to fall into place cleanly and compactly, that refactoring was done. The implementation brief carries the same criteria.
+- 2026-11-24: smaller files are preferred over very large ones, as a preference and not a fixed rule: split a file where that makes semantic or architectural sense; a long file is often a sign that the architecture wants a refactor, which is then done when it makes the code better; never split only to make files smaller; components get a sensible file structure (not one file per component); the gadget view is split into separate files.
 

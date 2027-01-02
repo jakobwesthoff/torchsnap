@@ -4,7 +4,7 @@ kind: refactor
 component: backend
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, security]
+tags: [gpui-rewrite, review-finding, simplification, security]
 ---
 # Read only the feed form our release tool writes, not every form the Tauri updater accepted
 
@@ -49,9 +49,7 @@ Small. `feed.rs`, `verify.rs`, their tests, the README of the crate. Check the r
 
 - The 0.16.0 fixture and `tools/update-rehearsal` use `darwin-aarch64` and a plain version (read 2026-11-29), and `linux-x86_64` and `linux-aarch64` are the only other keys our feeds carry. Is there any other feed in use?
 
-Found by Fable in the review of 2026-11-29 (simplification).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Holds. The 0.16.0 fixture and the rehearsal feed must still parse.

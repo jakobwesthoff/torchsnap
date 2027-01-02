@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, logging]
+tags: [gpui-rewrite, review-finding, simplification, logging]
 ---
 # Write one console record when a gadget's database took long to open instead of timed "still running" records
 
@@ -36,10 +36,8 @@ Small. `bridge/migration_watch.rs`, the tests that fire the migration timers, th
 
 - Does the start record of the `gadget.compile` or enable operation already cover "the gadget is starting", so that a watcher is not left without any line during a long migration?
 
-Found by Fable in the review of 2026-11-29 (simplification).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Holds (`MigrationNotices`, `MigrationWatch`, the drop guard, `with_migration_timers`). One correction from the check: today `finish` writes nothing for a quick failed open, so the proposal's "a failed open keeps its warning whatever it took" is new behaviour unless the failure is logged elsewhere; check that and keep whatever already logs the failure.
-- I would take the middle way (one record when migrations start, one when they end): a watcher during a five-minute migration then sees why the gadget is not up.
+- Preferred: the middle way (one record when migrations start, one when they end): a watcher during a five-minute migration then sees why the gadget is not up.

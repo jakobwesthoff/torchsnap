@@ -7,7 +7,7 @@ tags: [gpui-rewrite]
 ---
 # Find out why a gadget's permission list was open after scrolling the Gadgets page
 
-Seen on the Mac on 2026-12-08 (bundle of main at `8799d5485`, fresh
+Seen on a Mac on 2026-12-08 (bundle of main at `8799d5485`, fresh
 throw-away profile, macOS set to show scroll bars always). After the
 Settings window's Gadgets page was scrolled to its end with the mouse
 wheel, the permission list of "Open URL" (Network · Opens links ·
@@ -15,8 +15,7 @@ Clipboard) showed open. Every other card was closed. Nobody clicked it:
 the only clicks were "Gadgets" and, after the picture, "Developer" in
 the sidebar. The pointer rested over the card list, at about (564, 371)
 pt from the window's top left corner, which after the scroll lies on the
-row of the Open URL disclosure. Jakob asked for this todo in asqr round
-242 ("Todo zum Nachstellen").
+row of the Open URL disclosure.
 
 Picture: attached to this todo as `03-settings-gadgets-end.png`.
 
@@ -33,7 +32,7 @@ Picture: attached to this todo as `03-settings-gadgets-end.png`.
 
 ## To find out
 
-Reproduce on the Mac: scroll the Gadgets page with the pointer over a
+Reproduce on a Mac: scroll the Gadgets page with the pointer over a
 disclosure row, with and without the bars always shown, and watch
 whether the disclosure toggles. If a scroll toggles it, write a test that
 scrolls over a `Disclosure` and expects it closed, then fix it. If it

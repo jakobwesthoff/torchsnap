@@ -142,8 +142,6 @@ again before acting on one.
 - `config`: configuration files and options.
 - `gpui-rewrite`: part of the rewrite of every UI in GPUI that removes
   Tauri; the plan todo links the rest.
-- `rewrite-review`: found in an adversarial review of the GPUI
-  rewrite (2026-11-17, 2026-11-20).
 - `review-finding`: a finding of a review agent that nobody has assessed
   yet (status `needs-discussion`). It is discussed, assessed and refined
   first, then done or dropped; it is not ready work.
@@ -158,9 +156,6 @@ again before acting on one.
 - `rendering`: everything the app renders (the gadget UI primitives and
   their renderer, the windows, the components) and how it uses GPUI,
   its setup and its state management.
-- `review-2026-11-29`: filed by the six review agents of 2026-11-29
-  (simplification, tests, rendering), so the run's findings can be found
-  together.
 
 ## Related repositories
 

@@ -8,7 +8,7 @@ tags: [gpui-rewrite]
 ---
 # Show a long text that wraps without drawing all of it
 
-A long text that wraps cannot be drawn a line at a time today, so a gadget that wants a wrapped text of any length has no component. The product owner decided in asqr round 90 (2026-11-29) to wait for a gadget that needs it before changing layout and scrolling.
+A long text that wraps cannot be drawn a line at a time today, so a gadget that wants a wrapped text of any length has no component. Decided on 2026-11-29: wait for a gadget that needs it before changing layout and scrolling.
 
 ## What exists
 

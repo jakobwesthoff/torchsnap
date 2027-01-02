@@ -10,9 +10,9 @@ tags: [gpui-rewrite]
 
 The placeholders of gadget UI 0.12 pulse: they are `div`s with the
 `placeholder` fill inside an `animate` with `pulse`
-(`gadgets/ui-kit/src/components/feedback.rs`), as rounds 5 and 6 of the
-primitives design decided: no loading primitive, only `animate` with
-`pulse`, `slide` and `spin`. The host's loading states before the switch
+(`gadgets/ui-kit/src/components/feedback.rs`), as the primitives
+design decided: no loading primitive, only `animate` with
+`pulse`, `slide` and `spin`. An earlier form of the host's loading states
 drew a shimmer instead: a light band that sweeps across all shapes of a
 placeholder, each shape clipping it at its own offset, so the band never
 crosses the plain space between them (period 1400 ms, highlight `text`
@@ -34,4 +34,4 @@ host to lay one sweep over a whole subtree.
 ## Revisit when
 
 The pulse does not look good enough, or there is time and wish for the
-nicer look (Jakob, round 39, 2026-11-27).
+nicer look (2026-11-27).

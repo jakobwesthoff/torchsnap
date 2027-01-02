@@ -44,13 +44,13 @@ host.queue_setting_change(key, value);  // path 2
   `setting_changed()` callback, a design gap, not a fundamental
   constraint.
 
-## What step R3 adds
+## Coalescing on the gadget's lane
 
 Each gadget slot's `CoalescingDispatcher<SlotChange>` carries three
 kinds of change (`SlotChange` in `crates/torchsnap-gadget-host/src/lib.rs`):
 the first `Start`, the host-managed `enabled.<id>` switch and the
-gadget's own `Setting(key)`. With R3 a WASM gadget's
-`setting_changed` no longer calls the guest: `WasmGadgetBridge`
+gadget's own `Setting(key)`. A WASM gadget's
+`setting_changed` does not call the guest: `WasmGadgetBridge`
 (`crates/torchsnap-gadget-runtime/src/bridge/mod.rs`) queues a
 `setting` event on the gadget's lane, and the lane coalesces again per
 key, keeping the newest value
@@ -73,7 +73,7 @@ Unify on a single settings-change bus. Which one is open, on purpose:
   a host setting through the store's change stream and its typed key
   instead of the SettingsNotifier") proposes that.
 
-The two exclude each other. 2026-12-26, Jakob: undecided; a comparison of
+The two exclude each other. Undecided (2026-12-26): a comparison of
 both with code comes first, then the decision.
 
 The first approach: extend

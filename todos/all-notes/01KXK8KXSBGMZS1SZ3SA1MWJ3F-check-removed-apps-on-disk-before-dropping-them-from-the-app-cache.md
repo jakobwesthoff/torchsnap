@@ -15,7 +15,7 @@ uninstall apart from an index dropout.
 
 ## Proposal
 
-Discussed 2026-07-15. A cheap filesystem check can tell a genuine uninstall
+A cheap filesystem check can tell a genuine uninstall
 from an index dropout, because a discovered application carries its path.
 
 1. Diff the current list against the fresh discovery result.

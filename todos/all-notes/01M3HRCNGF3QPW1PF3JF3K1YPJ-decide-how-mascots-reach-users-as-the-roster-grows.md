@@ -53,7 +53,7 @@ No change. Size grows linearly with the roster.
 ### Keep bundling, shrink the files
 
 - Drop the 96 px size: saves about 3.7 MiB with 626 mascots. 1x displays would downscale the 192 px file in sidekick mode.
-- Quality sweep on the 384 px files (`cwebp -q 90 -alpha_q 100` in torchsnap-mascot's `tools/webp.sh`). Not yet measured which settings stay visually clean.
+- Quality sweep on the 384 px files (`cwebp -q 90 -alpha_q 100` in the mascot export). Not yet measured which settings stay visually clean.
 - AVIF instead of WebP. Not yet measured. The app decodes through the `image` crate, so AVIF needs a decoder there; not checked.
 
 ### Mascot packs downloaded separately

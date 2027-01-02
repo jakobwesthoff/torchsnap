@@ -7,7 +7,7 @@ tags: [performance]
 ---
 # Keep the app icon cache in a SQLite database
 
-Filling the app icon cache is slow because each icon is flushed to disk before the next one is written. The icons move into a SQLite database, which writes them much faster and still holds only whole icons after a crash. Found on 2026-12-30 while measuring whether SQLite could replace the file caches.
+Filling the app icon cache is slow because each icon is flushed to disk before the next one is written. The icons move into a SQLite database, which writes them much faster and still holds only whole icons after a crash.
 
 ## Context
 

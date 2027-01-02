@@ -9,7 +9,7 @@ tags: [ux, api-design, config]
 ---
 # Let the user change a gadget's prefixes in Settings
 
-Raised on 2026-12-15 in the review of a draft of the host internals doc. A
+Raised on 2026-12-15. A
 gadget's prefixes are fixed in its code today, and when two gadgets claim the
 same prefix the host decides who gets it. A gadget should only propose its
 prefixes, and the user should always be able to change a gadget's prefix in
@@ -65,17 +65,17 @@ clash never has to stay.
 
 ## Decisions
 
-- 2026-12-15, Jakob: gadgets propose default prefixes, possibly several,
+- 2026-12-15: gadgets propose default prefixes, possibly several,
   which get registered; the user can always change a gadget's prefix in
   Settings, so the user resolves collisions.
-- 2026-12-17, Jakob: a user's prefix that clashes with another gadget's is
+- 2026-12-17: a user's prefix that clashes with another gadget's is
   refused in Settings, naming the gadget that owns it.
-- 2026-12-17, Jakob: the user's choice goes before the reservation of the
+- 2026-12-17: the user's choice goes before the reservation of the
   bundled prefixes, and the user can change the bundled gadgets' prefixes
   too.
-- 2026-12-17, Jakob: whether a view proposes several prefixes is decided
+- 2026-12-17: whether a view proposes several prefixes is decided
   later; `View::PREFIX` stays one for now.
-- 2026-12-17, Jakob: `matched_prefix` carries both prefixes, in a type of
+- 2026-12-17: `matched_prefix` carries both prefixes, in a type of
   its own that comes with the user-set prefixes:
 
   ```rust

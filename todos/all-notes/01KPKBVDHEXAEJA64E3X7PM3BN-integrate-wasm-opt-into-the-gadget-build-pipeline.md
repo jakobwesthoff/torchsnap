@@ -9,7 +9,7 @@ tags: [tooling, memory, performance]
 
 Cargo's own optimizer is the last stage that touches a gadget's `.wasm` before it is copied to the gadget root and packed into the `.torchsnap`. Binaryen's `wasm-opt` typically recovers another 10 to 30 % of size on top of an LTO'd Cargo release, and in modern Binaryen releases it can see through the component wrapper, which Cargo cannot. This todo adds `wasm-opt` and `wasm-tools strip` as an opt-in post-process step in the gadget build pipeline. Binary size drives the RAM wasmtime needs per instance: it compiles the whole module on load and the native image is roughly 2 to 4 times the wasm size. Archive compression does not help there.
 
-**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion first (2026-12-06).
 
 ## Context
 
@@ -17,7 +17,7 @@ Gadget crates are built with the shared `[profile.release]` in `gadgets/Cargo.to
 
 `wasm-opt` runs a different set of passes than LLVM (for example `--merge-blocks`, `--dae` across the whole module, `--vacuum` and `--precompute`).
 
-`wasm-opt` is **not** installed on the dev machine (`which wasm-opt` returns not found, checked 2026-10-21), and no install recipe adds it. `just/doctor.just` checks for `wasm-tools` only. Everything below is deferred until a maintainer explicitly opts in.
+No install recipe adds `wasm-opt`. `just/doctor.just` checks for `wasm-tools` only. Everything below is deferred until a maintainer explicitly opts in.
 
 Raw sizes of the release builds in `gadgets/target/wasm32-wasip2/release/` on 2026-10-21 (most built 2026-09-30): calculator 1.73 MB, emoji-picker 1.40 MB, open-url 1.38 MB, zerotier 548 KB, hello-world 309 KB, bangs 254 KB, template 233 KB, awake 197 KB.
 

@@ -4,7 +4,7 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, performance]
+tags: [gpui-rewrite, review-finding, rendering, simplification, performance]
 ---
 # Tick the relative times of a tree from one timer of its owner instead of an entity per time node
 
@@ -41,12 +41,10 @@ Small. Tests in `primitive/tests.rs` that advance the clock by a minute and expe
 
 ## To assess
 
-- Timer in the owner or in `TreeElement`? I prefer `TreeElement`: one place, and an owner cannot forget it.
+- Timer in the owner or in `TreeElement`? `TreeElement` is preferred: one place, and an owner cannot forget it.
 - Is a one-minute redraw of a whole view tree acceptable for a view with 2 000 nodes? It is one frame per minute.
 
-Found by Fable in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do, with the timer in `TreeElement`. Effort: small.
 - Holds. One timer per tree also makes every relative time of a view change in the same frame.

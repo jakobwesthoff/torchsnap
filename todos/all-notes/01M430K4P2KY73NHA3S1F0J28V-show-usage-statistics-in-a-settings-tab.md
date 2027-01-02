@@ -8,7 +8,7 @@ tags: [ux, privacy]
 ---
 # Show usage statistics in a settings tab
 
-The user raised this on 2026-10-04: a statistics store and a settings
+Raised on 2026-10-04: a statistics store and a settings
 tab that shows how often the launcher was called, how often per day,
 what was executed, and similar numbers. It is an idea worth looking at;
 nothing is decided yet.

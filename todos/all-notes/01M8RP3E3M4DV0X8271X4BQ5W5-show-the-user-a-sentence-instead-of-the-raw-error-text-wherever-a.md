@@ -11,7 +11,7 @@ tags: [rendering, gpui-rewrite, ux]
 
 In `welcome-choices-login-error-light` the error under "Launch at login" reads "Launch at login could not be changed: LoginItem::set_enabled failed: set to fail by the test". A Rust path and a test fixture phrase would look wrong to a user. The tail "set to fail by the test" comes from the test double, but the prefix is real: the platform error is shown through its `Display`. Severity: polish, confidence likely. Not compared on Linux. The red frame drawn in the picture by the review sits wrong; the red line is the error text.
 
-Found in the picture review of the macOS references on 2026-12-01 (one agent looked at every reference picture on its own for render faults and implausible content; the lead verified this finding on the crop) and decided in asqr round 106 the same day.
+Seen in the macOS references on 2026-12-01.
 
 ## What the code shows (read 2026-12-01)
 
@@ -21,9 +21,9 @@ Found in the picture review of the macOS references on 2026-12-01 (one agent loo
 
 ## To discuss
 
-Jakob wants the fix designed once and not as a hack with 20 places to maintain: how user-facing error text is produced from platform errors in general (a user sentence per failure, the detail in the log), and how the existing places are brought onto it. Open until that is discussed.
+The fix is to be designed once and not as a hack with 20 places to maintain: how user-facing error text is produced from platform errors in general (a user sentence per failure, the detail in the log), and how the existing places are brought onto it. Open until that is discussed.
 
-## Options worked out (2026-12-01, read-only study, checked by the lead)
+## Options worked out (2026-12-01)
 
 The full paper with file:line evidence is attached: [options-2026-12-01.md](_assets/01M8RP3E3M4DV0X8271X4BQ5W5-show-the-user-a-sentence-instead-of-the-raw-error-text-wherever-a/options-2026-12-01.md). In short:
 
@@ -32,7 +32,7 @@ The full paper with file:line evidence is attached: [options-2026-12-01.md](_ass
 - **A**, a sentence per error type (a trait with exhaustive matches): ~250-350 lines; `PlatformError::Failed` can only give a vague sentence, the "what" still comes from the call site; nothing stops `{error}` in a view.
 - **B**, one table in the app (`enum Attempt`, `describe(attempt, &anyhow::Error)` downcasting the chain): ~200-300 lines; best for wording review; downcasts can miss silently; a central file that keeps growing.
 - **C (recommended)**, the sentence is written where the failure is caught and travels with the cause: remove `impl Display` and `impl std::error::Error` from `PortError`, so `{error}` stops compiling and the compiler lists every leak; add `PortError::log_line()` for the 7 log sites; the login item keeps `Option<PortError>` built with a sentence const; views that drop the chain log it where they store it; the update crate keeps its `sentence()` with its two leaks fixed; an ADR amending ADR 0041 (errors: thiserror at crate boundaries, anyhow with context inside; numbered 0089 before the ADRs were consolidated). No new types, ~150-250 lines for a first wave (login item, `PortError` sites, update window), a second wave for install, the gadget start fallback (`lifecycle.rs`) and the start alert.
-- **Questions prepared for Jakob (asqr round 132, not answered):** detail of inline errors only in the log (rec.) or "Copy details" per row; actionable OS reasons like "disk full" dropped from the save bar (rec. sentence only, a hint for known cases later); the launch-at-login sentence (proposal: "Launch at login could not be changed. You can turn it on in System Settings > General > Login Items."); the first wave's scope. Lead's technical leanings: keep the name `PortError`, no extra architecture rule, `SharedError` keeps its `Display` for now, gadget texts stay as decided.
+- **Open questions:** detail of inline errors only in the log (rec.) or "Copy details" per row; actionable OS reasons like "disk full" dropped from the save bar (rec. sentence only, a hint for known cases later); the launch-at-login sentence (proposal: "Launch at login could not be changed. You can turn it on in System Settings > General > Login Items."); the first wave's scope. Technical leanings: keep the name `PortError`, no extra architecture rule, `SharedError` keeps its `Display` for now, gadget texts stay as decided.
 
 ## Evidence
 
@@ -44,5 +44,5 @@ The next piece of work that touches how errors are worded for the user (a second
 
 ## Decisions
 
-- 2026-12-01, Jakob, asqr round 106: for later (someday). His note: "ja da müssen wir dann aber diskutieren, wie wir diese dann sauber integrieren, damit wir da nicht einen ekelhaften hack mit 20 verschiedenen stellen zur pflege bauen"
-- 2026-12-01, Jakob, asqr round 132 (rejected the round): "erstelle mal nen todo dafür wir ignorieren das erstmal und schauen uns das später an". The options above are kept here for that later discussion; this todo stays someday.
+- 2026-12-01: for later (someday). How to integrate this cleanly has to be discussed then, so that it does not become an ugly hack with 20 different places to maintain.
+- 2026-12-01: the open questions above are not answered; the matter is left for now and looked at later. The options above are kept here for that later discussion; this todo stays someday.

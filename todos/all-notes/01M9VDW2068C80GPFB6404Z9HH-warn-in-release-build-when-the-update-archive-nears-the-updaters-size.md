@@ -20,4 +20,4 @@ In `release-build` in `just/release.just`, after it copies `Torchsnap.app.tar.gz
 
 ## Decisions
 
-- Jakob, asqr 2026-12-15: file this todo for a warning in `release-build`.
+- Decided on 2026-12-15: keep a warning in `release-build` as this todo.

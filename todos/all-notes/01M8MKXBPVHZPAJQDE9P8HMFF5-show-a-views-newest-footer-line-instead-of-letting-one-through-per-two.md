@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, ux]
+tags: [gpui-rewrite, review-finding, simplification, ux]
 ---
 # Show a view's newest footer line instead of letting one through per two seconds and counting the rest
 
@@ -40,9 +40,7 @@ Small. The lane, `lane_sessions.rs`, their tests; the launcher's footer needs a 
 - Does the footer line reach VoiceOver as a live region? Then a chatty view would be read out repeatedly, and a damper in the launcher is wanted from the start.
 - Was flicker seen, or expected?
 
-Found by Fable in the review of 2026-11-29 (simplification).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Holds. Keep the cleaning step: `GadgetNotes::note` also cleans and cuts the text (`line()`, 256 graphemes), and `HeldLines` uses it.

@@ -10,7 +10,7 @@ tags: [cleanup, migration]
 ---
 # Decide with which release the code that upgrades old profiles goes
 
-From the cleanup review of 2026-12-26, found by one reviewer and corrected while checking it in the code. Some code exists only for profiles of an older Torchsnap. Nothing says how long it stays. It is small, and the question is cheap to answer now and easy to forget.
+Checked in the code on 2026-12-26. Some code exists only for profiles of an older Torchsnap. Nothing says how long it stays. It is small, and the question is cheap to answer now and easy to forget.
 
 ## What is there
 
@@ -31,7 +31,7 @@ ADR 0003 (Keep settings in one store that announces every change, and migrate ol
 
 ## To decide
 
-1. An end at 1.0. I recommend it. It is a date everybody understands, and it is far enough away for users who update at all.
+1. An end at 1.0. Recommended: it is a date everybody understands, and it is far enough away for users who update at all.
 2. An end some months after 0.18.0. Earlier, with a larger chance to lose somebody's settings, for a small gain.
 3. No end. Honest as well: the code is tested and works.
 
@@ -41,7 +41,7 @@ Without the move, a profile that never ran it keeps `gadget-home/<old id>/` and 
 
 ## Decisions
 
-- 2026-12-27: Parked. Jakob wants to discuss it later.
+- 2026-12-27: Parked, to be discussed later.
 
 ## Done when
 

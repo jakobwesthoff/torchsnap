@@ -8,7 +8,7 @@ tags: [gpui-rewrite, testing, tooling]
 ---
 # Let the control protocol press keys, trigger view slots and read view content
 
-The control protocol cannot press a key, trigger a view's slot (such as the hello-world gadget's Fetch on Cmd+Enter) or read what a gadget view shows. The app check of 2026-11-23 (U6 async tasks) had to fall back on synthetic key events and screenshots to see "Loading" and the fetch result. Jakob (asqr 01M842BB0P9K68NKTP8MXK5X0E, 2026-11-23) wants it for the next round: "todo für nächste runde". The project rule is to prefer extending the control protocol over external probes for testing Torchsnap.
+The control protocol cannot press a key, trigger a view's slot (such as the hello-world gadget's Fetch on Cmd+Enter) or read what a gadget view shows. A check of async tasks in the app on 2026-11-23 had to fall back on synthetic key events and screenshots to see "Loading" and the fetch result. Wanted for the next round of work (2026-11-23). The project rule is to prefer extending the control protocol over external probes for testing Torchsnap.
 
 ## Today
 

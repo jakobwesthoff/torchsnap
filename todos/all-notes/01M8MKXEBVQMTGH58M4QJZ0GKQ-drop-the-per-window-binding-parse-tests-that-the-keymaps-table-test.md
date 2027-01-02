@@ -4,7 +4,7 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
+tags: [gpui-rewrite, review-finding, testing]
 ---
 # Drop the per-window binding parse tests that the keymap's table test already covers
 
@@ -35,8 +35,6 @@ Small: two tests in two files.
 
 - Is the count meant as a guard against a binding lost by accident? If so, the handler test could assert the window's actions by name instead, which says which one went missing.
 
-Found by Opus in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small. `every_binding_has_a_handler` exists for update and settings, which is what the deletion relies on.

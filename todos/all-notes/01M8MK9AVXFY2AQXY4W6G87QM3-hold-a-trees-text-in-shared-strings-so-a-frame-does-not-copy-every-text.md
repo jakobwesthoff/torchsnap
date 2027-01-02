@@ -4,7 +4,7 @@ kind: improvement
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, performance]
+tags: [gpui-rewrite, review-finding, rendering, performance]
 ---
 # Hold a tree's text in shared strings so a frame does not copy every text twice
 
@@ -72,9 +72,7 @@ change to `to_string` or take the `Arc`. No wire or pixel change.
   re-render the tree at all? That needs the view panel as an entity of
   its own with a definite size, which the card's height gives.
 
-Found by Opus in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: refine. Effort: small.
 - Holds. The larger per-frame costs it names (owner maps, stop walks) are gone: the keyboard caches the selection maps and holds the kit's walk. Do this after one measurement of a view at the text cap with a spinner, so the change is judged by a number.

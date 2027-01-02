@@ -4,11 +4,11 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, ux]
+tags: [gpui-rewrite, review-finding, rendering, simplification, ux]
 ---
 # Draw the search results with the list a view uses instead of a second list in the launcher
 
-The launcher holds two implementations of "a list of entries the user selects, scrolls and runs": one for the search results, ported from the React launcher, and one for a gadget's view, built on the primitive renderer. Each has its own selection state, wheel handling, scrollbar source, pointer rule, paging, dwell and confirmation target, and nearly every handler of the launcher starts with `if self.view.is_some()`. The two already behave differently under the pointer. Drawing the results as a host tree with a `virtual_list` would leave one implementation.
+The launcher holds two implementations of "a list of entries the user selects, scrolls and runs": one for the search results and one for a gadget's view, built on the primitive renderer. Each has its own selection state, wheel handling, scrollbar source, pointer rule, paging, dwell and confirmation target, and nearly every handler of the launcher starts with `if self.view.is_some()`. The two already behave differently under the pointer. Drawing the results as a host tree with a `virtual_list` would leave one implementation.
 
 ## Changes a decision
 
@@ -18,7 +18,7 @@ Only the whole proposal does. The smaller step (one tree per page) changes none.
 - ADR 49 (Let the layout engine size everything drawn inside the window) names the result list's page size as one of the numbers that stay computed in code, and `page_rows` is on the allowlist of `crates/torchsnap-architecture/tests/architecture/geometry.rs` for it.
 - An amending ADR would say that the results take the room the inline view leaves, as a view's list does, and whether the inline view is a header of the list or a stop before it. Lost would be a page of rows known before layout, so the first frame needs a check for flicker. The rules on score, permission, serial and the 400 ms stay.
 
-I would change these decisions only for the whole. The smaller step brings part of the gain without them.
+These decisions are worth changing only for the whole. The smaller step brings part of the gain without them.
 
 ## Finding
 
@@ -35,11 +35,11 @@ The view's machinery for the same jobs: `torchsnap_ui::primitive::keyboard::Keyb
 
 Branches on which of the two shows: `actions.rs` 275, 366; `mod.rs` 1545, 1606, 1620, 1635; `view_panel.rs`/`results_panel.rs` footers; `request_visible_icons` (1747 to 1773) gathers icons three ways.
 
-The pointer rule is the same in both since 2026-11-29: the result list selects under the pointer only when the pointer arrives on a row by a real move (`HoverGate::follows`, `results.rs`), so a key press is not undone by a tiny move inside the row, and `Launcher::point_view` (`view.rs:970`) now asks a `HoverGate<String>` the same way. Before that fix a view selected on every mouse move over an actionable.
+The pointer rule is the same in both: the result list selects under the pointer only when the pointer arrives on a row by a real move (`HoverGate::follows`, `results.rs`), so a key press is not undone by a tiny move inside the row, and `Launcher::point_view` (`view.rs:970`) now asks a `HoverGate<String>` the same way.
 
 ## Why it is worth less than it costs
 
-Two list implementations exist because the result list was ported first, from React, and the views came later with the primitives. Nothing about a result row needs its own list: it is drawn with the kit's `list_entry` already, 56 points high, selected by key. The cost is about 900 lines of product code for the result side, its tests (`results_tests.rs`, `row_confirm_tests.rs` 512 lines, large parts of `tests.rs` and `inline_tests.rs`), and the rule that every launcher feature is built and tested twice: the dwell, the confirmation, the footer, the active option for assistive technology, the icons.
+Two list implementations exist because the result list came first and the views came later with the primitives. Nothing about a result row needs its own list: it is drawn with the kit's `list_entry` already, 56 points high, selected by key. The cost is about 900 lines of product code for the result side, its tests (`results_tests.rs`, `row_confirm_tests.rs` 512 lines, large parts of `tests.rs` and `inline_tests.rs`), and the rule that every launcher feature is built and tested twice: the dwell, the confirmation, the footer, the active option for assistive technology, the icons.
 
 ## Proposal
 
@@ -47,7 +47,7 @@ Build the results as one host tree per search state and draw it through the rend
 
 - a `virtual_list` of `list_entry` rows keyed by `source/id`, all rows sent (no excerpt is needed in the host), with the launcher's own action type as `A`;
 - the selection, paging, wheel and scrollbar come from `Keyboard`, `collection.rs` and `lines.rs`; `ListState`, `ResultRows`, `ResultRow`, `RowOwner`, `row_steps` and `page_target` go;
-- one pointer rule for both: both already use `HoverGate` (a view since 2026-11-29); with one list the gate lives in one place;
+- one pointer rule for both: both already use `HoverGate`; with one list the gate lives in one place;
 - one dwell and one confirmation target, as a result row is then an actionable of a tree.
 
 What does not fit yet, and must be designed first:
@@ -69,13 +69,10 @@ Large. It touches the launcher's core path and most of its tests. Pixels of the 
 - Is one list worth a redesign of the inline view's place, or is the smaller step (one tree per page, shared pointer rule) the right size?
 - Does anything in the result list depend on being independent of layout (the control channel's snapshot, the tests' speed)?
 
-Found by Fable in the review of 2026-11-29 (rendering).
+## The inline view's measuring
 
-## Also found by Opus
-
-I reached the inline view's measuring after this todo landed. It adds a
-cost the todo does not list, which the one-list design would remove as
-well:
+The inline view's measuring is a further cost, which the one-list design
+would remove as well:
 
 - The inline frame's height is read back from the layout
   (`results_panel.rs` line 228, `InlineFrame::on_measure`, calls
@@ -101,12 +98,12 @@ well:
   which the collection's arithmetic relies on; if it stays above the
   list as its own stop, the measuring still goes.
 
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: refine. Holds (line numbers drifted).
 - Do now: the smaller step (draw a page as one tree with one owner instead of eight) and the pointer rule. The view ignores the pointer position (`Launcher::point_view` takes `_position`), so a key press in a view is undone by a tiny mouse move; file that as a bug of its own and fix it with the shared `HoverGate`.
-- Later, as a design question: whether the inline view becomes a list header or stays its own stop. Opus's addendum shows that a list sized by the layout (not by row arithmetic) would also remove the inline view's measuring. Collections with a selection keep scrolling by whole rows (Jakob, asqr round 95, 2026-11-30; only `reading` lists scroll by pixels).
-- The missing pointer gate of a view was fixed in the commit that adds this line (2026-11-29); the refactor stays open.
+- Later, as a design question: whether the inline view becomes a list header or stays its own stop. The section on the inline view's measuring shows that a list sized by the layout (not by row arithmetic) would also remove the inline view's measuring. Collections with a selection keep scrolling by whole rows (decided 2026-11-30; only `reading` lists scroll by pixels).
+- The missing pointer gate of a view is fixed (2026-11-29); the refactor stays open.
 
 ## If the whole is rejected (2026-12-26)
 

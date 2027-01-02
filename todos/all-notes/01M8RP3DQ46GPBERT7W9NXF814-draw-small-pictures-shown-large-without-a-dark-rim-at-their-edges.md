@@ -8,11 +8,11 @@ tags: [rendering, gpui-rewrite]
 ---
 # Draw small pictures shown large without a dark rim at their edges
 
-A picture whose source is much smaller than the box it is drawn in gets a dark rim along some of its edges. GPUI scales it up on the GPU, and at the edge of its tile in the image atlas the linear filter blends in the neighbouring texels, which are empty (black) or another picture. The rim is half a source pixel wide at the drawn scale. Pictures that are decoded at about their box size, which is what the app does for real clipboard and gadget pictures, show no rim. Parked by Jakob until it becomes a real problem for us; the findings and options below are kept so the decision can be made then.
+A picture whose source is much smaller than the box it is drawn in gets a dark rim along some of its edges. GPUI scales it up on the GPU, and at the edge of its tile in the image atlas the linear filter blends in the neighbouring texels, which are empty (black) or another picture. The rim is half a source pixel wide at the drawn scale. Pictures that are decoded at about their box size, which is what the app does for real clipboard and gadget pictures, show no rim. Parked until it becomes a real problem; the findings and options below are kept so the decision can be made then.
 
 ## Where it shows
 
-The launcher scene `launcher-view-list-with-detail-image` (both themes) draws a 64x48 gradient test image (`gradient_png()`, `ViewScene::ListWithDetailImage` in `crates/torchsnap-app/src/windows/launcher/screenshots.rs`) about 11.7 times larger in the detail pane. Its right edge fades over about 6 px (x=1450 to 1455 of the 1456 px reference), and the left and bottom edges darken slightly. Found in the picture review of the macOS references on 2026-12-01; Linux shows the same.
+The launcher scene `launcher-view-list-with-detail-image` (both themes) draws a 64x48 gradient test image (`gradient_png()`, `ViewScene::ListWithDetailImage` in `crates/torchsnap-app/src/windows/launcher/screenshots.rs`) about 11.7 times larger in the detail pane. Its right edge fades over about 6 px (x=1450 to 1455 of the 1456 px reference), and the left and bottom edges darken slightly. Seen in the macOS references on 2026-12-01; Linux shows the same.
 
 Real sources that would show it: any raster smaller than its box, for example a 64 px favicon or icon drawn large in a detail pane.
 
@@ -30,7 +30,7 @@ Real sources that would show it: any raster smaller than its box, for example a 
 2. **Fix it in GPUI.** Pad atlas tiles by a texel (or clamp sampling to the tile). The clean fix for every GPUI user; needs a fork or an upstream change and a new GPUI release.
 3. **Only change the test fixture** to a picture large enough not to be magnified. The reference becomes clean, the behaviour stays hidden for real small sources.
 
-Agent's recommendation on 2026-12-02 was 3 now and 2 later; the lead's was 1 now and an upstream report later, as 3 alone hides a real behaviour.
+Assessment (2026-12-02): either 3 now and 2 later, or 1 now and an upstream report later, as 3 alone hides a real behaviour.
 
 ## Evidence
 
@@ -40,8 +40,8 @@ Agent's recommendation on 2026-12-02 was 3 now and 2 later; the lead's was 1 now
 
 ## Decisions
 
-- 2026-12-01, Jakob, asqr round 106: file it.
-- 2026-12-02, Jakob, asqr round 144: later; keep the findings, explanations and options, and decide what to do when it becomes a real problem.
+- Decided 2026-12-01: file it.
+- Decided 2026-12-02: later; keep the findings, explanations and options, and decide what to do when it becomes a real problem.
 
 ## Revisit when
 

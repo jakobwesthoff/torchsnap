@@ -4,7 +4,7 @@ kind: refactor
 component: backend
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, concurrency]
+tags: [gpui-rewrite, review-finding, rendering, simplification, concurrency]
 ---
 # Set settings in the store's memory at once and save the file in the background, instead of drains that may be lost
 
@@ -82,7 +82,7 @@ path that is hard to reason about.
 - A write job that panics in `save()` then loses nothing: the values are
   in the store's memory, the failure shows, the next save writes them.
 
-What is lost: nothing a user sees, as far as I can tell. The
+What is lost: nothing a user sees, as far as the code shows. The
 main thread takes the `entries` lock for an insert; a save holds it only
 while it serialises the map, not during file I/O.
 
@@ -90,7 +90,7 @@ while it serialises the map, not during file I/O.
 
 Medium. The model, the port trait and its fakes
 (`crates/torchsnap-app/src/test_support/`), and a rewrite of much of
-`settings_tests.rs`. The architecture text it cites (section 5.3)
+`settings_tests.rs`. The architecture text it cites
 changes. Concurrency-sensitive, so the remaining tests (echo, quit,
 failure and Retry) must stay.
 
@@ -103,14 +103,12 @@ failure and Retry) must stay.
 - Is the serialisation in `write_file` short enough to hold `entries`
   against a main-thread insert for a store of the size settings reach?
 
-Found by Opus in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: medium, concurrency-sensitive.
 - Holds. Keep `write`'s handling of `Null` as `store.delete` in the new `set`. Keep the echo, quit, failure and Retry tests.
-- Relates to 01M8MK2HFY (same store's change stream); either order works, but not in parallel.
+- Relates to 01M8MK2HFYDRXGMGCKRJEH4ZQ1-watch-a-host-setting-through-the-stores-change-stream-and-its-typed-key.md (same store's change stream); either order works, but not in parallel.
 
-## Found in the check of 2026-11-29 (verify batch 02)
+## Checked in the code on 2026-11-29
 
 `adapters/settings.rs` `write` maps a `Null` value to `store.delete`; the proposed `set(changes)` must keep that.

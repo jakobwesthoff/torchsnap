@@ -4,11 +4,11 @@ kind: refactor
 component: backend
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, security]
+tags: [gpui-rewrite, review-finding, simplification, security]
 ---
 # Refuse a source's pictures after a hung decode instead of shares, replacement threads and hung counting in the image pool
 
-Found in the simplification review of 2026-11-29. The image pool protects the app from a picture whose decode never ends. To keep the other sources working while such decodes hang, it gives every gadget and every website a share of places, counts a job as hung after 15 s with a 2 s grace for jobs that only just started, replaces up to 6 hung jobs with new threads, takes the queue away from a gadget whose two places hang, and sets one of two host notes on the gadget's card. The pictures are already bounded: 4096 px a side and 64 MiB, for a PNG that a view shows 16,384 px a side and 256 MiB of pixels, and an untrusted SVG drawn at most 512 px a side. So a view's decode that hangs is a decoder bug or a hostile file, rare in both cases. A pool that refuses every further picture of a source once one of its decodes ran past the deadline would keep the same protection with a fraction of the states.
+The image pool protects the app from a picture whose decode never ends. To keep the other sources working while such decodes hang, it gives every gadget and every website a share of places, counts a job as hung after 15 s with a 2 s grace for jobs that only just started, replaces up to 6 hung jobs with new threads, takes the queue away from a gadget whose two places hang, and sets one of two host notes on the gadget's card. The pictures are already bounded: 4096 px a side and 64 MiB, for a PNG that a view shows 16,384 px a side and 256 MiB of pixels, and an untrusted SVG drawn at most 512 px a side. So a view's decode that hangs is a decoder bug or a hostile file, rare in both cases. A pool that refuses every further picture of a source once one of its decodes ran past the deadline would keep the same protection with a fraction of the states.
 
 ## Finding
 
@@ -35,29 +35,27 @@ Medium: the pool's tests are large and pin the current states. Check the launche
 
 ## To assess
 
-- Is "the other pictures of a gadget keep working while one hangs" a behaviour Jakob wants to keep?
+- Is "the other pictures of a gadget keep working while one hangs" a behaviour to keep?
 - Has a hung decode ever been seen with the current size limits, or is it only the hostile-input case?
 - Does the per-source share still matter for fairness without hangs (one gadget flooding the pool)? If yes, the share can stay and only the hung handling goes.
 
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: refine. Effort: medium.
-- The views: Opus refuses a source after one overdue decode; Fable asks whether a hung state is needed at all. Fable's view is stronger as the first step: measure the worst decode the limits allow, as proposed. If it stays far below 15 s, a plain pool with a semaphore and the waiters' deadline is enough; if not, Opus's per-source refusal is the middle.
+- Two views: one refuses a source after one overdue decode, the other asks whether a hung state is needed at all. The second view is stronger as the first step: measure the worst decode the limits allow, as proposed. If it stays far below 15 s, a plain pool with a semaphore and the waiters' deadline is enough; if not, the per-source refusal is the middle.
 - The measurement has to include the picture transforms of gadgets: ADR 133 accepts that a large one passes 15 s on a slow computer. A refusal per source then has to spare them, or a slow computer loses a gadget's pictures without any fault.
-- Do together with 01M8MJX446; if 01M8MKFYYF removes untrusted SVG, the worst case shrinks further.
+- Do together with 01M8MJX446KM1Q6S9Y1Q6HCPDY-queue-a-views-picture-decodes-in-the-launcher-instead-of-submitting-all.md; if 01M8MKFYYFBJXYK3JAQAN64Y3S-reconsider-refusing-svg-pictures-from-outside-the-app-instead-of.md removes untrusted SVG, the worst case shrinks further.
 
 ## Relations
 
 - Relates to: [Queue a view's picture decodes in the launcher instead of submitting all and retrying the refused ones](01M8MJX446KM1Q6S9Y1Q6HCPDY-queue-a-views-picture-decodes-in-the-launcher-instead-of-submitting-all.md), the launcher side of the same pool
 
-Found by Opus in the review of 2026-11-29 (simplification).
+## The hung state may not be needed
 
-## Also found by Fable
-
-I reached the same pool on my own and agree that the shares, the grace and the replacement threads cost more than their case. My view goes one step further than the proposal above.
+The shares, the grace and the replacement threads cost more than their case. This view goes one step further than the proposal above.
 
 - The bound: `crates/torchsnap-ui/src/image.rs`, `decode_bounded`, checks a raster picture through `image::Limits`: 4096 pixels a side and 64 MiB (`DECODE_LIMITS`), for a PNG that a view shows 16,384 pixels a side and 256 MiB of pixels (`BOX_PNG_LIMITS`). An untrusted SVG is rendered at most 512 pixels a side after the SVG policy (`MAX_UNTRUSTED_RASTER_SIDE`). Icon files and data URLs have byte caps (`MAX_ICON_FILE_BYTES`, `MAX_DATA_URL_BYTES`).
 - With input bytes and output pixels both capped, the decoders of the `image` crate do work in proportion to those caps. A decode that "never ends" then needs a bug in a decoder, not merely a hostile file. That is the same class of risk as a bug in the zip reader, the TOML parser or the Markdown parser, which all read untrusted gadget input on ordinary threads without a pool that expects them to hang.
-- So the question I would put first: is the hung state needed at all? The simplest design that keeps the protection Jakob cares about (the UI never waits on a picture) is a fixed pool of a few threads with a bounded queue, the size limits, and the deadline the waiters already have. A job past the deadline is given up by its waiter and nothing else happens. If a decoder bug ever pins all threads, pictures stop until restart and one warning says so. No refusal state per source, no notes, no `JobProbe`, no `check_overdue`, no `places_freed`.
-- What that loses compared with Opus's proposal: a hostile gadget that knows a decoder bug can stop all pictures of the app, not only its own, with three files. If that matters, Opus's "refuse the source after one overdue job" is the right middle. If it does not, the pool shrinks to a thread pool and a semaphore.
+- So the first question: is the hung state needed at all? The simplest design that keeps the protection that matters (the UI never waits on a picture) is a fixed pool of a few threads with a bounded queue, the size limits, and the deadline the waiters already have. A job past the deadline is given up by its waiter and nothing else happens. If a decoder bug ever pins all threads, pictures stop until restart and one warning says so. No refusal state per source, no notes, no `JobProbe`, no `check_overdue`, no `places_freed`.
+- What that loses compared with the proposal above: a hostile gadget that knows a decoder bug can stop all pictures of the app, not only its own, with three files. If that matters, "refuse the source after one overdue job" is the right middle. If it does not, the pool shrinks to a thread pool and a semaphore.
 - A measurement would settle it cheaply: decode the worst cases the limits allow (a 4096 by 4096 picture of each format, a PNG with 256 MiB of pixels, the heaviest SVG the policy lets through at 512 pixels) and see how far below 15 s they stay.

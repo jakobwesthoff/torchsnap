@@ -4,7 +4,7 @@ kind: chore
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling]
+tags: [gpui-rewrite, review-finding, testing, tooling]
 ---
 # Let the tests of the built gadgets fail without a build instead of skipping behind a switch
 
@@ -16,7 +16,7 @@ The roughly two dozen tests that load the gadgets as built pass with a note on s
 - `crates/torchsnap-gadget-runtime/src/interface_gate_tests.rs`, `every_built_workspace_gadget_loads_on_the_hosts_track`: reads the variable again and `continue`s over a gadget without a build.
 - `crates/torchsnap-app/src/test_support/built_gadgets.rs`, `build_for_test` and `build_or_skip`: the app's tests that run a built gadget read the variable a third time and skip with a warning in the log.
 - `crates/torchsnap-gadget-host/src/host_services_tests/built_gadget.rs`, `source_of`: reads the variable a fourth time and skips with a warning, so the host's tests of built gadgets pass without a build. It panics too once the variable is gone.
-- `just/workspace.just` sets the variable on both lines of `test-workspace`, `just/quality.just` on `coverage-crates`; the lead's gate script exports it.
+- `just/workspace.just` sets the variable on both lines of `test-workspace`, `just/quality.just` on `coverage-crates`.
 - `tools/tests/test_root_recipes.py`, `GadgetBuildGateTest` (about 60 lines): a stub cargo records the variable to prove the recipes set it.
 - `docs/development.md`: a row of the environment table and the section "Gadget builds in the tests".
 
@@ -42,9 +42,7 @@ Small. Check `just test-affected` (it does not build gadgets first, its comment 
 
 - Does anybody rely on plain `cargo test --workspace` without `just build-gadgets`? `just test-affected` is the one recipe that runs these tests without building.
 
-Found by Fable in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Decide whether `just test-affected` builds the gadgets first.

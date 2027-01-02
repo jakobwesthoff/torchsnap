@@ -21,7 +21,7 @@ Test with VoiceOver whether a change of the selection is read. If it is not, put
 
 ## Facts as rows read labels before values
 
-Added 2026-12-03. `ui::facts` with `FactsLayout::Rows` was one flex line per fact, a label and its value. The values did not line up, so Jakob decided in asqr round 187 that rows become two flex columns: all labels in the left column, all values in the right one (`gadgets/ui-kit/src/components/facts.rs`, `fact_columns`). The grid `div` could not do it: its tracks are equal (`repeat(count, minmax(min, 1fr))`), so the label column would have been half the width.
+Added 2026-12-03. `ui::facts` with `FactsLayout::Rows` was one flex line per fact, a label and its value. The values did not line up, so it was decided that rows become two flex columns: all labels in the left column, all values in the right one (`gadgets/ui-kit/src/components/facts.rs`, `fact_columns`). The grid `div` could not do it: its tracks are equal (`repeat(count, minmax(min, 1fr))`), so the label column would have been half the width.
 
 The accessibility tree now has the columns one after the other, so a screen reader reads every label, then every value ("Tomorrow, Friday, Saturday, Sunny, Light rain, Cloudy") and no longer a label with its value. This is not tested with VoiceOver yet. One idea to restore the order: give each fact a row node of its own with an accessible label such as "Tomorrow: Sunny" and mark the cells of the two columns as presentation only. That needs a way to set an accessible label on a `div`, which the kit's `div` does not offer today. The comment at `fact_columns` points here.
 

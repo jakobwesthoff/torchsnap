@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, security]
+tags: [gpui-rewrite, review-finding, simplification, security]
 ---
 # Load gadgets from archives only and keep the directory form for tests
 
@@ -38,13 +38,11 @@ Small to medium. `discovery.rs`, `source.rs`, `gadget_loader.rs`, the install cr
 
 ## To assess
 
-- Jakob's own gadget development loop relies on the directory form in the Dev root (`just build-gadget` does not pack), which the alternative below keeps.
+- The gadget development loop relies on the directory form in the Dev root (`just build-gadget` does not pack), which the alternative below keeps.
 - `Make just start build only stale gadgets and add a gadget watch loop` (open todo): would a watch loop want the directory form back, or does it package as well?
 
-Found by Fable in the review of 2026-11-29 (simplification).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: refine. Effort: small to medium.
-- Holds (line numbers drifted). I would take the alternative: the directory form only in the Dev root of debug builds, never in the System or User root. That removes the untrusted case and its two open todos' urgency, and keeps the repository's own unpacked gadgets loading.
+- Holds (line numbers drifted). Take the alternative: the directory form only in the Dev root of debug builds, never in the System or User root. That removes the untrusted case and its two open todos' urgency, and keeps the repository's own unpacked gadgets loading.
 - Check the open watch-loop todo before removing the directory reader entirely.

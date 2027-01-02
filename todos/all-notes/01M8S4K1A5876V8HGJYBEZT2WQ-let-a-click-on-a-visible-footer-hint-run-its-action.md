@@ -12,7 +12,7 @@ The one-line launcher footer (ADR 0006, 2026-12-01) gives every hint the action 
 
 ## Decided
 
-Jakob, asqr round 131: not in the footer work; keep it as a todo for later.
+Decided: not in the footer work; keep it as a todo for later.
 
 ## What it would take
 
@@ -22,5 +22,5 @@ Jakob, asqr round 131: not in the footer work; keep it as a todo for later.
 
 ## Revisit when
 
-Jakob wants the bar clickable.
+The bar is to become clickable after all.
 

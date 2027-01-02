@@ -7,12 +7,11 @@ tags: [macos]
 ---
 # Clipboard gadget misses text copied in the Zen browser
 
-Jakob saw it on 2026-11-26 on the Mac with the rewrite: text selected on
+Seen on 2026-11-26 on macOS: text selected on
 a web page in the Zen browser (Firefox-based) and copied with Cmd-C never
 shows up in the clipboard history. The pasteboard holds it, since pasting
 into a terminal or Neovim gives the plain text. Other browsers were not
-tried, and it is not known whether the release version (`main`) does the
-same.
+tried, and it is not known whether release 0.16 does the same.
 
 ## Problem
 
@@ -37,12 +36,11 @@ suspect. Places where a copy can be dropped:
   `gadgets/app-torchsnap-clipboard-manager/src/lib.rs`), so the app log
   of a failing copy tells this case apart from the two above.
 
-The bug was seen with the watcher before `torchsnap-clipboard`; whether
-that crate's watch and the gadget still miss the copy has not been tried.
+The bug was seen with an earlier clipboard watcher; whether the watch
+of `torchsnap-clipboard` and the gadget still miss the copy has not been tried.
 
 The release 0.16 (Tauri) has the same concealed-type filter
-(`src-tauri/src/platform/macos/clipboard.rs` at tag `v0.16.0`; the
-file is gone from the rewrite).
+(`src-tauri/src/platform/macos/clipboard.rs` at tag `v0.16.0`).
 
 ## Impact
 

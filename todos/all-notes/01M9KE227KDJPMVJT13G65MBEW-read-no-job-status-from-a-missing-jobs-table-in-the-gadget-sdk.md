@@ -7,7 +7,7 @@ origin: implementation
 ---
 # Read no job status from a missing jobs table in the gadget SDK
 
-Seen on 2026-12-11 on the Mac, at the first start of a release bundle with a fresh profile: the log shows `WARN gadget.cap.sql [gadget:dictionary]: query failed: query: prepare SQL query: no such table: _torchsnap_jobs: Error code 1: SQL logic error`. Nothing breaks, but every fresh profile starts with a warning that reads like a fault.
+Seen on 2026-12-11 on a Mac, at the first start of a release bundle with a fresh profile: the log shows `WARN gadget.cap.sql [gadget:dictionary]: query failed: query: prepare SQL query: no such table: _torchsnap_jobs: Error code 1: SQL logic error`. Nothing breaks, but every fresh profile starts with a warning that reads like a fault.
 
 ## Problem
 

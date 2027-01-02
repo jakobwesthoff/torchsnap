@@ -4,7 +4,7 @@ kind: chore
 component: project
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, performance, tooling]
+tags: [gpui-rewrite, review-finding, testing, performance, tooling]
 ---
 # Link the integration tests of a crate into one test executable
 
@@ -12,7 +12,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, performance, to
 
 ## Finding
 
-Sizes of the test executables of the last full gate build (the build directory of the Linux gate machine, read 2026-11-29):
+Sizes of the test executables of the last full gate build (the build directory of a Linux machine, read 2026-11-29):
 
 | Executable | Size | Tests |
 |---|---|---|
@@ -59,9 +59,7 @@ Small: file moves, one `main.rs`, the self-start filters (`crash_hook` runs `cur
 - Do `async_channels` and `keyed_state` still earn their place, now that the components built on those answers have their own tests?
 - The four 192 MB executables suggest the app's dev-dependencies pull core and the runtime into every integration test. Would a `tests` crate with fewer dependencies for the stack tests be smaller still?
 
-Found by Fable in the review of 2026-11-29 (tests).
+## Assessment (2026-11-30)
 
-## Lead's pre-assessment (2026-11-30)
-
-- Verdict: do. Effort: small. Repository facts hold; the sizes come from a build directory the check did not open.
+- Verdict: do. Effort: small. Repository facts hold; the sizes were not checked again.
 - Measure the relink after a one-line app change before and after, as proposed.

@@ -4,7 +4,7 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
+tags: [gpui-rewrite, review-finding, testing, simplification]
 ---
 # Check the gadget SQL rules from one case list that the host and the SDK fake both run
 
@@ -40,7 +40,7 @@ The case both sides serve is real: a gadget author's test must refuse what the h
 2. One test in `torchsnap-storage` that runs every case on a gadget connection as the host opens it, and one in `gadget-sdk`'s `testing` that runs every case on `shared_connection`. Both read the file with `include_str!`, as `primitive_check_tests.rs` reads `stops_cases.json`.
 3. Delete the per-rule tests on both sides that the file covers. Keep the tests that need more than a statement: migrations, the size bound with a real file, the deadline and abandonment tests of `guest_sql`, the fake's per-thread state.
 
-A step further, outside this focus: one `torchsnap_gadget_sql` function that applies the whole rule set to a connection, called by both the host and the fake, so the assembly itself exists once.
+A step further: one `torchsnap_gadget_sql` function that applies the whole rule set to a connection, called by both the host and the fake, so the assembly itself exists once.
 
 What would be lost: the descriptive test names per rule; the case file carries a short name per case instead.
 
@@ -53,17 +53,15 @@ Medium: a case format, two runners, about 20 cases to start from the pairs above
 - Does the SDK fake knowingly differ from the host anywhere (in-memory database, no worker thread)? Those cases would need an expected outcome per side or stay out of the file.
 - Is the one-function assembly wanted, or is a shared case list enough to keep the two in line?
 
-## Also found by Fable
+## The one-function view
 
-I found the same pairs independently (the `guest_sql/tests.rs` twins of `case_sensitive_like_is_refused`, `rtreecheck_runs`, `json_patch_json_pretty_and_unhex_run`, `quick_check_and_integrity_check_run`, `recursive_triggers_can_be_turned_on`, `many_statements_in_one_call_are_refused_and_the_connection_goes_on`). I weigh the proposal the other way round: the step Opus puts "outside this focus" is the one that removes the duplication, and the case file is the fallback.
+The same pairs show from the host side (the `guest_sql/tests.rs` twins of `case_sensitive_like_is_refused`, `rtreecheck_runs`, `json_patch_json_pretty_and_unhex_run`, `quick_check_and_integrity_check_run`, `recursive_triggers_can_be_turned_on`, `many_statements_in_one_call_are_refused_and_the_connection_goes_on`). The proposal can be weighed the other way round: the step named "A step further" above is the one that removes the duplication, and the case file is the fallback.
 
 The rules are tested twice because they are assembled twice. `torchsnap-gadget-sql/src/policy` has 2 tests and `limits` 4, while the two assemblies above it carry about 45 and well over 50 rule tests. If one function in `torchsnap-gadget-sql` applied the whole rule set to a connection, each rule would be tested once, in the crate that owns it, against a connection that function prepared. Each side then needs one test that shows it calls the function (one refused statement is enough), and its own tests for what it adds: deadlines, abandonment and the real file on the host, per-thread state on the fake. No case format, no second runner, and no way for the two sides to differ.
 
 A shared case list run on both sides keeps both assemblies and both test runs, and turns the per-rule names into data. It is the right answer only if the two assemblies must stay apart for a reason the code shows; the first "To assess" question asks for exactly that reason.
 
-Found by Opus in the review of 2026-11-29 (tests).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: refine. Both views agree on the facts and differ on the cure.
-- Fable's view is stronger: one `torchsnap_gadget_sql` function that applies the whole rule set, called by host and fake, removes the duplication at its source; each side then tests only what it adds. The shared case list is the fallback if the code shows a reason the two assemblies must differ (the in-memory fake, the worker thread). Check that first.
+- The one-function view is stronger: one `torchsnap_gadget_sql` function that applies the whole rule set, called by host and fake, removes the duplication at its source; each side then tests only what it adds. The shared case list is the fallback if the code shows a reason the two assemblies must differ (the in-memory fake, the worker thread). Check that first.

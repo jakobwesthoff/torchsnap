@@ -6,11 +6,11 @@ status: needs-discussion
 ---
 # Decide whether the top of the website metadata retention slider means keep forever
 
-The website metadata retention slider on the Website Metadata settings page (`crates/torchsnap-app/src/windows/settings/pages/host_pages.rs`, key `website_metadata.cache_ttl_days`) runs from 1 to 90 days and shows its maximum as "90 days", like every other value. Nothing marks the top as "keep forever". An earlier React version of the page hinted that the maximum was meant to read as unlimited retention, but only the user can confirm that. The question has no runtime effect today.
+The website metadata retention slider on the Website Metadata settings page (`crates/torchsnap-app/src/windows/settings/pages/host_pages.rs`, key `website_metadata.cache_ttl_days`) runs from 1 to 90 days and shows its maximum as "90 days", like every other value. Nothing marks the top as "keep forever". The settings page of releases up to 0.16 hinted that the maximum was meant to read as unlimited retention, which needs a decision. The question has no runtime effect today.
 
 ## Context
 
-The slider lives in `crates/torchsnap-app/src/windows/settings/pages/host_pages.rs` and writes `website_metadata.cache_ttl_days`. Its range is 1 to 90 days (`max: 90.0`, with a test that the slider cannot pass the bounds), and the maximum is shown as "90 days" with no keep-forever value. The deleted React page once suggested, through a branch that never fired, that the maximum was meant to display a distinct label ("forever" or "unlimited"), that is, max means never expire. The GPUI page carries over the bounds but not that meaning.
+The slider lives in `crates/torchsnap-app/src/windows/settings/pages/host_pages.rs` and writes `website_metadata.cache_ttl_days`. Its range is 1 to 90 days (`max: 90.0`, with a test that the slider cannot pass the bounds), and the maximum is shown as "90 days" with no keep-forever value. The settings page of releases up to 0.16 suggested, through a branch that never fired, that the maximum was meant to display a distinct label ("forever" or "unlimited"), that is, max means never expire. The current page carries over the bounds but not that meaning.
 
 ## Impact
 
@@ -27,7 +27,7 @@ Either leave the slider as it is, or implement the presumed intent: a distinct l
 
 ## Open questions
 
-- Which was meant: a "keep forever" label at the slider maximum, or nothing? Only the user can decide.
+- Which was meant: a "keep forever" label at the slider maximum, or nothing? Needs a decision.
 
 ## Relations
 

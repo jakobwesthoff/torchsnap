@@ -7,7 +7,7 @@ tags: [security, capabilities]
 ---
 # Filesystem requests leak path existence and OS errors outside the allowlist
 
-`resolve_request` canonicalizes the path before it checks the allowlist, and it returns a different error depending on what canonicalization hit. A gadget can therefore tell absent paths from present but denied ones and read OS error text. (Reading back real home and symlink paths from the denial message, the third leak of the original review, is gone: since `39af93dd` the denial carries a fixed text.) The same order also leaks existence inside an allowed symlink's target. The gadget must already hold a read grant, so this is reconnaissance only, and it is low in impact.
+`resolve_request` canonicalizes the path before it checks the allowlist, and it returns a different error depending on what canonicalization hit. A gadget can therefore tell absent paths from present but denied ones and read OS error text. The same order also leaks existence inside an allowed symlink's target. The gadget must already hold a read grant, so this is reconnaissance only, and it is low in impact.
 
 ## Problem
 Read in the code, not reproduced; rechecked at HEAD (2026-12-05).
@@ -15,8 +15,7 @@ Read in the code, not reproduced; rechecked at HEAD (2026-12-05).
 path a gadget names mapped to its place on disk, the identity outside
 tests). A path the allowlist matches that lies in Torchsnap's own
 directories is `denied` too, with a text of its own. The Rust error type is
-`FilesystemCapError` and the WIT case is `denied` (it was
-`permission-denied` when this todo was written).
+`FilesystemCapError` and the WIT case is `denied`.
 
 `resolve_request` (`crates/torchsnap-gadget-services/src/caps/filesystem.rs`) does the
 existence-revealing `std::fs::canonicalize(path)` *before* consulting
@@ -60,8 +59,8 @@ syntactically clean absolute path:
    existence bit).
 2. **`denied(msg)`**: the *fully resolved* path exists
    (canonicalize succeeded) but is not allowlisted: the existence bit,
-   since every component exists and is searchable. The message no longer
-   leaks the canonical path; it is a fixed text since `39af93dd`.
+   since every component exists and is searchable. The message does not
+   leak the canonical path; it is a fixed text.
 3. **`io(msg)`**: canonicalize failed with something other than
    `NotFound`, and **`msg` is the raw OS error string** (WIT `io` case). This is the most overlooked leak. `EACCES` on a directory
    component means the path exists but an ancestor is not world-searchable.
@@ -188,7 +187,7 @@ Why each piece matters:
   component and appending it lexically would risk treating an
   unresolved symlink as a plain name (an escape).
 - The message payload stays neutral. `deny()` keeps the fixed text
-  `39af93dd` introduced (it names no path, since a requested path can come
+  (it names no path, since a requested path can come
   from what a person typed and the text reaches the log file), never the
   resolved canonical path, which would disclose home and symlink layout.
 - **Do NOT use `Path::exists()` for the ancestor walk.** `exists()`

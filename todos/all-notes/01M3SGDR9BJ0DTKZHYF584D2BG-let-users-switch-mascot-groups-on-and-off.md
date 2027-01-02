@@ -8,7 +8,7 @@ tags: [ux]
 # Let users switch mascot groups on and off
 
 Split out of the per-character selection (ADR 0028) on 2026-09-30,
-because the user left the settings page out of that work. The pools are
+because the settings page was left out of that work. The pools are
 built by `build_mascot_pools` in `crates/torchsnap-app/src/mascot/pools.rs`;
 leaving a switched-off group's mascots out of its `data` argument is
 enough for the draw, and it adds `original` to the all-year pool whatever
@@ -18,7 +18,7 @@ the data holds.
 
 A switch per mascot group in the settings. The 23 groups and their
 `label`, `description` and `seasonal` flag arrive in the export's
-`mascot-groups.json` from torchsnap-mascot (ADR 0028), which
+`mascot-groups.json` (ADR 0028), which
 `parse_groups` in `crates/torchsnap-app/src/mascot/pools.rs` reads; the
 labels and descriptions were written for this page. No per-group settings
 key exists yet (`crates/torchsnap-base/src/settings/keys.rs`) and the
@@ -28,7 +28,7 @@ has no group switches.
 ## Decided
 
 - A switched-off seasonal group never shows, even while its occasion's
-  condition holds (user, 2026-09-30). Its occasion takes no part in the
+  condition holds (decided 2026-09-30). Its occasion takes no part in the
   draw, so its share passes down to the next occasion or the all-year
   pool.
 - A mascot joins an occasion only while its own group is switched on
@@ -48,7 +48,7 @@ has no group switches.
   a group added by a later export is on by default and a removed group's
   id is ignored. Settings values are JSON values, so a list works.
 - The last switch needs no special handling. Decided for the selection
-  (user, 2026-09-30): `original`, the plain Snappy, is never hidden and
+  (2026-09-30): `original`, the plain Snappy, is never hidden and
   always in the all-year pool, whatever the switches say. With every
   group off, the launcher shows `original` outside the occasions. It
   keeps `group: OffDuty` in the data, so the page should say that the

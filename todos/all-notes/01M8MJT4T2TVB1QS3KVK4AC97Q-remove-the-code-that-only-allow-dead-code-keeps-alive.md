@@ -4,7 +4,7 @@ kind: refactor
 component: backend
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification]
+tags: [gpui-rewrite, review-finding, simplification]
 ---
 # Remove the code that only `#[allow(dead_code)]` keeps alive
 
@@ -32,12 +32,10 @@ Small to medium, mechanical, the compiler leads. Tests that used the removed ite
 
 ## To assess
 
-- For `CachedComponent::acquire`: are the tests that need it worth keeping in that form? (The tests pair may have a view.)
+- For `CachedComponent::acquire`: are the tests that need it worth keeping in that form?
 - `docs/development.md`, "Lints", already says "an `#[expect(lint, reason = "...")]`, never an `#[allow]`", and nothing checks it. No architecture test is needed: clippy has the lints `allow_attributes` and `allow_attributes_without_reason`. Turn on the first in the workspace table once the dead code is gone. The `allow` attributes for other lints need a look then.
 
-Found by Fable in the review of 2026-11-29 (simplification).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small to medium, compiler-led.
 - Closes or shrinks `01KWG168A5SPVS73HJ63RFY3TY` (`canonical_patterns`). Add the `reason` rule for the attribute (as `expect` already has) in the same step.

@@ -7,7 +7,7 @@ tags: [linux]
 ---
 # List and open the system settings panes on KDE Plasma and XFCE
 
-The System Settings gadget lists and opens GNOME's settings panes on Linux, but no pane of another desktop. `DesktopPanes` (`crates/torchsnap-platform/src/linux/entries/panes.rs`) takes the `.desktop` entries whose `Categories` hold `X-GNOME-Settings-Panel` and opens one by launching its file through `AppLauncher`. KDE Plasma and XFCE ship their settings in other forms, so their sessions list nothing. Narrowed on 2026-12-11, when the GNOME part landed.
+The System Settings gadget lists and opens GNOME's settings panes on Linux, but no pane of another desktop. `DesktopPanes` (`crates/torchsnap-platform/src/linux/entries/panes.rs`) takes the `.desktop` entries whose `Categories` hold `X-GNOME-Settings-Panel` and opens one by launching its file through `AppLauncher`. KDE Plasma and XFCE ship their settings in other forms, so their sessions list nothing.
 
 ## Proposal
 

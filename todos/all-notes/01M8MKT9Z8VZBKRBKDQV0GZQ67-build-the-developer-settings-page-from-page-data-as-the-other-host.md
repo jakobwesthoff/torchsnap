@@ -4,7 +4,7 @@ kind: refactor
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification]
+tags: [gpui-rewrite, review-finding, rendering, simplification]
 ---
 # Build the Developer settings page from page data as the other host pages are
 
@@ -24,7 +24,7 @@ The hand-written page exists because it was built before, or beside, the data fo
 
 `HostPage::Developer` in `host_pages.rs`: two sections of items, with "Show in Finder" as an action of `HostCalls::run` and the log file's path as a note built when the page is made. `developer.rs` and its tests shrink to the page's data and one test of the action. The route in `routes.rs` calls `host_pages::page_view`.
 
-The General page is the same question at a larger size: four of its rows are plain toggles and a choice, while the shortcut recorder, launch at login (a platform model, not a setting), Show in Dock (a setting with a side effect) and the emblem are not. `PageView` already takes a shortcut renderer and a link opener. Whether General becomes data with two custom items, or stays hand-written as the one page that is special, is the second decision; I would do Developer first and judge by how it reads.
+The General page is the same question at a larger size: four of its rows are plain toggles and a choice, while the shortcut recorder, launch at login (a platform model, not a setting), Show in Dock (a setting with a side effect) and the emblem are not. `PageView` already takes a shortcut renderer and a link opener. Whether General becomes data with two custom items, or stays hand-written as the one page that is special, is the second decision; do Developer first and judge by how it reads.
 
 General has the same test seam as Developer, whichever form its page takes (2026-12-26): the trait `GeneralHost` (`build_info`, `check_for_updates`, `show_welcome`), `AppHost`, the global `Wiring` and `install_host` in `pages/general.rs`. Its comment gives as the reason that the welcome and update windows could land later. They have landed. Only `screenshots.rs` and `docs_gallery.rs` call `install_host`, to show a fixed version and commit. The tests of `AppHost` already observe the update model and the window registry directly. A `BuildInfo` value in the page's `Services`, which the screenshots can replace, is enough, and the two calls become direct calls. Decide `DeveloperHost` and `GeneralHost` together.
 
@@ -38,12 +38,10 @@ Small for Developer. Check that a `Choice` can store the `FileLevel` values as t
 
 - Is the rule "every settings page that only edits settings is data" wanted? Then Gadgets stays hand-written (it is a list with installs), General is a judgement call, Developer moves.
 
-Found by Fable in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds. `HostCalls::run` takes only an action name, so the log file's path and the disabled state need a new input. The log level row stays on this page (Jakob, asqr round 96, 2026-11-30: the log file level setting is kept).
+- Holds. `HostCalls::run` takes only an action name, so the log file's path and the disabled state need a new input. The log level row stays on this page (decided 2026-11-30: the log file level setting is kept).
 
 ## Relations
 

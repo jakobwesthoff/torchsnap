@@ -9,7 +9,7 @@ tags: [memory]
 
 A gadget can call the `sql-storage` import `connection()` without limit and keep every handle. Each call adds an entry to the instance's resource table and to `sql_handle_reps`, so a gadget that leaks handles grows host memory until it is disabled, and dropping a handle gets slower the more are open. Read in the code on 2026-11-20, not reproduced.
 
-The original todo was about two `expect`s in `connection()` that could panic inside the host. Both are dealt with: `bc65bbd0` made a failed `wasi_table.push` a trap (`.context("open a SQL handle")?`, the import returns `wasmtime::Result`), and `9b605179` reworded the remaining `expect` on `caps.sql_storage` as the invariant it is: the interface gate admits the `sql-storage` import only for a gadget provisioned with the SQL capability.
+In `connection()`, a failed `wasi_table.push` is a trap (`.context("open a SQL handle")?`, the import returns `wasmtime::Result`), and the `expect` on `caps.sql_storage` states an invariant: the interface gate admits the `sql-storage` import only for a gadget provisioned with the SQL capability.
 
 ## Problem
 
@@ -27,4 +27,4 @@ Test: a guest that calls `connection()` in a loop without dropping traps at the 
 
 ## Relations
 
-- Relates to: [Mutex-poisoning `expect`s turn one panic into a permanent cascade](01KWFZ4KKAQ7SPWNM2NCKET1GE-mutex-poisoning-expect-s-turn-one-panic-into-a-permanent-cascade.md), the panic paths this todo started from
+- Relates to: [Mutex-poisoning `expect`s turn one panic into a permanent cascade](01KWFZ4KKAQ7SPWNM2NCKET1GE-mutex-poisoning-expect-s-turn-one-panic-into-a-permanent-cascade.md), which is about panic paths in the host

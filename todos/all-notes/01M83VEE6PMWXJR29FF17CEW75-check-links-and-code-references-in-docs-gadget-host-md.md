@@ -8,7 +8,7 @@ tags: [gpui-rewrite, tooling]
 ---
 # Check links and code references in docs/gadget-host.md
 
-The docsland report (2026-11-21) found that nothing checks the gadget docs for broken links or stale code references. The author docs are on the docs site, whose build checks its internal links. The repository keeps `docs/gadget-host.md`, how the host runs gadgets. `just lint-gadgets-docs` (`just/quality.just`) runs `cargo doc` over the gadget crates with rustdoc warnings denied and reads no file under `docs/`, so a markdown regression in `docs/gadget-host.md` passes every gate.
+Nothing checks the gadget docs for broken links or stale code references (2026-11-21). The author docs are on the docs site, whose build checks its internal links. The repository keeps `docs/gadget-host.md`, how the host runs gadgets. `just lint-gadgets-docs` (`just/quality.just`) runs `cargo doc` over the gadget crates with rustdoc warnings denied and reads no file under `docs/`, so a markdown regression in `docs/gadget-host.md` passes every gate.
 
 ## Scope
 

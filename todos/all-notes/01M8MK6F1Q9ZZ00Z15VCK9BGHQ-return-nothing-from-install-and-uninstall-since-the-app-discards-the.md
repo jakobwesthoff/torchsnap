@@ -4,11 +4,11 @@ kind: refactor
 component: gadget-host
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification]
+tags: [gpui-rewrite, review-finding, simplification]
 ---
 # Return nothing from install and uninstall, since the app discards the IPC-era result structs
 
-Found in the simplification review of 2026-11-29. `GadgetInstaller` and `InstallQueue` answer each operation with a result struct that the React Settings page read over the Tauri IPC: `InstalledGadgetInfo` and `UninstallResult`. The GPUI app maps every one of them to `()` and reads the pending overview instead. Building them costs a field that is always `true` and a version comparison.
+`GadgetInstaller` and `InstallQueue` answer each operation with a result struct that the React Settings page read over the Tauri IPC: `InstalledGadgetInfo` and `UninstallResult`. The GPUI app maps every one of them to `()` and reads the pending overview instead. Building them costs a field that is always `true` and a version comparison.
 
 ## Finding
 
@@ -31,8 +31,6 @@ What is lost: nothing the app uses. A future caller that wants the installed ver
 
 Small. Check `crates/torchsnap-install` tests, the app's install model and port fakes (`crates/torchsnap-app/src/test_support/install.rs`).
 
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-
-Found by Opus in the review of 2026-11-29 (simplification).

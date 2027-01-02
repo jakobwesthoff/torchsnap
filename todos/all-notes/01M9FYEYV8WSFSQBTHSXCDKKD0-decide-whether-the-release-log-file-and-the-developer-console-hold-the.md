@@ -8,7 +8,7 @@ tags: [logging, ux]
 ---
 # Decide whether the release log file and the developer console hold the same content
 
-Jakob asked on 2026-11-17 whether the release log file and the developer console should hold the same content. The question was left open when the console's expandable details landed.
+Open since 2026-11-17: should the release log file and the developer console hold the same content? The question was left open when the console's expandable details landed.
 
 ## What each holds today
 
@@ -21,4 +21,4 @@ Read from ADR 0040 ("Which records", "Details and stacks") on 2026-12-10, not ch
 
 ## To decide
 
-Whether the two should be one set of records and details (one level setting, the same stack rules), or whether the console as a live view and the file as a field trace stay different on purpose. Check the code against the list above first, then ask Jakob.
+Whether the two should be one set of records and details (one level setting, the same stack rules), or whether the console as a live view and the file as a field trace stay different on purpose. Check the code against the list above first, then decide.

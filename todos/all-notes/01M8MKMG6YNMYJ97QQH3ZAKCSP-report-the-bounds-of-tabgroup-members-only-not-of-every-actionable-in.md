@@ -4,7 +4,7 @@ kind: improvement
 component: ui
 status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, performance]
+tags: [gpui-rewrite, review-finding, rendering, performance]
 ---
 # Report the bounds of tabgroup members only, not of every actionable in every frame
 
@@ -58,9 +58,7 @@ row or lone-actionable bounds.
   spec "Planned after the conversion") need an actionable's bounds from
   the report? Then report only for actionables that anchor one.
 
-Found by Opus in the review of 2026-11-29 (rendering).
-
-## Lead's pre-assessment (2026-11-30)
+## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - `FrameReport::bounds` is read by tests (`primitive/tests.rs` around 1169, 1211, 1216, 1656); those read the layout another way or keep a test-only accessor.

@@ -7,7 +7,7 @@ origin: discussion
 ---
 # Write the login item on Linux
 
-`LoginItem` is missing on Linux and is not on the must-have list of the first release. It answers `PlatformError::Unsupported` today (`crates/torchsnap-platform/src/unsupported/login_item.rs`). Found in the survey of 2026-12-10.
+`LoginItem` is missing on Linux and is not on the must-have list of the first release. It answers `PlatformError::Unsupported` today (`crates/torchsnap-platform/src/unsupported/login_item.rs`).
 
 ## Goal
 
@@ -15,4 +15,4 @@ origin: discussion
 
 ## Open questions
 
-- Autostart file or Background portal. The survey names both and picks neither.
+- Autostart file or Background portal. Neither is picked yet.

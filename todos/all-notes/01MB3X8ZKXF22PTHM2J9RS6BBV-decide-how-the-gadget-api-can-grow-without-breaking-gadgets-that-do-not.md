@@ -8,7 +8,7 @@ tags: [api-design, capabilities]
 ---
 # Decide how the gadget API can grow without breaking gadgets that do not use the change
 
-Any change of the gadget API stops every gadget built before it, also those that never touch the changed part. Jakob raised this on 2026-12-30 while the clipboard history was being moved to a WASM gadget: a new clipboard format should not mean that an old gadget which never uses the clipboard stops working. The clipboard is only an example. The question is about the API as a whole: whether it can be split up, or built differently, so that a gadget breaks only when something it uses changes. The options below are starting points for that discussion, none is decided.
+Any change of the gadget API stops every gadget built before it, also those that never touch the changed part. This came up on 2026-12-30 while the clipboard history was being moved to a WASM gadget: a new clipboard format should not mean that an old gadget which never uses the clipboard stops working. The clipboard is only an example. The question is about the API as a whole: whether it can be split up, or built differently, so that a gadget breaks only when something it uses changes. The options below are starting points for that discussion, none is decided.
 
 ## Why a small change breaks everything today
 
@@ -35,7 +35,7 @@ ADR 26 plans the way out with version 1.0: from then on only additions are allow
 
 ## Done when
 
-- The direction is discussed with Jakob and recorded in an ADR that amends ADR 26.
+- The direction is discussed, decided and recorded in an ADR that amends ADR 26.
 - The work that follows from it has todos of its own, and the 1.0 todo below reflects it.
 
 ## Relations

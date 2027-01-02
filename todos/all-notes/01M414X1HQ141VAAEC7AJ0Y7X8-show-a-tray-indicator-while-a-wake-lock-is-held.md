@@ -8,10 +8,9 @@ tags: [ux, macos]
 ---
 # Show a tray indicator while a wake lock is held
 
-Show in the tray icon that Torchsnap is keeping the Mac awake. The user
-liked the idea on 2026-10-03 but kept it out of the first native
-keep-awake version (`docs/research/native-keep-awake.md`, section 9,
-compartment C9). It depends on the `power` host service, which does not
+Show in the tray icon that Torchsnap is keeping the Mac awake. The idea was
+liked on 2026-10-03 but kept out of the first native keep-awake version
+(`docs/research/native-keep-awake.md`, section 9). It depends on the `power` host service, which does not
 exist yet.
 
 ## Revisit when
