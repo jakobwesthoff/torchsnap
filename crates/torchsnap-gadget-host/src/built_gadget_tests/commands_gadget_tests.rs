@@ -103,7 +103,12 @@ fn a_quit_that_arrives_while_the_quit_row_still_runs_neither_hangs_nor_crashes()
         .expect("not poisoned")
         .recv_timeout(WAIT)
         .expect("the quit ends once the call returned");
-    assert_eq!(problems(&running.collector), Vec::<String>::new());
+    // A call the quit cuts short is recorded like any other. That tells of a
+    // lost action, and only the quit row itself has nothing to lose.
+    assert_eq!(
+        problems(&running.collector),
+        ["Could not run the entry quit: the gadget was turned off"]
+    );
     let status = running
         .host
         .status()
