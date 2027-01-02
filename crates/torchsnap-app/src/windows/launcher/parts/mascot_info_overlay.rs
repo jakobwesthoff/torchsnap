@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The info overlay of the launcher mascot: a double click on Snappy covers
-//! the card with the
-//! variant's `alt` text for three seconds, then fades out. A click on the
-//! overlay closes it, another double click restarts the three seconds.
+//! the card with the variant's `alt` text for three seconds, then fades out.
+//! A click on the overlay closes it, another double click restarts the three
+//! seconds.
 //!
 //! The overlay is a view the launcher places inside its card as the last
 //! child, so it paints over the search row and everything below it. It

@@ -58,8 +58,9 @@ fn a_subscribed_timer_ticks_the_gadget_on_its_lane() {
 }
 
 /// A gadget's own timer does its periodic work: the bridge keeps the
-/// subscriptions after the call that made them, with no view session open and no launcher or window anywhere in
-/// the rig, and every period ticks the gadget on its lane again.
+/// subscriptions after the call that made them, with no view session open
+/// and no launcher or window anywhere in the rig, and every period ticks
+/// the gadget on its lane again.
 #[test]
 fn a_gadget_scope_timer_keeps_ticking_with_no_view_open_and_no_launcher() {
     let tmp = tempfile::tempdir().expect("tempdir");

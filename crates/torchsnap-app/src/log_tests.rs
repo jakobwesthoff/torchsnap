@@ -1559,8 +1559,8 @@ fn the_anchor_in_a_symbol_path_ends_the_machinery() {
     assert_first_frame(&stack, "the_logging_function");
 }
 
-// The marker names core's
-// module `console::log`, so a caller's own function called `fail` stays.
+// The marker names core's module `console::log`, so a caller's own
+// function called `fail` stays.
 #[test]
 fn a_callers_symbol_path_ending_in_fail_stays_on_the_stack() {
     let stack = file_stack(&backtrace_of(&[

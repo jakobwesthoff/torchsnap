@@ -140,8 +140,8 @@ fn the_dark_debug_and_trace_are_the_text_role_at_a_low_alpha() {
     );
 }
 
-/// Trace is fainter than debug in dark and darker than
-/// debug in light, so a level can be told from its neighbour in a row.
+/// Trace is fainter than debug in dark and darker than debug in light,
+/// so a level can be told from its neighbour in a row.
 #[test]
 fn debug_and_trace_differ_in_both_appearances() {
     for (_, colors) in both() {

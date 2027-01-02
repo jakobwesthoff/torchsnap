@@ -7,8 +7,7 @@
 //
 // The hand-written fixtures implement the interfaces of the shared world
 // one by one. Their `update` runs the code of the interface that matches
-// each case. These tests drive
-// `update` directly with the cases the host's lane sends.
+// each case. These tests drive `update` directly with the cases the host's lane sends.
 // =========================================================
 
 use crate::runtime::wiring::InstanceWiring;

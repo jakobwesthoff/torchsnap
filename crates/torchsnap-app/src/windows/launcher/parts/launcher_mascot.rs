@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Snappy over the card: the decoded image in the
-//! box `mascot::place` computed, relative to the card's top left corner.
+//! Snappy over the card: the decoded image in the box `mascot::place`
+//! computed, relative to the card's top left corner.
 //! The parent must be positioned at the card's corner. A double click on
 //! an opaque pixel of the image calls `on_info`, the way to the info
 //! overlay; it is not offered anywhere else. A click on a transparent
