@@ -4,8 +4,8 @@
 
 //! Scrolling from the field, scroll bars and kept offsets.
 
-use super::super::super::Launcher;
 use super::support::*;
+use crate::windows::launcher::Launcher;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use torchsnap_ui_kit::Actions;

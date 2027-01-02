@@ -4,8 +4,8 @@
 
 //! What assistive technology hears.
 
-use super::super::super::Launcher;
 use super::support::*;
+use crate::windows::launcher::Launcher;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 
 // =========================================================

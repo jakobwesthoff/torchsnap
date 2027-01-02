@@ -4,10 +4,10 @@
 
 //! The preview of a selected entry's query.
 
-use super::super::super::Launcher;
-use super::super::super::escape::EscapeOutcome;
 use super::super::*;
 use super::support::*;
+use crate::windows::launcher::Launcher;
+use crate::windows::launcher::escape::EscapeOutcome;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use torchsnap_base::settings::keys::EscapeMode;

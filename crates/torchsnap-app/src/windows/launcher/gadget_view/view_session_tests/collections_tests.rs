@@ -4,12 +4,12 @@
 
 //! Long lists with their excerpts, and grids.
 
-use super::super::super::Launcher;
-use super::super::super::actions::LEFT_RIGHT_TAKEN;
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::CollectionExcerpt;
 use crate::test_support::views::ViewCall;
+use crate::windows::launcher::Launcher;
+use crate::windows::launcher::actions::LEFT_RIGHT_TAKEN;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use torchsnap_ui_kit::primitives::DivProps;

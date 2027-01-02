@@ -9,11 +9,13 @@
 use gpui::{App, Pixels, Point, WeakEntity, Window};
 use torchsnap_ui_kit::Slot;
 
-use super::Launcher;
 use crate::ports::launcher::SessionId;
 use crate::views::owner::ViewHandler;
+use crate::windows::launcher::Launcher;
 
-pub(super) struct LauncherHandler(pub(super) WeakEntity<Launcher>);
+pub(in crate::windows::launcher) struct LauncherHandler(
+    pub(in crate::windows::launcher) WeakEntity<Launcher>,
+);
 
 impl ViewHandler for LauncherHandler {
     fn activate(

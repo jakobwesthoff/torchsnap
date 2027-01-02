@@ -23,17 +23,17 @@ use crate::views::owner::{FramePictures, IconPictures};
 
 /// The owner of a search's inline view: it shows, and runs nothing. Its
 /// actions run as the frame's, from the launcher's keys and clicks.
-pub(super) struct InlineOwner {
+pub(in crate::windows::launcher) struct InlineOwner {
     /// The host's parse of the content's markdown, by the UI tree path.
-    pub(super) markdown: HashMap<String, Arc<Document>>,
-    pub(super) images: FramePictures,
-    pub(super) icons: IconPictures,
+    pub(in crate::windows::launcher) markdown: HashMap<String, Arc<Document>>,
+    pub(in crate::windows::launcher) images: FramePictures,
+    pub(in crate::windows::launcher) icons: IconPictures,
     /// What the renderer's path of a content node has before its UI tree
     /// path (`inline_view::content_prefix`).
-    pub(super) content_prefix: SharedString,
+    pub(in crate::windows::launcher) content_prefix: SharedString,
     /// Whether the launcher's selection is on the view.
-    pub(super) selected: bool,
-    pub(super) time_source: Arc<dyn TimeSource>,
+    pub(in crate::windows::launcher) selected: bool,
+    pub(in crate::windows::launcher) time_source: Arc<dyn TimeSource>,
 }
 
 impl TreeOwner<String> for InlineOwner {

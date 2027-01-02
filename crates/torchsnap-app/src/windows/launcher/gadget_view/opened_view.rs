@@ -33,13 +33,8 @@ use torchsnap_gadget_ui::{SelectTarget, Selection, Surface};
 use torchsnap_ui::text::text_field::ActiveOption;
 use torchsnap_ui_kit::{Primitive, path};
 
-use super::actions::ViewSelectionMove;
-use super::confirm::{ConfirmTarget, Confirmation};
-use super::escape::{self, Activation, EscapeOutcome, EscapeState};
-use super::results::HoverGate;
-use super::view_excerpts::CollectionAsks;
-use super::view_stack::{OpenOrigin, RequestedView};
-use super::{CHANGE_DELAY, FooterLine, Launcher, gadget_effects, notify_after_draw, session};
+use super::excerpts::CollectionAsks;
+use super::stack::{OpenOrigin, RequestedView};
 use crate::ports::launcher::Action;
 use crate::ports::launcher::{
     EndReason, OpenRefused, OpenView, RememberedItem, Route, SessionId, ViewHandle, ViewImages,
@@ -52,16 +47,23 @@ use crate::views::activation::UserActivation;
 use crate::views::content_images::ImageRequest;
 use crate::views::keyboard::ViewKeyboard;
 use crate::views::owner;
+use crate::windows::launcher::actions::ViewSelectionMove;
+use crate::windows::launcher::confirm::{ConfirmTarget, Confirmation};
+use crate::windows::launcher::escape::{self, Activation, EscapeOutcome, EscapeState};
+use crate::windows::launcher::results::HoverGate;
 use crate::windows::launcher::slots::{self, FooterState};
+use crate::windows::launcher::{
+    CHANGE_DELAY, FooterLine, Launcher, gadget_effects, notify_after_draw, session,
+};
 
 /// How long a view may work on what the user sent before the launcher
 /// shows that it is busy.
-pub(super) const BUSY_DELAY: Duration = Duration::from_millis(150);
+pub(in crate::windows::launcher) const BUSY_DELAY: Duration = Duration::from_millis(150);
 
 /// How long the selection rests on an actionable before the view hears of
 /// it, so arrowing through a list sends one `selection-changed`, not one
 /// per row.
-pub(super) const SELECTION_DELAY: Duration = Duration::from_millis(50);
+pub(in crate::windows::launcher) const SELECTION_DELAY: Duration = Duration::from_millis(50);
 
 // =========================================================
 // What the view still owes
@@ -70,21 +72,26 @@ pub(super) const SELECTION_DELAY: Duration = Duration::from_millis(50);
 /// The inputs a view has not answered yet, by their number and when they
 /// were sent, and the query each of them carried.
 #[derive(Debug, Default)]
-pub(super) struct Outstanding {
+pub(in crate::windows::launcher) struct Outstanding {
     /// The open counts until the first update arrives.
     opened_at: Option<Instant>,
     sent: VecDeque<(u64, Instant, Option<String>)>,
 }
 
 impl Outstanding {
-    pub(super) fn opened(at: Instant) -> Self {
+    pub(in crate::windows::launcher) fn opened(at: Instant) -> Self {
         Self {
             opened_at: Some(at),
             sent: VecDeque::new(),
         }
     }
 
-    pub(super) fn sent(&mut self, seq: u64, at: Instant, query: Option<String>) {
+    pub(in crate::windows::launcher) fn sent(
+        &mut self,
+        seq: u64,
+        at: Instant,
+        query: Option<String>,
+    ) {
         self.sent.push_back((seq, at, query));
     }
 
@@ -95,7 +102,7 @@ impl Outstanding {
 
     /// An update covered the inputs up to `covered`. Returns the last
     /// query among them, the one the update's tree answers.
-    pub(super) fn covered(&mut self, covered: u64) -> Option<String> {
+    pub(in crate::windows::launcher) fn covered(&mut self, covered: u64) -> Option<String> {
         self.opened_at = None;
         let mut answered = None;
         while self.sent.front().is_some_and(|(seq, _, _)| *seq <= covered) {
@@ -114,7 +121,7 @@ impl Outstanding {
     }
 
     /// Whether the launcher shows the view as busy at `now`.
-    pub(super) fn busy(&self, now: Instant) -> bool {
+    pub(in crate::windows::launcher) fn busy(&self, now: Instant) -> bool {
         self.waiting_since()
             .is_some_and(|since| now.saturating_duration_since(since) >= BUSY_DELAY)
     }
@@ -135,7 +142,7 @@ impl Outstanding {
 /// Why the view shows no tree of its own, or what the footer says about
 /// its last call.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum ViewTrouble {
+pub(in crate::windows::launcher) enum ViewTrouble {
     /// The host refused the tree of the call; the last good tree stays.
     Refused(String),
     /// The host refused the tree for a query the last good tree did not
@@ -144,54 +151,54 @@ pub(super) enum ViewTrouble {
 }
 
 /// What opens a view in the launcher.
-pub(super) struct ViewOpening {
-    pub(super) gadget: GadgetId,
-    pub(super) view: String,
-    pub(super) argument: Option<String>,
-    pub(super) query: String,
+pub(in crate::windows::launcher) struct ViewOpening {
+    pub(in crate::windows::launcher) gadget: GadgetId,
+    pub(in crate::windows::launcher) view: String,
+    pub(in crate::windows::launcher) argument: Option<String>,
+    pub(in crate::windows::launcher) query: String,
     /// The interaction that opened it; `None` for a rebuild.
-    pub(super) stamp: Option<UserStamp>,
+    pub(in crate::windows::launcher) stamp: Option<UserStamp>,
     /// The view stack went back to the view.
-    pub(super) rebuild: bool,
-    pub(super) activation: Activation,
+    pub(in crate::windows::launcher) rebuild: bool,
+    pub(in crate::windows::launcher) activation: Activation,
     /// The item to select in the first tree, when it holds it.
-    pub(super) remembered: Option<RememberedItem>,
+    pub(in crate::windows::launcher) remembered: Option<RememberedItem>,
 }
 
 /// The view the launcher shows.
-pub(super) struct OpenedView {
+pub(in crate::windows::launcher) struct OpenedView {
     /// Dropping it ends the session.
-    pub(super) session: Box<dyn ViewHandle>,
-    pub(super) view: String,
-    pub(super) argument: Option<String>,
-    pub(super) activation: Activation,
+    pub(in crate::windows::launcher) session: Box<dyn ViewHandle>,
+    pub(in crate::windows::launcher) view: String,
+    pub(in crate::windows::launcher) argument: Option<String>,
+    pub(in crate::windows::launcher) activation: Activation,
     /// The view stack went back to this view.
-    pub(super) rebuild: bool,
+    pub(in crate::windows::launcher) rebuild: bool,
     /// The item the view had selected when the stack left it, selected
     /// again in the first tree if it holds it.
-    pub(super) remembered: Option<RememberedItem>,
+    pub(in crate::windows::launcher) remembered: Option<RememberedItem>,
     /// The text after the prefix.
-    pub(super) query: String,
+    pub(in crate::windows::launcher) query: String,
     /// The last good tree and its version.
-    pub(super) tree: Option<(u64, Arc<ViewTree>)>,
+    pub(in crate::windows::launcher) tree: Option<(u64, Arc<ViewTree>)>,
     /// The picture icons of `tree` with the sides they are drawn at, walked
     /// once per tree for the frames that draw it.
-    pub(super) tree_icons: Arc<[(torchsnap_ui_kit::Icon, f32)]>,
+    pub(in crate::windows::launcher) tree_icons: Arc<[(torchsnap_ui_kit::Icon, f32)]>,
     /// What the launcher draws for each picture icon of `tree`, which the
     /// frames that draw it share.
-    pub(super) icon_entries: Arc<HashMap<torchsnap_ui_kit::Icon, EntryIcon>>,
+    pub(in crate::windows::launcher) icon_entries: Arc<HashMap<torchsnap_ui_kit::Icon, EntryIcon>>,
     /// The pictures the last frame drew, by path, against which the next
     /// frame tells a picture it drew on its way although the launcher held
     /// it.
     drawn_images: HashMap<SharedString, ImageRequest>,
     /// The image bytes the session holds, as of its last update.
-    pub(super) images: ViewImages,
+    pub(in crate::windows::launcher) images: ViewImages,
     /// The query the last good tree answered.
     tree_query: Option<String>,
-    pub(super) trouble: Option<ViewTrouble>,
-    pub(super) outstanding: Outstanding,
+    pub(in crate::windows::launcher) trouble: Option<ViewTrouble>,
+    pub(in crate::windows::launcher) outstanding: Outstanding,
     /// The tab stops, the selection and the last frame's layout.
-    pub(super) keyboard: ViewKeyboard,
+    pub(in crate::windows::launcher) keyboard: ViewKeyboard,
     /// Which actionable the pointer moves the selection to, by its path.
     hover: HoverGate<String>,
     /// The excerpts of the long lists and grids asked of the host.
@@ -208,11 +215,11 @@ pub(super) struct OpenedView {
     /// is no choice of the user, so it gives no preview: the emoji picker's
     /// first cell has a shortcode, and typing "smi" must keep showing "smi"
     /// until the user moves onto a cell.
-    pub(super) selection_moved: bool,
+    pub(in crate::windows::launcher) selection_moved: bool,
     /// Escape dismissed the preview of the selected entry: the field shows
     /// the user's query again until the user moves the selection or the
     /// query changes.
-    pub(super) preview_dismissed: bool,
+    pub(in crate::windows::launcher) preview_dismissed: bool,
     /// The view's subscriptions ask for the selection.
     subscribes_selection: bool,
     /// The selection the view was last told of, or waits to be told of.
@@ -222,7 +229,7 @@ pub(super) struct OpenedView {
     /// Sends the held selection once it rested for [`SELECTION_DELAY`].
     rest: Option<Task<()>>,
     /// The tree the launcher painted last, by its version.
-    pub(super) painted: Option<(u64, Arc<ViewTree>)>,
+    pub(in crate::windows::launcher) painted: Option<(u64, Arc<ViewTree>)>,
     /// The selected actionable, by its UI tree path, when it showed or ran
     /// otherwise in a painted tree the gadget made on its own, and when
     /// that tree arrived. A later tree that leaves it as it is does not end
@@ -258,7 +265,7 @@ fn tree_detail(version: u64, tree: &ViewTree) -> Detail {
 impl OpenedView {
     /// Takes an update of the view. Returns the footer line the update
     /// asks for, if any.
-    pub(super) fn apply_update(
+    pub(in crate::windows::launcher) fn apply_update(
         &mut self,
         version: u64,
         tree: Option<Arc<ViewTree>>,
@@ -296,7 +303,7 @@ impl OpenedView {
 
     /// The tree to draw: the last good one, unless the host refused a tree
     /// for a query it does not answer.
-    pub(super) fn shown_tree(&self) -> Option<&Arc<ViewTree>> {
+    pub(in crate::windows::launcher) fn shown_tree(&self) -> Option<&Arc<ViewTree>> {
         match self.trouble {
             Some(ViewTrouble::RefusedForNewQuery(_)) => None,
             _ => self.tree.as_ref().map(|(_, tree)| tree),
@@ -306,7 +313,7 @@ impl OpenedView {
     /// Puts the selection where it belongs after the tree or the query
     /// changed: the first member of every stop for a new query or the first
     /// tree, else the same key, or where it was when the key went.
-    pub(super) fn settle_selection(&mut self, reset: bool) {
+    pub(in crate::windows::launcher) fn settle_selection(&mut self, reset: bool) {
         // Resetting to the first entries is what a new query does, and it
         // undoes what the user had moved or dismissed.
         if reset {
@@ -320,14 +327,17 @@ impl OpenedView {
 
     /// The UI tree path of the selected actionable: the focused stop's
     /// selection, else the active stop's.
-    pub(super) fn selected_ui_tree_path(&self, window: Option<&Window>) -> Option<String> {
+    pub(in crate::windows::launcher) fn selected_ui_tree_path(
+        &self,
+        window: Option<&Window>,
+    ) -> Option<String> {
         let current = self.keyboard.current(window)?;
         Some(self.keyboard.ui_tree_path(&current.path).to_owned())
     }
 
     /// The selected actionable's UI tree path and its entry of the shown
     /// tree's table. A row the tree does not hold has none.
-    pub(super) fn selected_entry(
+    pub(in crate::windows::launcher) fn selected_entry(
         &self,
         window: Option<&Window>,
     ) -> Option<(String, &crate::ports::launcher::ActionableEntry)> {
@@ -338,7 +348,7 @@ impl OpenedView {
 
     /// The query as the search field holds it: the view's prefix, when a
     /// typed prefix opened it, and the text after it.
-    pub(super) fn shown_query(&self) -> String {
+    pub(in crate::windows::launcher) fn shown_query(&self) -> String {
         match &self.activation {
             Activation::Prefix { prefix } => format!("{prefix}{}", self.query),
             _ => self.query.clone(),
@@ -364,7 +374,7 @@ impl OpenedView {
     ///   and the field keeps showing its own text, whatever the selection
     ///   does. The first edit then sends the edited text as the query.
     /// - Escape did not dismiss it, and the entry is enabled and has one.
-    pub(super) fn query_preview(
+    pub(in crate::windows::launcher) fn query_preview(
         &self,
         field_text: &str,
         window: Option<&Window>,
@@ -391,7 +401,10 @@ impl OpenedView {
     /// The filled slots of the selected actionable and the title the footer
     /// names them by; none without a selected actionable that has actions,
     /// and none for a disabled one, whose actions do not run.
-    pub(super) fn selected_actions(&self, window: Option<&Window>) -> (Vec<Action>, String) {
+    pub(in crate::windows::launcher) fn selected_actions(
+        &self,
+        window: Option<&Window>,
+    ) -> (Vec<Action>, String) {
         self.selected_entry(window)
             .filter(|(_, entry)| !entry.disabled)
             .map(|(_, entry)| {
@@ -405,25 +418,32 @@ impl OpenedView {
 
     /// The footer for the selected actionable: its filled slots, with the
     /// slot keys of `os`.
-    pub(super) fn footer_state(&self, window: Option<&Window>, os: OperatingSystem) -> FooterState {
+    pub(in crate::windows::launcher) fn footer_state(
+        &self,
+        window: Option<&Window>,
+        os: OperatingSystem,
+    ) -> FooterState {
         let (actions, title) = self.selected_actions(window);
         FooterState::for_entry(&actions, &title, os)
     }
 
     /// Whether the last frame's detail is taller than its pane.
-    pub(super) fn detail_overflows(&self) -> bool {
+    pub(in crate::windows::launcher) fn detail_overflows(&self) -> bool {
         self.detail_overflowed
     }
 
     /// Scrolls the shown detail half a page, down for `down`.
-    pub(super) fn scroll_detail(&self, down: bool, cx: &mut App) {
+    pub(in crate::windows::launcher) fn scroll_detail(&self, down: bool, cx: &mut App) {
         self.keyboard.scroll_detail(down, cx);
     }
 
     /// The selected actionable as the field's active option: its label,
     /// its place among its stop's members or its collection's items, and
     /// their number. A row the tree does not hold yet reads "Loading".
-    pub(super) fn active_option(&self, window: Option<&Window>) -> Option<ActiveOption> {
+    pub(in crate::windows::launcher) fn active_option(
+        &self,
+        window: Option<&Window>,
+    ) -> Option<ActiveOption> {
         let tree = self.shown_tree()?;
         let stop = self.keyboard.current_stop(window)?;
         let current = self.keyboard.keyboard.current(stop)?;
@@ -477,7 +497,7 @@ impl OpenedView {
     }
 
     /// The user typed, moved, pointed at or ran something in the view.
-    pub(super) fn user_input(&mut self, at: Instant) {
+    pub(in crate::windows::launcher) fn user_input(&mut self, at: Instant) {
         self.input_at = Some(at);
         self.host_moved = false;
     }
@@ -546,7 +566,11 @@ impl OpenedView {
     /// otherwise than before such an update, also through later trees that
     /// leave it as it is, or when something other than the user moved the
     /// selection. The first tree of a session has nothing to compare with.
-    pub(super) fn in_dwell(&self, now: Instant, window: Option<&Window>) -> bool {
+    pub(in crate::windows::launcher) fn in_dwell(
+        &self,
+        now: Instant,
+        window: Option<&Window>,
+    ) -> bool {
         let recent = |at: Instant| {
             now.saturating_duration_since(at) < CHANGE_DELAY
                 && !self.input_at.is_some_and(|input| input >= at)
@@ -564,7 +588,7 @@ impl OpenedView {
         moved || changed
     }
 
-    pub(super) fn trouble_line(&self) -> Option<&str> {
+    pub(in crate::windows::launcher) fn trouble_line(&self) -> Option<&str> {
         match &self.trouble {
             Some(ViewTrouble::Refused(line) | ViewTrouble::RefusedForNewQuery(line)) => Some(line),
             None => None,
@@ -574,7 +598,10 @@ impl OpenedView {
 
 /// The node of `tree` at the UI tree path `at`, which names the root by its
 /// key or `#0` below an empty start.
-pub(super) fn node_at<'t>(tree: &'t Primitive<String>, at: &str) -> Option<&'t Primitive<String>> {
+pub(in crate::windows::launcher) fn node_at<'t>(
+    tree: &'t Primitive<String>,
+    at: &str,
+) -> Option<&'t Primitive<String>> {
     fn find<'t>(
         node: &'t Primitive<String>,
         here: &str,
@@ -626,7 +653,7 @@ pub(super) fn node_at<'t>(tree: &'t Primitive<String>, at: &str) -> Option<&'t P
 /// The footer line for a session that ended without the launcher closing
 /// it. A gadget turned off by the user says nothing. A crash says it here,
 /// as the launcher notice reports only the one that turns the gadget off.
-pub(super) fn end_line(reason: EndReason, name: &str) -> Option<String> {
+pub(in crate::windows::launcher) fn end_line(reason: EndReason, name: &str) -> Option<String> {
     match reason {
         EndReason::Disabled => None,
         EndReason::Crashed => Some(format!("{name} stopped working")),
@@ -646,7 +673,7 @@ fn stacks(activation: &Activation) -> bool {
 
 impl Launcher {
     /// The field's text changed: route it to a view or to a search.
-    pub(super) fn query_changed(
+    pub(in crate::windows::launcher) fn query_changed(
         &mut self,
         text: String,
         window: &mut Window,
@@ -717,7 +744,7 @@ impl Launcher {
     }
 
     /// Opens a view in the result list's place.
-    pub(super) fn open_view_with(
+    pub(in crate::windows::launcher) fn open_view_with(
         &mut self,
         opening: ViewOpening,
         window: &mut Window,
@@ -902,7 +929,7 @@ impl Launcher {
     /// for it and the stop or the key changed. `stamp` is the user's move,
     /// `None` for a
     /// move of the host.
-    pub(super) fn tell_view_selection(
+    pub(in crate::windows::launcher) fn tell_view_selection(
         &mut self,
         stamp: Option<UserStamp>,
         window: Option<&Window>,
@@ -938,7 +965,11 @@ impl Launcher {
     }
 
     /// Sends the selection that waits for its rest to session `id` now.
-    pub(super) fn send_held_selection(&mut self, id: SessionId, cx: &mut Context<Self>) {
+    pub(in crate::windows::launcher) fn send_held_selection(
+        &mut self,
+        id: SessionId,
+        cx: &mut Context<Self>,
+    ) {
         let Some(open) = self.view.as_mut().filter(|open| open.session.id() == id) else {
             return;
         };
@@ -951,7 +982,7 @@ impl Launcher {
 
     /// Moves the view's selection by one key press: in the stop that has
     /// the focus, else in the active stop.
-    pub(super) fn move_view_selection(
+    pub(in crate::windows::launcher) fn move_view_selection(
         &mut self,
         step: ViewSelectionMove,
         stamp: UserStamp,
@@ -981,7 +1012,11 @@ impl Launcher {
     /// Tab or Shift+Tab put the focus on a stop of the view whose selection
     /// differs from the one that counted before: the user moved the
     /// selection, as an arrow does.
-    pub(super) fn focus_moved_view_selection(&mut self, window: &Window, cx: &mut Context<Self>) {
+    pub(in crate::windows::launcher) fn focus_moved_view_selection(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let stamp = session::interaction(cx).bump();
         let now = cx.background_executor().now();
         if self.confirm.is_some() {
@@ -998,7 +1033,7 @@ impl Launcher {
     /// The pointer moved to `position` over the actionable at `path` of
     /// session `session`'s tree in `window`: it takes the selection when
     /// the pointer really moved onto it (see [`HoverGate`]).
-    pub(super) fn point_view(
+    pub(in crate::windows::launcher) fn point_view(
         &mut self,
         session: SessionId,
         path: &str,
@@ -1054,7 +1089,7 @@ impl Launcher {
     /// A click on the actionable at `path` of session `session`'s tree
     /// `version`: it takes the selection and runs `slot` on the tree the
     /// click drew.
-    pub(super) fn click_view_actionable(
+    pub(in crate::windows::launcher) fn click_view_actionable(
         &mut self,
         session: SessionId,
         version: u64,
@@ -1102,7 +1137,7 @@ impl Launcher {
 
     /// The user closed the overlay at `path` of session `session`'s tree
     /// `version` with Escape: the host runs its dismiss command.
-    pub(super) fn dismiss_view_overlay(
+    pub(in crate::windows::launcher) fn dismiss_view_overlay(
         &mut self,
         session: SessionId,
         version: u64,
@@ -1138,7 +1173,11 @@ impl Launcher {
     /// and grids that the items in view need, decodes the pictures it drew
     /// for their boxes, and redraws once when the detail's overflow changed
     /// or a picture arrived late.
-    pub(super) fn view_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::windows::launcher) fn view_frame(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(open) = self.view.as_mut() else {
             return;
         };
@@ -1185,7 +1224,7 @@ impl Launcher {
     }
 
     /// Ends the view's session, if one shows.
-    pub(super) fn close_view(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::windows::launcher) fn close_view(&mut self, cx: &mut Context<Self>) {
         self.confirm = None;
         // Dropping the view's handle ends its session, which has to happen
         // before the next view opens: the host refuses a second one of the
@@ -1496,7 +1535,7 @@ impl Launcher {
     /// asked. Nothing runs for a slot it does not fill, and an actionable
     /// that may have changed under the key asks to be pressed again. A
     /// selection still resting reaches the view before the action.
-    pub(super) fn run_view_slot(
+    pub(in crate::windows::launcher) fn run_view_slot(
         &mut self,
         slot: Slot,
         activation: UserActivation,
@@ -1609,7 +1648,7 @@ impl Launcher {
     /// session `session`'s tree `version` in `window`: the host opens it if
     /// the gadget may open its scheme. A tree that changed under the user
     /// holds it back as it holds the slots.
-    pub(super) fn open_view_link(
+    pub(in crate::windows::launcher) fn open_view_link(
         &mut self,
         session: SessionId,
         version: u64,
@@ -1655,7 +1694,7 @@ impl Launcher {
     /// The launcher paints the open view in `window`: a tree it did not
     /// paint before is reported, so the host drops the action tables of
     /// older ones.
-    pub(super) fn paint_view(&mut self, window: &Window) {
+    pub(in crate::windows::launcher) fn paint_view(&mut self, window: &Window) {
         let Some(open) = &mut self.view else {
             return;
         };
@@ -1673,7 +1712,7 @@ impl Launcher {
     }
 
     /// Whether the view shows as busy now.
-    pub(super) fn view_busy(&self, cx: &Context<Self>) -> bool {
+    pub(in crate::windows::launcher) fn view_busy(&self, cx: &Context<Self>) -> bool {
         let now = cx.background_executor().now();
         self.view
             .as_ref()

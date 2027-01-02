@@ -1284,7 +1284,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                     // frame that draws them; the busy delay is as long.
                     draw_frames(cx, handle, 1);
                     cx.advance_clock(
-                        super::view::BUSY_DELAY.max(torchsnap_ui::loading::LOADING_DELAY),
+                        super::gadget_view::BUSY_DELAY.max(torchsnap_ui::loading::LOADING_DELAY),
                     );
                 }
                 ViewScene::Error => {

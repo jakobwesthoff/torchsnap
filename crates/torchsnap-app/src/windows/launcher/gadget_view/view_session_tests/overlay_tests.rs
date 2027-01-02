@@ -4,12 +4,12 @@
 
 //! A view's overlay, and the gadget's kit dialog in it.
 
-use super::super::super::Launcher;
-use super::super::super::actions::DETAIL_OVERFLOW;
-use super::super::super::view_stack::{OpenOrigin, StackLevel};
 use super::super::*;
 use super::support::*;
 use crate::test_support::views::ViewCall;
+use crate::windows::launcher::Launcher;
+use crate::windows::launcher::actions::DETAIL_OVERFLOW;
+use crate::windows::launcher::gadget_view::stack::{OpenOrigin, StackLevel};
 use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use torchsnap_ui::overlay::modal::BEHIND_MODAL_HIDDEN_SELECTOR;

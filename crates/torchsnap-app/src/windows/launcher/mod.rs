@@ -68,7 +68,7 @@ mod components;
 mod confirm;
 mod escape;
 mod gadget_effects;
-mod inline_owner;
+mod gadget_view;
 #[cfg(test)]
 mod inline_tests;
 #[cfg(test)]
@@ -83,17 +83,13 @@ mod screenshots;
 pub mod session;
 pub mod slots;
 mod snow;
-mod view;
-mod view_excerpts;
-mod view_handler;
-mod view_stack;
 mod window;
 
 pub(crate) use actions::DETAIL_OVERFLOW;
 pub use actions::bindings;
 use actions::{LAUNCHER_CONTEXT, LEFT_RIGHT_TAKEN};
 pub use gadget_effects::apply as apply_gadget_effects;
-pub use view_stack::show_with_view;
+pub use gadget_view::stack::show_with_view;
 
 // =========================================================
 // Geometry
@@ -328,11 +324,11 @@ pub struct Launcher {
     inline: Option<ShownInline>,
     /// The gadget's view that shows in the result list's place, while the
     /// field starts with its prefix.
-    view: Option<view::OpenedView>,
+    view: Option<gadget_view::OpenedView>,
     /// How the result list came about: a typed search prefix or none.
     search_activation: escape::Activation,
     /// What Escape goes back to from a view an action or a view opened.
-    stack: Vec<view_stack::StackLevel>,
+    stack: Vec<gadget_view::stack::StackLevel>,
     /// The row to select when a Back's search brings it again.
     remembered_row: Option<EntryRef>,
     stop: Stop,
@@ -1165,7 +1161,7 @@ impl Launcher {
                         Address::Row { entry } => entry.gadget.clone(),
                         Address::Inline { owner, .. } => owner.clone(),
                     };
-                    let request = view_stack::RequestedView {
+                    let request = gadget_view::stack::RequestedView {
                         gadget,
                         view: ask.view,
                         argument: ask.argument,
@@ -1184,7 +1180,7 @@ impl Launcher {
                             }
                             this.open_requested_view(
                                 request,
-                                view_stack::OpenOrigin::Results,
+                                gadget_view::stack::OpenOrigin::Results,
                                 stamp,
                                 window,
                                 cx,

@@ -4,9 +4,9 @@
 
 //! Which stop has the focus and what the keys do there.
 
-use super::super::super::{CHANGE_DELAY, Launcher};
 use super::super::*;
 use super::support::*;
+use crate::windows::launcher::{CHANGE_DELAY, Launcher};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use torchsnap_gadget_ui::Effect;

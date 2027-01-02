@@ -4,11 +4,11 @@
 
 //! The confirmation of a destructive action.
 
-use super::super::super::escape::EscapeOutcome;
-use super::super::super::{CHANGE_DELAY, Launcher};
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::SessionId;
+use crate::windows::launcher::escape::EscapeOutcome;
+use crate::windows::launcher::{CHANGE_DELAY, Launcher};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use torchsnap_ui_kit::components::{ListEntry, Subtitle, list_entry};

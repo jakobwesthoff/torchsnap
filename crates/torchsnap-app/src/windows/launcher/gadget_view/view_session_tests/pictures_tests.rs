@@ -4,9 +4,9 @@
 
 //! Pictures of a view, and what its frames share.
 
-use super::super::super::Launcher;
 use super::super::*;
 use super::support::*;
+use crate::windows::launcher::Launcher;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::{Arc, Mutex};
 use torchsnap_ui_kit::Primitive;

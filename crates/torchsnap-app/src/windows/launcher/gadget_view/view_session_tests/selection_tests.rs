@@ -4,11 +4,11 @@
 
 //! Where a view's selection goes and when the view hears of it.
 
-use super::super::super::actions::LEFT_RIGHT_TAKEN;
-use super::super::super::{CHANGE_DELAY, Launcher};
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::SessionId;
+use crate::windows::launcher::actions::LEFT_RIGHT_TAKEN;
+use crate::windows::launcher::{CHANGE_DELAY, Launcher};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use std::time::Duration;

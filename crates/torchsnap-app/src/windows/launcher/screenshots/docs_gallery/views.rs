@@ -382,7 +382,8 @@ pub(super) fn write_waiting(scene: &ViewScene, name: &str) {
                         let now = cx.background_executor().now();
                         let open = launcher.view.as_mut().expect("the view is open");
                         open.tree = None;
-                        open.outstanding = super::super::super::view::Outstanding::opened(now);
+                        open.outstanding =
+                            super::super::super::gadget_view::Outstanding::opened(now);
                         cx.notify();
                     })
                     .expect("the window is open");
@@ -458,7 +459,7 @@ pub(super) fn capture_window(
             // gadget sends in answer, as a new tree. The launcher tells the
             // view once the selection rested for a moment.
             if !moves.is_empty() {
-                cx.advance_clock(super::super::super::view::SELECTION_DELAY);
+                cx.advance_clock(super::super::super::gadget_view::SELECTION_DELAY);
                 draw_frames(cx, handle, 1);
                 wait_for_tree(cx, handle, Some(before_moves));
             }
@@ -473,7 +474,7 @@ fn open_by_shortcut(
     gadget: &str,
     view: &str,
 ) {
-    use super::super::super::view_stack::{OpenOrigin, RequestedView};
+    use super::super::super::gadget_view::stack::{OpenOrigin, RequestedView};
     let stamp = torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 1,
         user_event_at: Instant::now(),

@@ -117,14 +117,16 @@ fn picture_icons_are_found_in_tree_order_with_their_side() {
 
 /// The renderer's owner of `view`'s tree, selected or not.
 fn owner(view: &InlineView, selected: bool) -> Rc<dyn torchsnap_ui::primitive::TreeOwner<String>> {
-    Rc::new(crate::windows::launcher::inline_owner::InlineOwner {
-        markdown: view.markdown.clone(),
-        images: Default::default(),
-        icons: Default::default(),
-        content_prefix: content_prefix(view).into(),
-        selected,
-        time_source: Arc::new(torchsnap_ui::text::time_format::SystemClock),
-    })
+    Rc::new(
+        crate::windows::launcher::gadget_view::inline_owner::InlineOwner {
+            markdown: view.markdown.clone(),
+            images: Default::default(),
+            icons: Default::default(),
+            content_prefix: content_prefix(view).into(),
+            selected,
+            time_source: Arc::new(torchsnap_ui::text::time_format::SystemClock),
+        },
+    )
 }
 
 #[gpui::test]

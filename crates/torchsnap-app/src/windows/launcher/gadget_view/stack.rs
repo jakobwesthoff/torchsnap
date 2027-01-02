@@ -21,19 +21,20 @@ use torchsnap_gadget_services::host_api::commands::types::ViewRequest;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui::text::editor_state::single_line;
 
-use super::escape::{self, Activation, EscapeMode, EscapeOutcome, EscapeState};
-use super::view::ViewOpening;
-use super::{Launcher, Stop, session};
+use super::ViewOpening;
+use crate::windows::launcher::escape::{self, Activation, EscapeMode, EscapeOutcome, EscapeState};
+
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
+use crate::windows::launcher::{Launcher, Stop, session};
 
 /// The most view levels the stack keeps below the view that shows. A
 /// fifth replaces the top one.
-pub(super) const MAX_STACK: usize = 4;
+pub(in crate::windows::launcher) const MAX_STACK: usize = 4;
 
 /// What a Back returns to.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) enum StackLevel {
+pub(in crate::windows::launcher) enum StackLevel {
     /// The result list an action opened a view from: its query, the row
     /// that was selected, by source and id, and how the list came about.
     Results {
@@ -59,7 +60,7 @@ pub(super) enum StackLevel {
 
 /// Where an `open-view` came from.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) enum OpenOrigin {
+pub(in crate::windows::launcher) enum OpenOrigin {
     /// An action of the result list or its inline.
     Results,
     /// An action or an effect of the view that shows.
@@ -70,11 +71,11 @@ pub(super) enum OpenOrigin {
 
 /// A view an `open-view` asks for.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct RequestedView {
-    pub(super) gadget: GadgetId,
-    pub(super) view: String,
-    pub(super) argument: Option<String>,
-    pub(super) query: String,
+pub(in crate::windows::launcher) struct RequestedView {
+    pub(in crate::windows::launcher) gadget: GadgetId,
+    pub(in crate::windows::launcher) view: String,
+    pub(in crate::windows::launcher) argument: Option<String>,
+    pub(in crate::windows::launcher) query: String,
 }
 
 /// Shows the launcher on the view of `gadget` that `request` names, as a
@@ -125,7 +126,12 @@ impl Launcher {
     /// [`single_line`] before, since the field changes any other text.
     /// The list such text shows counts as plain; a caller that restores a
     /// search prefix's list sets its activation after.
-    pub(super) fn write_field(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::windows::launcher) fn write_field(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.query = text.to_owned();
         self.search_activation = Activation::Plain;
         self.input
@@ -134,7 +140,7 @@ impl Launcher {
 
     /// Whether an overlay takes Escape: the host's confirmation, or the
     /// overlay of the view's tree.
-    pub(super) fn overlay_open(&self) -> bool {
+    pub(in crate::windows::launcher) fn overlay_open(&self) -> bool {
         self.confirm.is_some()
             || self
                 .view
@@ -176,7 +182,7 @@ impl Launcher {
 
     /// What Escape does now, with focus on a control of the card other
     /// than the field when `in_content`.
-    pub(super) fn escape_outcome(
+    pub(in crate::windows::launcher) fn escape_outcome(
         &self,
         in_content: bool,
         window: Option<&Window>,
@@ -197,7 +203,7 @@ impl Launcher {
     /// The footer's words for Escape. Under a view's overlay they name the
     /// button Escape answers as, such as a dialog's cancel button or, in a
     /// dialog without one, its confirm button.
-    pub(super) fn escape_hint(
+    pub(in crate::windows::launcher) fn escape_hint(
         &self,
         in_content: bool,
         window: Option<&Window>,
@@ -248,7 +254,11 @@ impl Launcher {
     }
 
     /// Escape.
-    pub(super) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::windows::launcher) fn escape(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let in_content = self.content_focused(window, cx);
         match self.escape_outcome(in_content, Some(&*window), cx) {
             EscapeOutcome::RestoreQuery => self.restore_query(window, cx),
@@ -303,7 +313,11 @@ impl Launcher {
 
     /// One level down the stack: the view that shows closes, and the level
     /// below shows again.
-    pub(super) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::windows::launcher) fn go_back(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.close_view(cx);
         match self.stack.pop() {
             Some(StackLevel::Results {
@@ -366,7 +380,7 @@ impl Launcher {
     /// A session ended without the launcher closing it: every level of the
     /// stack belongs to the same gadget, so all go, and the launcher shows
     /// the bottom level. `ended` is how the ended view came about.
-    pub(super) fn return_to_bottom(
+    pub(in crate::windows::launcher) fn return_to_bottom(
         &mut self,
         ended: Option<Activation>,
         window: &mut Window,
@@ -410,7 +424,7 @@ impl Launcher {
     /// Opens the view an `open-view` asked for. A view its gadget holds a
     /// prefix for opens as if the prefix and the query were typed, with
     /// the stack cleared; any other view stacks on what showed.
-    pub(super) fn open_requested_view(
+    pub(in crate::windows::launcher) fn open_requested_view(
         &mut self,
         request: RequestedView,
         origin: OpenOrigin,
@@ -519,7 +533,7 @@ impl Launcher {
 
     /// Selects the row remembered for a way back once its search brings it
     /// again.
-    pub(super) fn select_remembered_row(&mut self) {
+    pub(in crate::windows::launcher) fn select_remembered_row(&mut self) {
         let Some(remembered) = &self.remembered_row else {
             return;
         };

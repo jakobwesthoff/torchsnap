@@ -4,10 +4,6 @@
 
 //! The helpers and doubles that several modules of these tests share.
 
-use super::super::super::escape::EscapeOutcome;
-use super::super::super::session::LauncherServices;
-use super::super::super::view_stack::{OpenOrigin, RequestedView};
-use super::super::super::{CHANGE_DELAY, Launcher};
 use super::super::*;
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
@@ -17,7 +13,11 @@ use crate::ports::launcher::{
 use crate::test_support::hits;
 use crate::test_support::ids::gid;
 use crate::test_support::views::{ViewCall, ViewRecorder, ViewSession};
+use crate::windows::launcher::escape::EscapeOutcome;
+use crate::windows::launcher::gadget_view::stack::{OpenOrigin, RequestedView};
 use crate::windows::launcher::notice_bar;
+use crate::windows::launcher::session::LauncherServices;
+use crate::windows::launcher::{CHANGE_DELAY, Launcher};
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -214,7 +214,7 @@ pub(super) fn launcher_over(
     cx.update(|cx| {
         crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
-        let settings = super::super::super::tests::test_settings(cx);
+        let settings = crate::windows::launcher::tests::test_settings(cx);
         let services = LauncherServices::without_gadgets(port, launcher_session, settings, cx)
             .on_test_executor();
         cx.set_global(services);
@@ -809,7 +809,7 @@ pub(super) fn shown_launcher(
     cx.update(|cx| {
         crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
-        let settings = super::super::super::tests::test_settings(cx);
+        let settings = crate::windows::launcher::tests::test_settings(cx);
         let services =
             LauncherServices::without_gadgets(port.clone(), launcher_session, settings, cx)
                 .on_test_executor();
@@ -1370,7 +1370,7 @@ pub(super) fn has_scroll_hint(launcher: &Entity<Launcher>, cx: &mut VisualTestCo
 
 /// The greatest height of the view's area: a full page of result rows.
 pub(super) const FULL_AREA: f32 =
-    super::super::super::results::PAGE_SIZE as f32 * crate::components::ResultRow::HEIGHT;
+    crate::windows::launcher::results::PAGE_SIZE as f32 * crate::components::ResultRow::HEIGHT;
 
 pub(super) fn area_height(cx: &mut VisualTestContext) -> f32 {
     f32::from(

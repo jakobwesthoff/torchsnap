@@ -4,12 +4,12 @@
 
 //! Running a view's actions, and the dwell that holds them back.
 
-use super::super::super::view_stack::OpenOrigin;
-use super::super::super::{CHANGE_DELAY, CHANGED_NOTICE, Launcher};
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::SessionId;
 use crate::test_support::views::ViewCall;
+use crate::windows::launcher::gadget_view::stack::OpenOrigin;
+use crate::windows::launcher::{CHANGE_DELAY, CHANGED_NOTICE, Launcher};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use std::time::Duration;

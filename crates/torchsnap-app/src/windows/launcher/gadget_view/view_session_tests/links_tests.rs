@@ -4,11 +4,11 @@
 
 //! Links in a view's markdown.
 
-use super::super::super::{CHANGE_DELAY, CHANGED_NOTICE, Launcher};
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::SessionId;
 use crate::test_support::views::ViewCall;
+use crate::windows::launcher::{CHANGE_DELAY, CHANGED_NOTICE, Launcher};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use std::time::Duration;
@@ -323,11 +323,11 @@ fn a_focused_link_the_next_tree_drops_hands_focus_to_the_field(cx: &mut TestAppC
 #[test]
 fn a_long_host_is_cut_from_the_front() {
     assert_eq!(
-        super::super::super::elided_host("example.com"),
+        crate::windows::launcher::elided_host("example.com"),
         "example.com"
     );
     let long = format!("{}.example.com", "a".repeat(60));
-    let elided = super::super::super::elided_host(&long);
+    let elided = crate::windows::launcher::elided_host(&long);
     assert_eq!(elided.chars().count(), 40);
     assert!(elided.starts_with('…'));
     assert!(elided.ends_with(".example.com"));

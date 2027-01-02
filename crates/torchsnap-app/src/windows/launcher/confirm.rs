@@ -35,7 +35,7 @@ use torchsnap_ui_kit::tokens::Scale;
 use torchsnap_ui_kit::{Action, Icon, Primitive, Slot};
 
 use super::actions::{CONFIRM_CONTEXT, CONTENT_FOCUS};
-use super::view::node_at;
+use super::gadget_view::node_at;
 use super::{Launcher, Runnable, session};
 use crate::ports::launcher::SourcedEntry;
 use crate::views::activation::UserActivation;

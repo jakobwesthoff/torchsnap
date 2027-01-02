@@ -30,20 +30,20 @@ struct Asked {
 
 /// The excerpts asked of an open view's collections, by key path.
 #[derive(Debug, Default)]
-pub(super) struct CollectionAsks {
+pub(in crate::windows::launcher) struct CollectionAsks {
     asked: HashMap<String, Asked>,
 }
 
 impl CollectionAsks {
     /// A query changed: the host starts every collection at the top, and
     /// nothing asked before counts.
-    pub(super) fn clear(&mut self) {
+    pub(in crate::windows::launcher) fn clear(&mut self) {
         self.asked.clear();
     }
 
     /// A tree arrived: each collection's excerpt asked for is answered, and
     /// one that came with fewer items than asked is marked short.
-    pub(super) fn answered(&mut self, collections: &[CollectionEntry]) {
+    pub(in crate::windows::launcher) fn answered(&mut self, collections: &[CollectionEntry]) {
         for collection in collections {
             let Some(asked) = self.asked.get_mut(&collection.key_path) else {
                 continue;
@@ -66,7 +66,7 @@ impl CollectionAsks {
     /// The excerpts the visible items of the last frame need. `root` is the
     /// first segment of the renderer's paths, and `selected` gives the key
     /// selected in a collection, by its key path.
-    pub(super) fn asks(
+    pub(in crate::windows::launcher) fn asks(
         &mut self,
         collections: &[CollectionEntry],
         report: &FrameReport,
@@ -134,5 +134,5 @@ impl CollectionAsks {
 }
 
 #[cfg(test)]
-#[path = "view_excerpts_tests.rs"]
+#[path = "excerpts_tests.rs"]
 mod tests;

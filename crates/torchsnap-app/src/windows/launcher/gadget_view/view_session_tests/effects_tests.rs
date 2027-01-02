@@ -4,14 +4,14 @@
 
 //! What a view's effects do in the launcher.
 
-use super::super::super::Launcher;
-use super::super::super::escape::Activation;
-use super::super::super::view_stack::OpenOrigin;
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::SessionId;
 use crate::test_support::ids::gid;
 use crate::test_support::views::ViewCall;
+use crate::windows::launcher::Launcher;
+use crate::windows::launcher::escape::Activation;
+use crate::windows::launcher::gadget_view::stack::OpenOrigin;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use torchsnap_base::settings::keys::EscapeMode;
@@ -507,7 +507,7 @@ fn a_shortcuts_view_shows_the_launcher_on_it_with_its_argument_and_query(cx: &mu
     port.calls();
 
     cx.update(|cx| {
-        super::super::super::show_with_view(
+        crate::windows::launcher::show_with_view(
             gid("calculator"),
             torchsnap_gadget_ui::ViewRequest::named("entry")
                 .argument("h7")
@@ -550,7 +550,7 @@ fn a_close_at_a_shortcut_view_dismisses_only_with_the_latest_stamp(cx: &mut Test
     let mut window = VisualTestContext::from_window(handle.into(), cx);
     let launcher = handle.root(&mut window).expect("the root view");
     cx.update(|cx| {
-        super::super::super::show_with_view(
+        crate::windows::launcher::show_with_view(
             gid("calculator"),
             torchsnap_gadget_ui::ViewRequest::named("entry"),
             cx,

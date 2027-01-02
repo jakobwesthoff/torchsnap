@@ -4,9 +4,9 @@
 
 //! The view's height and the footer.
 
-use super::super::super::{CHANGE_DELAY, Launcher};
 use super::super::*;
 use super::support::*;
+use crate::windows::launcher::{CHANGE_DELAY, Launcher};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use torchsnap_ui_kit::Actions;
@@ -159,7 +159,7 @@ fn the_escape_hint_of_a_view_runs_cancel_when_clicked(cx: &mut TestAppContext) {
     assert_eq!(
         escape.action,
         Some(torchsnap_ui::layout::HintAction::new(
-            super::super::super::actions::Cancel
+            crate::windows::launcher::actions::Cancel
         ))
     );
 }
@@ -177,7 +177,7 @@ fn the_scroll_hint_of_a_view_runs_scroll_down_when_clicked(cx: &mut TestAppConte
     assert_eq!(
         scroll.action,
         Some(torchsnap_ui::layout::HintAction::new(
-            super::super::super::actions::ScrollDetail(true)
+            crate::windows::launcher::actions::ScrollDetail(true)
         ))
     );
 }

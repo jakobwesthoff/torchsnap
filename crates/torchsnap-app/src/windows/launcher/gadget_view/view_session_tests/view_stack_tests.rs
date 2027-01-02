@@ -4,13 +4,15 @@
 
 //! Escape and the way back through the stack of views.
 
-use super::super::super::Launcher;
-use super::super::super::escape::{Activation, EscapeOutcome};
-use super::super::super::view_stack::{MAX_STACK, OpenOrigin, RequestedView, StackLevel};
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::{SessionId, UpdateEntry};
 use crate::test_support::views::ViewCall;
+use crate::windows::launcher::Launcher;
+use crate::windows::launcher::escape::{Activation, EscapeOutcome};
+use crate::windows::launcher::gadget_view::stack::{
+    MAX_STACK, OpenOrigin, RequestedView, StackLevel,
+};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use torchsnap_base::settings::keys::EscapeMode;

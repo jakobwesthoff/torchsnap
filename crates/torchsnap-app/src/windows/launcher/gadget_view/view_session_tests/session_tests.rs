@@ -4,11 +4,11 @@
 
 //! When a view's session opens, is fed, shows as busy, fails and ends.
 
-use super::super::super::Launcher;
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::SessionId;
 use crate::test_support::views::ViewCall;
+use crate::windows::launcher::Launcher;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -537,7 +537,7 @@ fn the_fading_launcher_keeps_its_card_and_view_and_closes_the_session_once_when_
     );
 
     cx.executor()
-        .advance_clock(super::super::super::window::FADE_OUT_DURATION * 2);
+        .advance_clock(crate::windows::launcher::window::FADE_OUT_DURATION * 2);
     cx.run_until_parked();
     assert_eq!(port.calls(), [ViewCall::Close(session(1))]);
 }
@@ -563,7 +563,7 @@ fn a_show_during_the_fade_closes_the_views_session_once_before_the_new_window_op
 
     // The removed window's release finds no view left to close.
     cx.executor()
-        .advance_clock(super::super::super::window::FADE_OUT_DURATION * 2);
+        .advance_clock(crate::windows::launcher::window::FADE_OUT_DURATION * 2);
     cx.run_until_parked();
     assert_eq!(closes_of(&port.calls()), 0);
 }
@@ -577,7 +577,7 @@ fn a_dismissed_view_opens_again_on_the_next_show(cx: &mut TestAppContext) {
 
     cx.update(session::dismiss);
     cx.executor()
-        .advance_clock(super::super::super::window::FADE_OUT_DURATION * 2);
+        .advance_clock(crate::windows::launcher::window::FADE_OUT_DURATION * 2);
     cx.run_until_parked();
     cx.update(session::show);
     cx.run_until_parked();
@@ -607,7 +607,7 @@ fn a_view_hidden_past_the_fade_opens_again_with_the_kept_query(cx: &mut TestAppC
 
     cx.update(session::hide);
     cx.executor()
-        .advance_clock(super::super::super::window::FADE_OUT_DURATION * 2);
+        .advance_clock(crate::windows::launcher::window::FADE_OUT_DURATION * 2);
     cx.run_until_parked();
     assert!(port.calls().contains(&ViewCall::Close(session(1))));
     cx.update(session::show);
