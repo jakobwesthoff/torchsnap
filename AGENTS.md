@@ -56,6 +56,10 @@
 - The crates of the root workspace keep their direction (ADR 0033, 0086):
   `crates/torchsnap-architecture/` checks which crate may
   depend on which and which modules of the app may name which.
+- `mod.rs` and the `lib.rs` of a library crate hold docs, `mod` and `use`
+  lines and what several files of the folder share. Code that does the
+  work of the module gets a file with a telling name.
+  `docs/development.md`, "What belongs in `mod.rs`", has the details.
 - `docs/development.md` lists the lints, the environment variables, how
   to add a dependency or a runtime file, the platform and bridge
   patterns, the visual and control tests and the accessibility rules.

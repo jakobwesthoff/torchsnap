@@ -277,6 +277,38 @@ such as GPUI and wasmtime runs fast enough. In test builds,
 in less than half the time that way. They also run slower, so you gain
 the most when you run only the few tests you need.
 
+## What belongs in `mod.rs`
+
+When you open a folder of the code, its `mod.rs` should tell you what's in
+it. It holds the docs of the module, its `mod` and `use` lines, and what
+several files of the folder share, such as a type, a constant or a small
+helper. A function that only puts the parts together can stay there too.
+`linux::build`, for example, picks the implementation of each Linux
+service.
+
+Code that does the work of the module gets a file of its own, named after
+what it does. You then find it by its name in a search or an editor tab,
+and don't have to tell ten files called `mod.rs` apart. A folder that finds
+gadgets and loads them looks like this:
+
+```text
+loading/
+  mod.rs         docs, `mod` and `use` lines
+  discovery.rs   finds the gadgets on disk
+  loader.rs      loads them
+```
+
+`mod.rs` re-exports what the rest of the crate uses, so callers don't need
+to know which file holds it. The `lib.rs` of a library crate works the same
+way. A gadget can keep its own code in `lib.rs`, as most gadgets are small
+and that's where you look first.
+
+Please use your judgement here, as it's about finding your way around and
+not about counting lines. When a type is the centre of its folder and the
+files around it work on it, it can stay in `mod.rs`. `DesktopEntries` in
+`linux/entries` is such a type. And a module that is a single file plus its
+tests needs no folder at all, as the next section shows.
+
 ## Where the tests of a module live
 
 We keep tests out of the production files. When you write the first test
