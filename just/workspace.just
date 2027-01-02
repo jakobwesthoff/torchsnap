@@ -70,6 +70,12 @@ test-unit crate *args:
     set -euo pipefail
     crate="$1"
     shift
+    # The unit tests include screenshot tests. Their Linux references are
+    # drawn with lavapipe, which `tools/nextest` selects the same way.
+    if [[ "$(uname -s)" == Linux ]]; then
+        export VK_LOADER_DRIVERS_SELECT="${VK_LOADER_DRIVERS_SELECT-*lvp*}"
+        export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE-1}"
+    fi
     cargo test -p "$crate" --lib "$@"
 
 # Lint the root workspace (clippy in debug and release, the colour-literal scan, the test-support check, then rustdoc)

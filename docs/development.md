@@ -1354,8 +1354,8 @@ On Linux the tests always draw with lavapipe, Mesa's software Vulkan
 driver, whatever GPU your machine has. GPUs round colours a little
 differently, while lavapipe draws the same pixels everywhere. Install it
 with your distribution's Mesa Vulkan package, `mesa-vulkan-drivers` on
-Fedora, Debian and Ubuntu. `tools/nextest` selects it, so run the tests
-through the `just` recipes.
+Fedora, Debian and Ubuntu. `tools/nextest` and `just test-unit` select it,
+so run the tests through the `just` recipes.
 
 Two things set these tests apart from other UI tests:
 

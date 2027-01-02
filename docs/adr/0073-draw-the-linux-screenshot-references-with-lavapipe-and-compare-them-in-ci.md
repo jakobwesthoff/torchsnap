@@ -27,4 +27,4 @@ The Linux job is the general layout check. The detailed comparison with the macO
 
 - A change that alters a picture turns CI red until its Linux references are updated.
 - The tests need lavapipe installed on a Linux machine, also one with a GPU.
-- A test started without `tools/nextest`, such as by `just test-unit`, draws with the machine's GPU and can differ from its reference by a few steps.
+- A test started with plain `cargo test` draws with the machine's GPU and can differ from its reference by a few steps. `just test-unit` sets the two variables itself, as it runs without `tools/nextest`.
