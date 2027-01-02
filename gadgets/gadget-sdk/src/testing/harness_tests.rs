@@ -443,7 +443,7 @@ fn a_gadget_that_never_stops_waking_itself_fails_the_test() {
 #[should_panic(
     expected = "the gadget asked for the `fail` effect at the task message without a stamp entry point"
 )]
-fn a_message_a_sleep_ends_cannot_fail_because_the_host_drops_it() {
+fn a_message_a_sleep_ends_may_not_ask_for_fail_as_the_host_drops_it() {
     let mut gadget = started();
     send(&mut gadget, Msg::NapThenSay);
 
@@ -451,7 +451,7 @@ fn a_message_a_sleep_ends_cannot_fail_because_the_host_drops_it() {
 }
 
 #[test]
-fn a_task_of_a_settings_action_may_fail() {
+fn a_task_of_a_settings_action_may_ask_for_fail() {
     let mut gadget = started();
 
     let cmd = update(&mut gadget, GadgetEvent::SettingsAction("go".to_owned()));
