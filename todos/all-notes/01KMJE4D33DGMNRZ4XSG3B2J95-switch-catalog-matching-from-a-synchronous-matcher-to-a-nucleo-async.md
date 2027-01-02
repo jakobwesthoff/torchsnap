@@ -15,7 +15,7 @@ hundreds or thousands of entries (app launcher, contacts, emoji).
 ## Where the matching happens
 
 `GadgetHost::search_catalogs_static` in
-`crates/torchsnap-gadget-host/src/lib.rs` builds one `Matcher` per
+`crates/torchsnap-gadget-host/src/search/catalogs.rs` builds one `Matcher` per
 search, calls `entries()` on every catalog gadget and scores every entry
 against the query. The App Launcher gadget publishes every installed
 application as its catalog, so the largest catalog is already the kind this

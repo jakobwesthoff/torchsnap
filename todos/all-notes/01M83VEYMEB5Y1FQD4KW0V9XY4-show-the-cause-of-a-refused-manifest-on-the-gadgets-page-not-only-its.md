@@ -8,7 +8,7 @@ tags: [gpui-rewrite, ux, error-handling]
 ---
 # Show the cause of a refused manifest on the Gadgets page, not only its first line
 
-`LoadFailure::reason` (`crates/torchsnap-gadget-host/src/lib.rs`) gives the Gadgets page one line, and `torchsnap_gadget_manifest::chain::refusal_line` keeps only the first line of the error chain. For a TOML parse error that line says where, not why.
+`LoadFailure::reason` (`crates/torchsnap-gadget-host/src/loading/loader.rs`) gives the Gadgets page one line, and `torchsnap_gadget_manifest::chain::refusal_line` keeps only the first line of the error chain. For a TOML parse error that line says where, not why.
 
 ## Problem
 

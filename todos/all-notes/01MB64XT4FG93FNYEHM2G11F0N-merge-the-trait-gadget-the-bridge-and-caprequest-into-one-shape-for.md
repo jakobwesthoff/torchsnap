@@ -27,7 +27,7 @@ The host still talks to a gadget through shapes that were made for two kinds of 
 manifest  ->  Vec<CapRequest>  ->  ProvisionedCaps
 ```
 
-One function in the bridge writes the list from the manifest, and `build_provisioned_caps` in `crates/torchsnap-gadget-host/src/lib.rs` reads it. A native gadget had no manifest and wrote the list itself. `Settings` and `Frecency` are pushed for every gadget, yet their fields in `ProvisionedCaps` are an `Option`.
+One function in the bridge writes the list from the manifest, and `build_provisioned_caps` in `crates/torchsnap-gadget-host/src/capabilities.rs` reads it. A native gadget had no manifest and wrote the list itself. `Settings` and `Frecency` are pushed for every gadget, yet their fields in `ProvisionedCaps` are an `Option`.
 
 ## What the analyses said
 

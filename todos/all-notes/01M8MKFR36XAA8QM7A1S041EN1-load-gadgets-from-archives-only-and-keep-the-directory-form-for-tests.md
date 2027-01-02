@@ -13,8 +13,8 @@ A gadget can be loaded from a `.torchsnap` archive or from a plain directory wit
 ## Finding
 
 - `crates/torchsnap-gadget-services/src/gadget_source/source.rs`: `DirectorySource` with `resolve_inside_root` and `existing_inside_root` (the symlink-target guard through `path_safety::existing_under_root`, whose only production user this is), `open_regular_file`, `read_directory_file` and the error mapping for files that are no regular file or not downloaded.
-- `crates/torchsnap-gadget-host/src/discovery.rs`, `scan_gadget_entries`: lists archives and directories and keeps one form per name: in the System and User roots `foo.torchsnap` shadows `foo/`, in the Dev root `foo/` shadows `foo.torchsnap` (since 2026-12-15, so a debug build loads what the last `just build-gadget` wrote). The module doc calls the directories in the user root "optional directory-form gadgets for development".
-- `crates/torchsnap-gadget-host/src/gadget_loader.rs` picks the source "by directory-ness".
+- `crates/torchsnap-gadget-host/src/loading/discovery.rs`, `scan_gadget_entries`: lists archives and directories and keeps one form per name: in the System and User roots `foo.torchsnap` shadows `foo/`, in the Dev root `foo/` shadows `foo.torchsnap` (since 2026-12-15, so a debug build loads what the last `just build-gadget` wrote). The module doc calls the directories in the user root "optional directory-form gadgets for development".
+- `crates/torchsnap-gadget-host/src/loading/loader.rs` picks the source "by directory-ness".
 - `crates/torchsnap-install/src/lib.rs` (module doc, uninstall step 2) removes "any archive installed since and the directory form".
 - Two open todos are about this reader alone: `01KWFZ4KKAQ7SPWNM2NCKET1G1-directorysource-reads-residual-check-then-read-race-and-per-read-root.md` (a race between the guard and the read, and a canonicalization per read) and `01KWFZ4KKAQ7SPWNM2NCKET1FY-system-gadget-root-shadows-dev-root-in-a-debug-binary-that-has-a.md`.
 - In the repository's own `gadgets/` directory (the Dev root of a debug build), every gadget has both forms, for example `gadgets/app-torchsnap-calculator/` and `gadgets/app-torchsnap-calculator.torchsnap`. Since 2026-12-15 the directory is the one that loads there.
@@ -26,7 +26,7 @@ The case served in production: a developer who puts an unpacked gadget into a ga
 
 ## Proposal
 
-Discovery lists `.torchsnap` files only. `gadget_loader` opens `ArchiveSource` only. Uninstall removes the archive only. `DirectorySource` moves behind the crate's `test-support` feature (or into the test helpers) as a plain reader of a trusted directory, without the symlink guard; `existing_under_root` goes if nothing else needs it. The two todos named above close.
+Discovery lists `.torchsnap` files only. `load_gadgets` opens `ArchiveSource` only. Uninstall removes the archive only. `DirectorySource` moves behind the crate's `test-support` feature (or into the test helpers) as a plain reader of a trusted directory, without the symlink guard; `existing_under_root` goes if nothing else needs it. The two todos named above close.
 
 Alternative: keep the directory form in the Dev root of debug builds only (trusted, `cfg(debug_assertions)`), and never in the System or User root. That keeps the unpacked workflow for the repository's own gadgets and still removes the untrusted case.
 
@@ -34,7 +34,7 @@ What would be lost: loading an unpacked gadget from the user's gadgets folder. A
 
 ## Effort and risk
 
-Small to medium. `discovery.rs`, `source.rs`, `gadget_loader.rs`, the install crate's uninstall, the developer guide, and the tests that reach `DirectorySource` through the production path (they keep working through the test-support feature). `just start` must build the archives before it runs, which the staging recipes already do.
+Small to medium. `loading/discovery.rs`, `source.rs`, `loading/loader.rs`, the install crate's uninstall, the developer guide, and the tests that reach `DirectorySource` through the production path (they keep working through the test-support feature). `just start` must build the archives before it runs, which the staging recipes already do.
 
 ## To assess
 

@@ -47,7 +47,7 @@ host.queue_setting_change(key, value);  // path 2
 ## Coalescing on the gadget's lane
 
 Each gadget slot's `CoalescingDispatcher<SlotChange>` carries three
-kinds of change (`SlotChange` in `crates/torchsnap-gadget-host/src/lib.rs`):
+kinds of change (`SlotChange` in `crates/torchsnap-gadget-host/src/lifecycle/slot.rs`):
 the first `Start`, the host-managed `enabled.<id>` switch and the
 gadget's own `Setting(key)`. A WASM gadget's
 `setting_changed` does not call the guest: `WasmGadgetBridge`
@@ -87,5 +87,5 @@ becomes unnecessary.
 
 - `crates/torchsnap-base/src/settings/notifier.rs`
 - `crates/torchsnap-base/src/settings/coalescing_dispatcher.rs`
-- `crates/torchsnap-gadget-host/src/settings_dispatch.rs` (the routing)
-- `crates/torchsnap-gadget-host/src/lib.rs` (`GadgetHost::queue_setting_change`, the settings dispatch path)
+- `crates/torchsnap-gadget-host/src/settings_dispatch.rs` (the routing and
+  `GadgetHost::queue_setting_change`)

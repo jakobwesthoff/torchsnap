@@ -31,7 +31,7 @@ Settings, so a clash between two gadgets is something the user resolves.
   not claim a prefix that starts with a bundled one (`check_against_bundled`);
   it is refused after its start and torn down (ADR 0047).
 - Two running gadgets with the same prefix: `prefix_owners`
-  (`crates/torchsnap-gadget-host/src/lib.rs`) gives it to a bundled gadget,
+  (`crates/torchsnap-gadget-host/src/search/prefixes.rs`) gives it to a bundled gadget,
   then to the one that started first (ADR 0044, "Prefixes"). The loser keeps
   its other prefixes.
 - `claimed_prefixes` reads only the gadget's search prefixes and its views;

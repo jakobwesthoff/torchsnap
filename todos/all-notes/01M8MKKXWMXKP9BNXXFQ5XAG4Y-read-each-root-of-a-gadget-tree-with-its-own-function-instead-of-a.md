@@ -18,7 +18,7 @@ The host reads a gadget's tree through `FromWire::from_wire(tree, root, caps)`, 
 - `impl FromWire for Primitive<String>` (line 92): `Root::Inline` returns `WrongRoot` ("an inline view reads as an inline tree, with its key and title").
 - `impl FromWire for InlineTree<String>` (line 112): any root but `Inline` returns `WrongRoot` ("an inline tree is the root of an inline view only").
 - `RefusalKind::WrongRoot` (`report.rs:101`), one test for it in `primitive_check_tests.rs`.
-- All callers pass a constant root that matches the type: `crates/torchsnap-gadget-runtime/src/ui_tree.rs:186, 290`, `crates/torchsnap-gadget-host/src/lib.rs:2643`, `crates/torchsnap-gadget-runtime/src/test_trees.rs:113`, `gadgets/gadget-sdk/src/testing/session.rs:521`, `answer.rs:71, 113` (2026-12-05). Every caller also passes `&Caps::HOST`, the only value `Caps` has (its doc: "the only value is `Caps::HOST`").
+- All callers pass a constant root that matches the type: `crates/torchsnap-gadget-runtime/src/ui_tree.rs:186, 290`, `crates/torchsnap-gadget-host/src/settings_page.rs` (`stats`), `crates/torchsnap-gadget-runtime/src/test_trees.rs:113`, `gadgets/gadget-sdk/src/testing/session.rs:521`, `answer.rs:71, 113` (2026-12-05). Every caller also passes `&Caps::HOST`, the only value `Caps` has (its doc: "the only value is `Caps::HOST`").
 
 ## Why it is worth less than it costs
 

@@ -15,7 +15,7 @@ That particular stall is gone: no host import blocks a gadget's call on the netw
 
 Read on 2026-12-26, not measured:
 
-- `GadgetHost::search` (`crates/torchsnap-gadget-host/src/lib.rs`) sends the catalog batch before it starts any query gadget. `search_catalogs_static` matches the entries every gadget already published and calls no guest, so a gadget that holds its lock does not slow it down.
+- `GadgetHost::run_search` (`crates/torchsnap-gadget-host/src/search/run.rs`) sends the catalog batch before it starts any query gadget. `search_catalogs_static` matches the entries every gadget already published and calls no guest, so a gadget that holds its lock does not slow it down.
 - Every query gadget then runs as its own `spawn_blocking` task of a `JoinSet`, and its results go to the `ResultSink` as its task ends. Only two messages wait for more than one gadget: the definitive word that no inline view comes waits for the gadgets that may offer one (`finish_inline`), and `SearchMessage::Done` waits for all.
 - The launcher merges each batch as it arrives (`apply_message` in `crates/torchsnap-app/src/windows/launcher/mod.rs`, `apply_batch` in `results.rs`), with no gate on completion.
 

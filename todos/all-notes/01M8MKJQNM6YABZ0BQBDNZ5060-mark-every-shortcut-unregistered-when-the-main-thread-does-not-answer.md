@@ -12,9 +12,9 @@ The gadget host registers global shortcuts through `ShellServices::register_shor
 
 ## Finding
 
-- `crates/torchsnap-gadget-host/src/lib.rs`: the field `last_registered: Mutex<BTreeMap<String, Shortcut>>` (line 976), written on every answered registration (around 1876); `keep_unchanged_shortcut_problems` (line 1915, called at 1891); `enum Registration { Answered, Unanswered }` (line 1008); the `retry_pending`/`is_retry` loop in `run_shortcut_reactor` (from line 1025).
+- `crates/torchsnap-gadget-host/src/`: the field `last_registered: Mutex<BTreeMap<String, Shortcut>>` of `GadgetHost` (`gadget_host.rs`). In `shortcuts.rs`, it is written on every answered registration; there too are `keep_unchanged_shortcut_problems`, `enum Registration { Answered, Unanswered }` and the `retry_pending`/`is_retry` loop in `run_shortcut_reactor`.
 - The only source of `Err`: `crates/torchsnap-app/src/adapters/host_services.rs` (the `ask` at line 266), `main_thread.ask` with `ASK_TIMEOUT` (`crates/torchsnap-app/src/bridge/main_thread.rs:27`), so a main thread that is blocked for 2 s or gone at shutdown.
-- Tests: in `host_services_tests/shortcuts_tests.rs`.
+- Tests: in `crates/torchsnap-gadget-host/src/shortcuts_tests.rs`.
 
 ## Why it is worth less than it costs
 
@@ -30,7 +30,7 @@ What is lost: an unchanged key briefly shows "may not be registered" after a han
 
 ## Effort and risk
 
-Small. Check the reactor tests in `host_services_tests/shortcuts_tests.rs` that pin the carry-over; no WIT or docs change beyond the ADR that describes the reactor, if one does (search ADR 0044 (run a gadget's calls on a lane) and `docs/gadget-host.md`, "Global shortcuts", whose last paragraph describes the unanswered case).
+Small. Check the reactor tests in `crates/torchsnap-gadget-host/src/shortcuts_tests.rs` that pin the carry-over; no WIT or docs change beyond the ADR that describes the reactor, if one does (search ADR 0044 (run a gadget's calls on a lane) and `docs/gadget-host.md`, "Global shortcuts", whose last paragraph describes the unanswered case).
 
 ## To assess
 
@@ -39,4 +39,4 @@ Small. Check the reactor tests in `host_services_tests/shortcuts_tests.rs` that 
 ## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small. Keep the one retry.
-- Holds; the only `Err` source is the 2 s `main_thread.ask`. The tests are in `crates/torchsnap-gadget-host/src/host_services_tests/shortcuts_tests.rs` (not the app's adapter file of the same name).
+- Holds; the only `Err` source is the 2 s `main_thread.ask`. The tests are in `crates/torchsnap-gadget-host/src/shortcuts_tests.rs` (not the app's adapter file of the same name).

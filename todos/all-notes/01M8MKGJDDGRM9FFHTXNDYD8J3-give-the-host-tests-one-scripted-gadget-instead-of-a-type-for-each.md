@@ -12,9 +12,9 @@ The tests of the gadget host and of the app's adapters implement the `Gadget` tr
 
 ## Finding
 
-The types are listed by `rg 'impl .*Gadget for' crates/torchsnap-gadget-host crates/torchsnap-app` (2026-12-31). Most are in `crates/torchsnap-gadget-host/src/host_services_tests/`, beside `MockGadget` and `RecordingGadget` in `tests.rs` and the gadgets of the app's adapter tests.
+The types are listed by `rg 'impl .*Gadget for' crates/torchsnap-gadget-host crates/torchsnap-app` (2026-12-31). Most are in the tests of `crates/torchsnap-gadget-host/src/` and its `test_support/`, which also holds `MockGadget` and `RecordingGadget`, and among the gadgets of the app's adapter tests.
 
-`ScriptedGadget` (`inline_tests.rs`) shows where this wants to go: it already holds an id, a queue of answers, a record of what ran, the crash hook and a search gate. `RefreshGadget` and `GatedStart` repeat its gate, `register_crasher` keeps a crash hook as it does, and `OrderRecorder` and `StampGadget` repeat its record.
+`ScriptedGadget` (`search/inline_view_tests.rs`) shows where this wants to go: it already holds an id, a queue of answers, a record of what ran, the crash hook and a search gate. `RefreshGadget` and `GatedStart` repeat its gate, `register_crasher` keeps a crash hook as it does, and `OrderRecorder` and `StampGadget` repeat its record.
 
 ## What the many types cost
 
@@ -22,13 +22,13 @@ Each type was the shortest way to the next test at the time. The price is that a
 
 ## Proposal
 
-One `ScriptedGadget` behind the `test-support` feature of `torchsnap-gadget-services` (module `host_api`), where `host_testing.rs` already lives: builder calls for the id, the prefixes, the answers per query, a gate on start or on search, a failure or crash at a named step, and a record of every call with its arguments (query, order, stamp). These types become constructor calls. A type stays where it carries real logic of its own, which `SettingsPageGadget` (`views_tests.rs`) may.
+One `ScriptedGadget` behind the `test-support` feature of `torchsnap-gadget-services` (module `host_api`), where `host_testing.rs` already lives: builder calls for the id, the prefixes, the answers per query, a gate on start or on search, a failure or crash at a named step, and a record of every call with its arguments (query, order, stamp). These types become constructor calls. A type stays where it carries real logic of its own, which `SettingsPageGadget` (`settings_page_tests.rs`) may.
 
 What would be lost: nothing in coverage.
 
 ## Effort and risk
 
-Medium, mechanical, test code only. `host_services_tests/` first, since it holds most of them. The launcher port todo `01M8MJYPJG7TX3RC12X34V00ZQ` is the same change one layer up; doing both gives the app's adapter tests one fake on each side.
+Medium, mechanical, test code only. The gadget host first, since it holds most of them. The launcher port todo `01M8MJYPJG7TX3RC12X34V00ZQ` is the same change one layer up; doing both gives the app's adapter tests one fake on each side.
 
 ## To assess
 

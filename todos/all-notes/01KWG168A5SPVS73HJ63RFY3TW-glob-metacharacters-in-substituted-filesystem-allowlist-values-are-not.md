@@ -82,7 +82,7 @@ variable to reference, never the value:
   `crates/torchsnap-base/src/app_dirs.rs`, handed to `GadgetHost` by
   `crates/torchsnap-app/src/adapters/core.rs`), which is pure OS/user state.
 - `${gadget-data}` = `app_data_dir.join("gadget-home").join(gadget_id)`
-  (`GadgetHost` in `crates/torchsnap-gadget-host/src/lib.rs`), where `gadget_id` is the validated manifest
+  (`gadget_home_dir` in `crates/torchsnap-base/src/app_dirs.rs`), where `gadget_id` is the validated manifest
   `GadgetId`: non-empty, lowercase ASCII alphanumeric plus hyphen, no
   leading/trailing hyphen (`validate_gadget_id` in `gadgets/gadget-manifest/src/lib.rs`). No
   metacharacters are possible.

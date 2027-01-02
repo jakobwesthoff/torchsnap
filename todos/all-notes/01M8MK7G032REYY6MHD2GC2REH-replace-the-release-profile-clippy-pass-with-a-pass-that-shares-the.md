@@ -16,7 +16,7 @@ tags: [gpui-rewrite, review-finding, testing, tooling, performance]
 - `docs/development.md` ("Lints") says the release pass "catches code under `cfg(debug_assertions)` and imports only one of the two profiles uses". The pass also lints the libraries without the test features that `--all-targets` turns on.
 - The sites today (`rg debug_assertions crates gadgets`):
   - `crates/torchsnap-platform/src/resources.rs`: two definitions of `checkout_root()`, the release one returns `None`.
-  - `crates/torchsnap-gadget-host/src/discovery.rs`: a block that adds the repository's `gadgets/` as a source root.
+  - `crates/torchsnap-gadget-host/src/loading/discovery.rs`: a block that adds the repository's `gadgets/` as a source root.
   - `crates/torchsnap-platform/src/resources_tests.rs`: `#[cfg(not(debug_assertions))] #[test] fn a_release_build_has_no_checkout_place`. No recipe runs tests in the release profile, so this test never runs.
   - Every other use is already `cfg!(debug_assertions)` as an expression (`torchsnap-app/src/log.rs`, `file_log.rs`, `torchsnap-base/src/console/collector.rs`), which compiles both sides in both profiles.
 - The gate-savings todo `01M8AF42Z9NQCB0A08BPD0290C` records the workaround (skip the pass by the diff) for the gate scripts on Linux and on macOS, each with its own rule to maintain.
@@ -47,4 +47,4 @@ Small. Two code sites (product code, behaviour unchanged), one recipe, one docs 
 ## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds. `discovery.rs:72` uses `env!("CARGO_MANIFEST_DIR")`; with `cfg!` the string stays until the optimiser drops it, the same as `resources.rs`. Keep the attribute on `resources.rs` if the path guarantee should not rest on the optimiser, as the todo offers; `verify-bundle --check-paths` guards the release either way.
+- Holds. `loading/discovery.rs` uses `env!("CARGO_MANIFEST_DIR")`; with `cfg!` the string stays until the optimiser drops it, the same as `resources.rs`. Keep the attribute on `resources.rs` if the path guarantee should not rest on the optimiser, as the todo offers; `verify-bundle --check-paths` guards the release either way.

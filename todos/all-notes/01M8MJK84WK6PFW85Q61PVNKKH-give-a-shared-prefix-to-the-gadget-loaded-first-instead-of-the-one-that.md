@@ -12,9 +12,9 @@ When two running gadgets claim the same prefix and neither ships with the app, t
 
 ## Finding
 
-- `crates/torchsnap-gadget-host/src/lib.rs`: `static NEXT_START` (around line 468), `GadgetSlot::start_order` and `GadgetSlot::launch_rank` (around 516-522), `GadgetSlot::note_start` (646-663, the rank half of it), `GadgetSlot::reserve_launch_rank` (703-706), its call in `start_gadgets` (around 1728), and the `rank` closure of `prefix_owners` (around 2992-3000), which already falls back to slot `index` as the third key.
+- `crates/torchsnap-gadget-host/src/lifecycle/slot.rs`: `static NEXT_START`, `GadgetSlot::start_order` and `GadgetSlot::launch_rank`, `GadgetSlot::note_start` (the rank half of it) and `GadgetSlot::reserve_launch_rank`. Its call is in `start_gadgets` (`gadget_host.rs`), and the `rank` closure of `prefix_owners` (`search/prefixes.rs`) already falls back to slot `index` as the third key.
 - Documented as a rule in ADR 0044 (run a gadget's calls on a lane), "Prefixes": "a bundled gadget owns it, else the one that started first ... At launch gadgets rank by the order the loader listed them, and a gadget turned on later ranks after every running one"), https://docs.torchsnap.app/development/search/#prefix-routing, `docs/gadget-host.md` ("Where a query goes") and the doc comment of `PrefixClaim::lost_to` in `crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs`.
-- Tests that pin the start order: `of_two_user_gadgets_the_one_that_started_first_keeps_the_prefix` (`tests.rs`), `at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_first`, `a_listed_development_gadget_keeps_its_prefix_against_a_user_gadget_that_started_first`, `an_unlisted_development_gadget_loses_a_prefix_to_the_gadget_that_started_first` (`host_services_tests/lifecycle_tests.rs`).
+- Tests that pin the start order: `of_two_user_gadgets_the_one_that_started_first_keeps_the_prefix` (`search/prefixes_tests.rs`), `at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_first`, `a_listed_development_gadget_keeps_its_prefix_against_a_user_gadget_that_started_first`, `an_unlisted_development_gadget_loses_a_prefix_to_the_gadget_that_started_first` (`gadget_host_tests.rs`).
 
 ## Why it is worth less than it costs
 
@@ -38,11 +38,11 @@ Small. Check the prefix tests in `crates/torchsnap-gadget-host`, the Settings pr
 
 - Is "the one that started first" a rule wanted for users, or only the way it happened to be built?
 - Fixed rank by loader order, or refuse the clash at install?
-- Is the loader's order stable enough to be a rule (alphabetical by id, bundled first)? Check the loader in `crates/torchsnap-gadget-host/src/gadget_loader.rs` or the app's gadget loading.
+- Is the loader's order stable enough to be a rule (alphabetical by id, bundled first)? Check the loader in `crates/torchsnap-gadget-host/src/loading/loader.rs` or the app's gadget loading.
 
 ## Assessment (2026-11-30)
 
 - Verdict: do. Effort: small. Rule change, but for a case with no third-party gadget yet; Settings shows the owner either way.
-- Holds. More tests touch `start_order` than the four named (`tests.rs` around 591, 741, 831 and `host_services_tests/lifecycle_tests.rs`); they change too.
+- Holds. More tests touch `start_order` than the four named (in `lifecycle/slot_tests.rs`, `lifecycle/crash_tests.rs`, `search/prefixes_tests.rs` and `gadget_host_tests.rs`); they change too.
 - The loader fix that this rule's loader order rests on has no todo in the vault (2026-12-05). Refusing the clash at install (the alternative) needs every installed manifest in the review; not worth it now.
 - Amend ADR 0044 (Prefixes), the guide, the architecture doc and `PrefixClaim::lost_to`.

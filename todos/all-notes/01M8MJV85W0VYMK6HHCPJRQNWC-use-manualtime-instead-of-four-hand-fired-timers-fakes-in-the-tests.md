@@ -15,7 +15,7 @@ Four test files define their own fake of the `Timers` trait that queues jobs for
 The remaining fakes (checked 2026-12-26):
 
 - `crates/torchsnap-gadget-runtime/src/runtime/lane_tests.rs` (line 370): `jobs: Mutex<Vec<(Duration, TimerJob)>>`, `after` returns `TimerCancel::none()`, helpers `delays` and `fire_all`. About 25 lines.
-- `crates/torchsnap-gadget-host/src/search_refresh_tests.rs` (line 16): the same struct and helpers, with `expect("not poisoned")` instead of `unwrap()`. About 30 lines.
+- `crates/torchsnap-gadget-host/src/search/refresh_tests.rs` (`ManualTimers`): the same struct and helpers, with `expect("not poisoned")` instead of `unwrap()`. About 30 lines.
 - `crates/torchsnap-gadget-runtime/src/runtime/session_request_tests.rs` (`HandTimers`, line 82): the same struct and helpers once more under another name. About 30 lines.
 - `crates/torchsnap-gadget-runtime/src/bridge_tests/migrations_tests.rs` (`HandTimers`): `jobs: Mutex<Vec<Box<dyn FnOnce() + Send>>>` without delays, and `fire` runs the oldest armed job and says whether there was one. About 30 lines.
 

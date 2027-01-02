@@ -20,7 +20,7 @@ The code works and is well tested. The reason to change it is that every new rul
 
 ## Today
 
-| | Gadget host, `GadgetSlot` (`crates/torchsnap-gadget-host/src/lib.rs`) | Runtime, `InstanceSlot` (`crates/torchsnap-gadget-runtime/src/bridge/instance_slot.rs`) |
+| | Gadget host, `GadgetSlot` (`crates/torchsnap-gadget-host/src/lifecycle/slot.rs`) | Runtime, `InstanceSlot` (`crates/torchsnap-gadget-runtime/src/bridge/instance_slot.rs`) |
 |---|---|---|
 | Flags | `enabled`, `running`, `restart_due`, `shutting_down` | `crashed`, `starting`, `start_failed`, `abort_requested`, `search_owed` |
 | Locks | `lifecycle`, the queue of changes | `instance`, `lane`, `prefixes`, `views`, `published` |
@@ -30,8 +30,8 @@ A third place, `GadgetStatusStore`, keeps why a gadget doesn't run, a start unde
 
 What that costs:
 
-- `running` can be true for an instance that is gone, when a crash hits during a start. `restart_due` exists to say so (`start_gadget` in `lifecycle.rs`).
-- `start_with` in `lifecycle.rs` has to write `running` before it reads `enabled`. A long comment guards that order.
+- `running` can be true for an instance that is gone, when a crash hits during a start. `restart_due` exists to say so (`start_gadget` in `lifecycle/start_stop.rs`).
+- `start_with` in `lifecycle/start_stop.rs` has to write `running` before it reads `enabled`. A long comment guards that order.
 - A call that finds no instance has to guess whether that is normal or a bug of the host (`log_dispatched_while_disabled` in `bridge/mod.rs`).
 - `restart_due` exists for the automatic restart after a crash (ADR 0115). That rule was paid for with one more flag.
 
@@ -147,7 +147,7 @@ enum SlotState {
 
 The state stands with the crash times behind one lock that is never held during a call of the gadget. Each step from one state to the next is a pure function that says what to do then, so its rules can be tested as a table, without gadgets or threads. The crash hook only asks "restart or turn off?".
 
-`running`, `restart_due`, `shutting_down`, `start_order` and `launch_rank` go as separate fields. In return, every search takes a short lock per gadget, and much of `lifecycle_tests.rs` is rewritten. Risk medium.
+`running`, `restart_due`, `shutting_down`, `start_order` and `launch_rank` go as separate fields. In return, every search takes a short lock per gadget, and much of the tests in the host's `lifecycle/` is rewritten. Risk medium.
 
 ### C. The host asks the runtime
 
@@ -199,7 +199,7 @@ Each leaves `main` working, and it can stop after step 2 or 3 with a gain of its
 
 1. Give the host tests one scripted gadget, so the trait changes in one test type (see Relations).
 2. Complete the list of cases and write a test for each that reaches its state through calls. They pass on the present code, except those for the open windows, which fail first.
-3. Move `GadgetSlot` out of `lib.rs` and replace its flags with the enum (variant B).
+3. Replace the flags of `GadgetSlot` with the enum (variant B).
 4. Move what belongs to one instance into a run object in the runtime (close to variant A). The open windows close here.
 5. Split the trait and let the host hold the run.
 
@@ -224,7 +224,7 @@ A crash could go through the slot's queue like every other change: the hook only
 
 ## Tests that hold it today
 
-In `crates/torchsnap-gadget-runtime/src/bridge_tests/`: `a_crash_and_a_disable_at_once_tear_down_at_most_once`, `calls_that_find_the_slot_empty_after_a_crash_are_no_bug`, `a_cut_before_the_instance_exists_still_cuts_the_start`, `a_cut_after_the_starts_last_guest_call_undoes_the_start`, `a_late_cut_after_the_instance_already_left_answers_the_error_without_an_undo`, `a_search_of_a_starting_gadget_answers_at_once` and their neighbours in `crash_tests.rs`, `start_cut_tests.rs` and `lifecycle_tests.rs`; also `hostile_tests.rs`. For the host: `src/tests.rs`, `src/lifecycle_tests.rs` and `src/host_services_tests/lifecycle_tests.rs` in `crates/torchsnap-gadget-host`.
+In `crates/torchsnap-gadget-runtime/src/bridge_tests/`: `a_crash_and_a_disable_at_once_tear_down_at_most_once`, `calls_that_find_the_slot_empty_after_a_crash_are_no_bug`, `a_cut_before_the_instance_exists_still_cuts_the_start`, `a_cut_after_the_starts_last_guest_call_undoes_the_start`, `a_late_cut_after_the_instance_already_left_answers_the_error_without_an_undo`, `a_search_of_a_starting_gadget_answers_at_once` and their neighbours in `crash_tests.rs`, `start_cut_tests.rs` and `lifecycle_tests.rs`; also `hostile_tests.rs`. For the host: the tests in `src/lifecycle/` and `src/gadget_host_tests.rs` in `crates/torchsnap-gadget-host`.
 
 The host's cases have these tests:
 

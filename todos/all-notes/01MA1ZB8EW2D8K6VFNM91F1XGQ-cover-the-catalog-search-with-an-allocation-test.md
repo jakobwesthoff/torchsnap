@@ -16,7 +16,7 @@ does for the console filter.
 ## Today
 
 `GadgetHost::search_catalogs_static` in
-`crates/torchsnap-gadget-host/src/lib.rs` runs on every keystroke without
+`crates/torchsnap-gadget-host/src/search/catalogs.rs` runs on every keystroke without
 a prefix. A measurement on 2026-12-17 over an app launcher catalog of 240
 apps, one release build on a Linux machine, counted 58
 allocations for a query with one hit (`Safari`) and 2337 for one with

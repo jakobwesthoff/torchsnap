@@ -24,7 +24,7 @@ tags: [gpui-rewrite, review-finding, testing]
   - manifest text: `bridge_with_manifest`, `bridge_with_manifest_extra`, `bridge_declaring_api`, `bridge_describing_rq`, `async_bridge_edited`;
   - crash hook: `crashing_bridge`, `looping_bridge`.
 - Three samples side by side (`collecting_bridge_with`, `looping_bridge`, `catalog_bridge_probed`) were 25 to 30 lines each on 2026-12-05 and differ in two or three of them.
-- `hostile_tests.rs`, `runtime/tests.rs`, `runtime/cached_component_tests.rs`, `tests/bundled_gadget_wasm.rs` and `torchsnap-gadget-host/src/tests.rs` build bridges the same way again, with their own copies of `test_runtime`, `test_caps` and `shared_compile_cache` (todo `01M8MKBGB428W16GTGBCCA9V0A`).
+- `hostile_tests.rs`, `runtime/tests.rs`, `runtime/cached_component_tests.rs`, `tests/bundled_gadget_wasm.rs` and `torchsnap-gadget-host/src/search/catalogs_tests.rs` build bridges the same way again, with their own copies of `test_runtime`, `test_caps` and `shared_compile_cache` (todo `01M8MKBGB428W16GTGBCCA9V0A`).
 
 ## Why it is worth less than it costs
 
