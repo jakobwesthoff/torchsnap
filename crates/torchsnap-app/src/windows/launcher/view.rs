@@ -155,8 +155,7 @@ pub struct Launcher {
     /// The pictures the inline view's last frame drew, by path, against
     /// which the next frame tells a picture it drew on its way although
     /// the launcher held it.
-    pub(super) inline_drawn_images:
-        HashMap<gpui::SharedString, crate::views::content_images::ImageRequest>,
+    pub(super) inline_drawn_images: HashMap<gpui::SharedString, crate::views::owner::ImageRequest>,
     /// Where the inline view's times read the present.
     pub(super) time_source: Arc<dyn TimeSource>,
     /// The tallest card the window holds, fixed when the window is

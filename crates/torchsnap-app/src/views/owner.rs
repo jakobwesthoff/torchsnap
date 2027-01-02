@@ -27,12 +27,27 @@ use torchsnap_ui_kit::primitives::ImageSource;
 use torchsnap_ui_kit::text::Block;
 use torchsnap_ui_kit::{Action, Icon, Primitive, Slot};
 
-use super::content_images::{ImageRequest, ShownImage};
 use crate::ports::launcher::{SessionId, ViewTree};
 
 // =========================================================
 // Pictures and icons
 // =========================================================
+
+/// A picture of a view as the launcher decodes it: from the bytes of
+/// `source`, fitted into a box of `box_px` device pixels as `fit` says.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct ImageRequest {
+    pub(crate) source: torchsnap_ui_kit::primitives::ImageSource,
+    pub(crate) box_px: (u32, u32),
+    pub(crate) fit: torchsnap_ui::image::Fit,
+}
+
+/// A decoded picture, or the end of trying: the image's box stays empty.
+#[derive(Clone)]
+pub(crate) enum ShownImage {
+    Ready(Arc<gpui::RenderImage>),
+    Failed,
+}
 
 /// The pictures the last frame of a tree drew, by path, as the image
 /// decoder asks for them: the box of each in device pixels.

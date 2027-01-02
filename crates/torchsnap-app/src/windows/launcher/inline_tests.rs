@@ -1916,7 +1916,7 @@ fn an_inline_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_th
             panic!("two pictures drawn: {requests:?}");
         };
         let decoded = match held.get(b) {
-            Some(crate::views::content_images::ShownImage::Ready(picture)) => Arc::clone(picture),
+            Some(crate::views::owner::ShownImage::Ready(picture)) => Arc::clone(picture),
             _ => panic!("b is decoded"),
         };
         let swapped = ShownInline {
@@ -1984,7 +1984,7 @@ fn an_unchanged_picture_of_a_new_inline_view_draws_in_its_first_frame(cx: &mut T
             panic!("one picture drawn: {requests:?}");
         };
         let decoded = match held.get(a) {
-            Some(crate::views::content_images::ShownImage::Ready(picture)) => Arc::clone(picture),
+            Some(crate::views::owner::ShownImage::Ready(picture)) => Arc::clone(picture),
             _ => panic!("a is decoded"),
         };
         let again = ShownInline {

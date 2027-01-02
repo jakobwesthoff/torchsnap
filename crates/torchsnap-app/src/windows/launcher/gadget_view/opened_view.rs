@@ -44,9 +44,9 @@ use crate::ports::launcher::{
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::view_trace::{self, Detail, Step};
-use crate::views::content_images::ImageRequest;
 use crate::views::keyboard::ViewKeyboard;
 use crate::views::owner;
+use crate::views::owner::ImageRequest;
 use crate::windows::launcher::confirm::{ConfirmTarget, Confirmation};
 use crate::windows::launcher::escape::{self, Activation, EscapeOutcome, EscapeState};
 use crate::windows::launcher::keys::ViewSelectionMove;

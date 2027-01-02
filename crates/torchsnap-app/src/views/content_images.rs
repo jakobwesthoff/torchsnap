@@ -33,23 +33,7 @@ use torchsnap_ui::image::{ImageCache, ImageKey, ImageState};
 
 use crate::models::launcher_jobs::{ContentLoad, LauncherJobs};
 use crate::ports::launcher::{Picture, ViewImages};
-use crate::views::owner;
-
-/// A picture of a view as the launcher decodes it: from the bytes of
-/// `source`, fitted into a box of `box_px` device pixels as `fit` says.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct ImageRequest {
-    pub(crate) source: torchsnap_ui_kit::primitives::ImageSource,
-    pub(crate) box_px: (u32, u32),
-    pub(crate) fit: torchsnap_ui::image::Fit,
-}
-
-/// A decoded picture, or the end of trying: the image's box stays empty.
-#[derive(Clone)]
-pub(crate) enum ShownImage {
-    Ready(Arc<gpui::RenderImage>),
-    Failed,
-}
+use crate::views::owner::{self, ImageRequest, ShownImage};
 
 /// The most decoded picture bytes the launcher keeps for one gadget.
 pub(crate) const MAX_GADGET_CACHE_BYTES: u64 = 64 * 1024 * 1024;

@@ -184,9 +184,7 @@ fn a_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_the_swap(
             .iter()
             .find(|(path, _)| path.as_ref() == "view:1/#0/#1/#0")
             .and_then(|(_, request)| match shown.get(request) {
-                Some(crate::views::content_images::ShownImage::Ready(picture)) => {
-                    Some(Arc::clone(picture))
-                }
+                Some(crate::views::owner::ShownImage::Ready(picture)) => Some(Arc::clone(picture)),
                 _ => None,
             })
             .expect("the second cell's picture is decoded");
