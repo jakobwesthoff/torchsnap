@@ -8,7 +8,13 @@ use gpui::{App, Context, Window, WindowOptions};
 
 use super::{MINIMUM_SIZE, WINDOW_SIZE, Welcome, lifecycle};
 use crate::shell::chrome::auxiliary_options;
+use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
+
+/// Makes the window known to the registry.
+pub fn init(cx: &mut App) {
+    registry::register::<Welcome>(cx);
+}
 
 impl WindowSpec for Welcome {
     const ID: WindowId = WindowId::Welcome;

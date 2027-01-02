@@ -35,10 +35,9 @@ use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 use torchsnap_platform::{Features, MainThreadPlatform};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::actions::{FocusCycling as _, focus_keys, keep_focus};
+use torchsnap_ui::actions::{FocusCycling as _, keep_focus};
 use torchsnap_ui::controls::{Button, ShortcutKeys};
 use torchsnap_ui::icon::Icon;
-use torchsnap_ui::key_table::KeyTable;
 use torchsnap_ui::keys::{caps_of_accelerator, spoken_of_accelerator};
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::layout::{SwitchRow, selectable};
@@ -46,7 +45,9 @@ use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme::{self, Metrics, Theme};
 
 use self::components::preview;
+pub use self::keys::keys;
 use self::model::{Page, WelcomeModel};
+pub use self::window::init;
 use self::words::{PAGE_FADE_DURATION, fade_step};
 use crate::app_state::{self, AppState};
 use crate::mascot::figure;
@@ -57,11 +58,11 @@ use crate::shared::shortcut_section::{
 };
 use crate::shell::chrome::window_chrome;
 use crate::shell::key_source::PlatformKeySource;
-use crate::shell::registry;
 use crate::shell::spec::WindowId;
 use crate::shortcuts;
 
 mod components;
+mod keys;
 pub mod lifecycle;
 pub mod model;
 mod window;
@@ -85,16 +86,6 @@ const PAGE_PADDING: (f32, f32, f32, f32) = (12.0, 40.0, 16.0, 40.0);
 
 /// The size of Snappy on the last page.
 const DONE_MASCOT_SIZE: f32 = 96.0;
-
-/// Tab and Shift+Tab.
-pub fn keys() -> KeyTable {
-    focus_keys(CONTEXT)
-}
-
-/// Makes the window known to the registry.
-pub fn init(cx: &mut App) {
-    registry::register::<Welcome>(cx);
-}
 
 pub struct Welcome {
     model: Entity<WelcomeModel>,
