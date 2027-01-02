@@ -39,9 +39,9 @@ fn text(error: SqlError) -> String {
     format!("{error:?}")
 }
 
-struct SqlTransactionPlugin;
+struct SqlTransactionGadget;
 
-export!(SqlTransactionPlugin);
+export!(SqlTransactionGadget);
 
 /// `BEGIN` and one insert into `items`, with no `COMMIT` after it.
 fn leave_transaction_open(db: &SqlHandle, name: &str) -> Result<(), String> {
@@ -54,7 +54,7 @@ fn leave_transaction_open(db: &SqlHandle, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-impl LifecycleGuest for SqlTransactionPlugin {
+impl LifecycleGuest for SqlTransactionGadget {
     fn enable() -> Result<(), String> {
         let db = connection().map_err(text)?;
         // The flag is taken before the transaction starts, so it is gone
@@ -72,7 +72,7 @@ impl LifecycleGuest for SqlTransactionPlugin {
     fn disable() {}
 }
 
-impl QueryGuest for SqlTransactionPlugin {
+impl QueryGuest for SqlTransactionGadget {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
@@ -130,7 +130,7 @@ fn execute(command: String) -> Result<Vec<Effect>, String> {
     Ok(Vec::new())
 }
 
-impl GadgetEventsGuest for SqlTransactionPlugin {
+impl GadgetEventsGuest for SqlTransactionGadget {
     // An action runs the same code as `execute`, so a test can reach the
     // fixture through the lane as well as through the direct call.
     fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
@@ -161,7 +161,7 @@ impl GadgetEventsGuest for SqlTransactionPlugin {
 }
 
 // The fixture has no views.
-impl exports::torchsnap::gadget::ui::Guest for SqlTransactionPlugin {
+impl exports::torchsnap::gadget::ui::Guest for SqlTransactionGadget {
     fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
         Vec::new()
     }

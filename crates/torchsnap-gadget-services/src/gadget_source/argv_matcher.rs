@@ -367,7 +367,7 @@ fn position_matches(constraint: &CompiledArgvConstraint, arg: &str) -> bool {
         CompiledArgvConstraint::Glob(matcher) => matcher.is_match(arg),
         CompiledArgvConstraint::Regex(re) => re.is_match(arg),
         CompiledArgvConstraint::PathUnder(root) => {
-            // Plugins must pass absolute paths for
+            // Gadgets must pass absolute paths for
             // path-under to evaluate. A relative path is a
             // mismatch (not an error) — a different rule
             // could still accept the call, so the matcher

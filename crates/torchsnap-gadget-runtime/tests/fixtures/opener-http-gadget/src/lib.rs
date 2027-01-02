@@ -30,16 +30,16 @@ use torchsnap::gadget::ui_types::Effect;
 use torchsnap::host::opener::open_url;
 use torchsnap::host::path_resolver::resolve;
 
-struct OpenerHttpPlugin;
+struct OpenerHttpGadget;
 
-export!(OpenerHttpPlugin);
+export!(OpenerHttpGadget);
 
-impl LifecycleGuest for OpenerHttpPlugin {
+impl LifecycleGuest for OpenerHttpGadget {
     fn enable() -> Result<(), String> { Ok(()) }
     fn disable() {}
 }
 
-impl QueryGuest for OpenerHttpPlugin {
+impl QueryGuest for OpenerHttpGadget {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
@@ -88,7 +88,7 @@ fn execute(_command: String) -> Result<Vec<Effect>, String> {
     Ok(Vec::new())
 }
 
-impl GadgetEventsGuest for OpenerHttpPlugin {
+impl GadgetEventsGuest for OpenerHttpGadget {
     // Each case runs the fixture's function for it.
     fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
         let events = request.events;
@@ -125,7 +125,7 @@ impl GadgetEventsGuest for OpenerHttpPlugin {
 }
 
 // The fixture has no views.
-impl exports::torchsnap::gadget::ui::Guest for OpenerHttpPlugin {
+impl exports::torchsnap::gadget::ui::Guest for OpenerHttpGadget {
     fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
         Vec::new()
     }

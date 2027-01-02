@@ -30,11 +30,11 @@ use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryReq
 use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
 use torchsnap::gadget::ui_types::Effect;
 
-struct FailingEnablePlugin;
+struct FailingEnableGadget;
 
-export!(FailingEnablePlugin);
+export!(FailingEnableGadget);
 
-impl LifecycleGuest for FailingEnablePlugin {
+impl LifecycleGuest for FailingEnableGadget {
     fn enable() -> Result<(), String> {
         Err("failing-enable-gadget: enable() intentionally fails".into())
     }
@@ -42,7 +42,7 @@ impl LifecycleGuest for FailingEnablePlugin {
     fn disable() {}
 }
 
-impl QueryGuest for FailingEnablePlugin {
+impl QueryGuest for FailingEnableGadget {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
@@ -68,7 +68,7 @@ fn execute(_command: String) -> Result<Vec<Effect>, String> {
     Ok(Vec::new())
 }
 
-impl GadgetEventsGuest for FailingEnablePlugin {
+impl GadgetEventsGuest for FailingEnableGadget {
     // Each case runs the fixture's function for it.
     fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
         let events = request.events;
@@ -101,7 +101,7 @@ impl GadgetEventsGuest for FailingEnablePlugin {
 }
 
 // The fixture has no views.
-impl exports::torchsnap::gadget::ui::Guest for FailingEnablePlugin {
+impl exports::torchsnap::gadget::ui::Guest for FailingEnableGadget {
     fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
         Vec::new()
     }

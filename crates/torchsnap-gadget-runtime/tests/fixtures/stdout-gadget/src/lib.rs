@@ -26,11 +26,11 @@ use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryReq
 use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
 use torchsnap::gadget::ui_types::Effect;
 
-struct StdoutPlugin;
+struct StdoutGadget;
 
-export!(StdoutPlugin);
+export!(StdoutGadget);
 
-impl LifecycleGuest for StdoutPlugin {
+impl LifecycleGuest for StdoutGadget {
     // The unterminated `tail` only leaves the guest's buffer through the
     // explicit flush.
     fn enable() -> Result<(), String> {
@@ -46,7 +46,7 @@ impl LifecycleGuest for StdoutPlugin {
     fn disable() {}
 }
 
-impl QueryGuest for StdoutPlugin {
+impl QueryGuest for StdoutGadget {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
@@ -78,7 +78,7 @@ fn execute(command: String) -> Result<Vec<Effect>, String> {
     Ok(Vec::new())
 }
 
-impl GadgetEventsGuest for StdoutPlugin {
+impl GadgetEventsGuest for StdoutGadget {
     // Each case runs the fixture's function for it.
     fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
         let events = request.events;
@@ -111,7 +111,7 @@ impl GadgetEventsGuest for StdoutPlugin {
 }
 
 // The fixture has no views.
-impl exports::torchsnap::gadget::ui::Guest for StdoutPlugin {
+impl exports::torchsnap::gadget::ui::Guest for StdoutGadget {
     fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
         Vec::new()
     }

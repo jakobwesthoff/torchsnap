@@ -29,16 +29,16 @@ use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest
 use torchsnap::gadget::ui_types::Effect;
 use torchsnap::host::assets::{exists as asset_exists, read as asset_read};
 
-struct AssetsPlugin;
+struct AssetsGadget;
 
-export!(AssetsPlugin);
+export!(AssetsGadget);
 
-impl LifecycleGuest for AssetsPlugin {
+impl LifecycleGuest for AssetsGadget {
     fn enable() -> Result<(), String> { Ok(()) }
     fn disable() {}
 }
 
-impl QueryGuest for AssetsPlugin {
+impl QueryGuest for AssetsGadget {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
@@ -99,7 +99,7 @@ fn execute(_command: String) -> Result<Vec<Effect>, String> {
     Ok(Vec::new())
 }
 
-impl GadgetEventsGuest for AssetsPlugin {
+impl GadgetEventsGuest for AssetsGadget {
     // Each case runs the fixture's function for it.
     fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
         let events = request.events;
@@ -136,7 +136,7 @@ impl GadgetEventsGuest for AssetsPlugin {
 }
 
 // The fixture has no views.
-impl exports::torchsnap::gadget::ui::Guest for AssetsPlugin {
+impl exports::torchsnap::gadget::ui::Guest for AssetsGadget {
     fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
         Vec::new()
     }

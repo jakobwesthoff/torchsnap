@@ -30,11 +30,11 @@ use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryReq
 use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
 use torchsnap::gadget::ui_types::Effect;
 
-struct MinimalPlugin;
+struct MinimalGadget;
 
-export!(MinimalPlugin);
+export!(MinimalGadget);
 
-impl LifecycleGuest for MinimalPlugin {
+impl LifecycleGuest for MinimalGadget {
     // Writes one record, so the host tests can follow a guest log call
     // from the import to the console.
     fn enable() -> Result<(), String> {
@@ -52,7 +52,7 @@ impl LifecycleGuest for MinimalPlugin {
     fn disable() {}
 }
 
-impl QueryGuest for MinimalPlugin {
+impl QueryGuest for MinimalGadget {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
@@ -78,7 +78,7 @@ fn execute(_command: String) -> Result<Vec<Effect>, String> {
     Ok(Vec::new())
 }
 
-impl GadgetEventsGuest for MinimalPlugin {
+impl GadgetEventsGuest for MinimalGadget {
     // Each case runs the fixture's function for it.
     fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
         let events = request.events;
@@ -111,7 +111,7 @@ impl GadgetEventsGuest for MinimalPlugin {
 }
 
 // The fixture has no views.
-impl exports::torchsnap::gadget::ui::Guest for MinimalPlugin {
+impl exports::torchsnap::gadget::ui::Guest for MinimalGadget {
     fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
         Vec::new()
     }

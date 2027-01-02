@@ -30,14 +30,14 @@ use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryReq
 use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
 use torchsnap::gadget::ui_types::Effect;
 
-struct ShortcutPlugin;
+struct ShortcutGadget;
 
-export!(ShortcutPlugin);
+export!(ShortcutGadget);
 
 /// The id of the last press, or `none` before the first one.
 static LAST_PRESS: Mutex<Option<String>> = Mutex::new(None);
 
-impl LifecycleGuest for ShortcutPlugin {
+impl LifecycleGuest for ShortcutGadget {
     fn enable() -> Result<(), String> {
         Ok(())
     }
@@ -45,7 +45,7 @@ impl LifecycleGuest for ShortcutPlugin {
     fn disable() {}
 }
 
-impl QueryGuest for ShortcutPlugin {
+impl QueryGuest for ShortcutGadget {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
@@ -91,7 +91,7 @@ fn execute(_command: String) -> Result<Vec<Effect>, String> {
     Ok(Vec::new())
 }
 
-impl GadgetEventsGuest for ShortcutPlugin {
+impl GadgetEventsGuest for ShortcutGadget {
     // Each case runs the fixture's function for it.
     fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
         let events = request.events;
@@ -128,7 +128,7 @@ impl GadgetEventsGuest for ShortcutPlugin {
 }
 
 // The fixture has no views.
-impl exports::torchsnap::gadget::ui::Guest for ShortcutPlugin {
+impl exports::torchsnap::gadget::ui::Guest for ShortcutGadget {
     fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
         Vec::new()
     }

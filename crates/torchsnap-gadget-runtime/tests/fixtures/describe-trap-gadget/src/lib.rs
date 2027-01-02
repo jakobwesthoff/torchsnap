@@ -22,11 +22,11 @@ use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryReq
 use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
 use torchsnap::gadget::ui_types::Effect;
 
-struct DescribeTrapPlugin;
+struct DescribeTrapGadget;
 
-export!(DescribeTrapPlugin);
+export!(DescribeTrapGadget);
 
-impl LifecycleGuest for DescribeTrapPlugin {
+impl LifecycleGuest for DescribeTrapGadget {
     fn enable() -> Result<(), String> {
         Ok(())
     }
@@ -34,7 +34,7 @@ impl LifecycleGuest for DescribeTrapPlugin {
     fn disable() {}
 }
 
-impl QueryGuest for DescribeTrapPlugin {
+impl QueryGuest for DescribeTrapGadget {
     fn describe() -> QueryInfo {
         panic!("describe-trap-gadget: describe() intentionally traps");
     }
@@ -58,7 +58,7 @@ fn execute(_command: String) -> Result<Vec<Effect>, String> {
     Ok(Vec::new())
 }
 
-impl GadgetEventsGuest for DescribeTrapPlugin {
+impl GadgetEventsGuest for DescribeTrapGadget {
     // Each case runs the fixture's function for it.
     fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
         let events = request.events;
@@ -91,7 +91,7 @@ impl GadgetEventsGuest for DescribeTrapPlugin {
 }
 
 // The fixture has no views.
-impl exports::torchsnap::gadget::ui::Guest for DescribeTrapPlugin {
+impl exports::torchsnap::gadget::ui::Guest for DescribeTrapGadget {
     fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
         Vec::new()
     }

@@ -22,11 +22,11 @@ use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryReq
 use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
 use torchsnap::gadget::ui_types::Effect;
 
-struct FirstUpdateFailsPlugin;
+struct FirstUpdateFailsGadget;
 
-export!(FirstUpdateFailsPlugin);
+export!(FirstUpdateFailsGadget);
 
-impl LifecycleGuest for FirstUpdateFailsPlugin {
+impl LifecycleGuest for FirstUpdateFailsGadget {
     fn enable() -> Result<(), String> {
         Ok(())
     }
@@ -34,7 +34,7 @@ impl LifecycleGuest for FirstUpdateFailsPlugin {
     fn disable() {}
 }
 
-impl QueryGuest for FirstUpdateFailsPlugin {
+impl QueryGuest for FirstUpdateFailsGadget {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
@@ -60,7 +60,7 @@ fn execute(_command: String) -> Result<Vec<Effect>, String> {
     Ok(Vec::new())
 }
 
-impl GadgetEventsGuest for FirstUpdateFailsPlugin {
+impl GadgetEventsGuest for FirstUpdateFailsGadget {
     // Each case runs the fixture's function for it.
     fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
         let events = request.events;
@@ -96,7 +96,7 @@ impl GadgetEventsGuest for FirstUpdateFailsPlugin {
 }
 
 // The fixture has no views.
-impl exports::torchsnap::gadget::ui::Guest for FirstUpdateFailsPlugin {
+impl exports::torchsnap::gadget::ui::Guest for FirstUpdateFailsGadget {
     fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
         Vec::new()
     }

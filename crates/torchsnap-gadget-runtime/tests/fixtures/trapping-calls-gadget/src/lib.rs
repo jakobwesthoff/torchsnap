@@ -32,9 +32,9 @@ const TRAP: &str = "trap";
 /// at zero, which is how a test tells it from the one before.
 static ENABLES: AtomicU32 = AtomicU32::new(0);
 
-struct TrappingCallsPlugin;
+struct TrappingCallsGadget;
 
-export!(TrappingCallsPlugin);
+export!(TrappingCallsGadget);
 
 fn trap_on(argument: &str, call: &str) {
     if argument == TRAP {
@@ -42,7 +42,7 @@ fn trap_on(argument: &str, call: &str) {
     }
 }
 
-impl LifecycleGuest for TrappingCallsPlugin {
+impl LifecycleGuest for TrappingCallsGadget {
     fn enable() -> Result<(), String> {
         ENABLES.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -51,7 +51,7 @@ impl LifecycleGuest for TrappingCallsPlugin {
     fn disable() {}
 }
 
-impl QueryGuest for TrappingCallsPlugin {
+impl QueryGuest for TrappingCallsGadget {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
@@ -94,7 +94,7 @@ fn execute(command: String) -> Result<Vec<Effect>, String> {
     Ok(Vec::new())
 }
 
-impl GadgetEventsGuest for TrappingCallsPlugin {
+impl GadgetEventsGuest for TrappingCallsGadget {
     // Each case runs the fixture's function for it.
     fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
         let events = request.events;
@@ -131,7 +131,7 @@ impl GadgetEventsGuest for TrappingCallsPlugin {
 }
 
 // The fixture has no views.
-impl exports::torchsnap::gadget::ui::Guest for TrappingCallsPlugin {
+impl exports::torchsnap::gadget::ui::Guest for TrappingCallsGadget {
     fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
         Vec::new()
     }

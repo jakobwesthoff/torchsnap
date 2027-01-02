@@ -28,16 +28,16 @@ use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest
 use torchsnap::gadget::ui_types::Effect;
 use torchsnap::host::website_metadata::{lookup, LookupResult};
 
-struct WebsiteMetadataPlugin;
+struct WebsiteMetadataGadget;
 
-export!(WebsiteMetadataPlugin);
+export!(WebsiteMetadataGadget);
 
-impl LifecycleGuest for WebsiteMetadataPlugin {
+impl LifecycleGuest for WebsiteMetadataGadget {
     fn enable() -> Result<(), String> { Ok(()) }
     fn disable() {}
 }
 
-impl QueryGuest for WebsiteMetadataPlugin {
+impl QueryGuest for WebsiteMetadataGadget {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
@@ -111,7 +111,7 @@ fn execute(_command: String) -> Result<Vec<Effect>, String> {
     Ok(Vec::new())
 }
 
-impl GadgetEventsGuest for WebsiteMetadataPlugin {
+impl GadgetEventsGuest for WebsiteMetadataGadget {
     // Each case runs the fixture's function for it.
     fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
         let events = request.events;
@@ -148,7 +148,7 @@ impl GadgetEventsGuest for WebsiteMetadataPlugin {
 }
 
 // The fixture has no views.
-impl exports::torchsnap::gadget::ui::Guest for WebsiteMetadataPlugin {
+impl exports::torchsnap::gadget::ui::Guest for WebsiteMetadataGadget {
     fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
         Vec::new()
     }

@@ -5,7 +5,7 @@
 // =========================================================
 // Permissions
 //
-// Plugins opt into host capabilities by declaring the
+// Gadgets opt into host capabilities by declaring the
 // relevant sub-table or array under `[permissions]`.
 // Omitting a sub-table or array means the capability is
 // denied. This mirrors the Android/iOS permission model:
