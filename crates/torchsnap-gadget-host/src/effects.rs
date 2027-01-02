@@ -187,7 +187,7 @@ impl EffectHandler {
         let Judged { honoured, dropped } = judge(call.standing(), outcome.effects);
         dropped.record(&console, call.name(), NO_MEANING);
 
-        let (mut view, mut message, mut closes) = (None, None, false);
+        let (mut view, mut messages, mut closes) = (None, Vec::new(), false);
         let mut surplus = Dropped::default();
         for effect in honoured {
             let Some(effect) = self.gadget_wide(id, effect) else {
@@ -195,7 +195,7 @@ impl EffectHandler {
             };
             match effect {
                 Effect::OpenView(request) if view.is_none() => view = Some(request),
-                Effect::ShowMessage(text) if message.is_none() => message = Some(text),
+                Effect::ShowMessage(text) => messages.push(text),
                 Effect::Dismiss => closes = true,
                 // The user is in Settings already.
                 Effect::OpenSettings if matches!(call, UserCall::SettingsAction(_)) => {}
@@ -205,12 +205,19 @@ impl EffectHandler {
                     self.shell.show_settings(Some(id));
                     closes = true;
                 }
-                other => surplus.add(other.name()),
+                other => surplus.add(&other),
             }
         }
-        // No footer is left to show the message in.
-        if (closes || view.is_some()) && message.take().is_some() {
-            surplus.add("show-message");
+        let mut messages = messages.into_iter();
+        // No footer is left to show a message in once the launcher closes or
+        // opens a view.
+        let message = if closes || view.is_some() {
+            None
+        } else {
+            messages.next()
+        };
+        for unseen in messages {
+            surplus.add(&Effect::ShowMessage(unseen));
         }
         surplus.record(&console, call.name(), ONE_ANSWER);
 

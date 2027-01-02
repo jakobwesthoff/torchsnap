@@ -443,7 +443,7 @@ fn effects_of_all_events_come_back_in_order_and_only_the_honoured_ones() {
 }
 
 #[test]
-fn a_settings_action_shows_one_message_and_a_blank_one_becomes_the_generic_failure() {
+fn a_settings_action_hands_the_host_every_message_and_drops_a_dismiss() {
     let _gadget = fresh();
 
     let result = update(vec![Wit::SettingsAction("refresh".into())]);
@@ -457,10 +457,10 @@ fn a_settings_action_shows_one_message_and_a_blank_one_becomes_the_generic_failu
                 _ => None,
             })
             .collect::<Vec<_>>(),
-        ["first"]
+        ["first", "second"]
     );
     // `Dismiss` has no meaning in the settings window: dropped by the gate.
-    assert_eq!(effect_names(&result), ["show-message"]);
+    assert_eq!(effect_names(&result), ["show-message", "show-message"]);
 }
 
 #[test]
@@ -691,24 +691,6 @@ fn wakes(response: &wit_query::QueryResponse) -> bool {
 without_views!(Probe);
 
 // ---- effects travel as one flat list --------------------------
-
-#[test]
-fn the_first_message_of_a_settings_action_counts_beside_an_extension() {
-    use torchsnap_gadget_ui::Effect;
-    let extension = Effect::Extension {
-        kind: "later".into(),
-        args: Vec::new(),
-    };
-    let effects = vec![
-        extension.clone(),
-        Effect::ShowMessage("   ".into()),
-        Effect::ShowMessage("second".into()),
-    ];
-    assert_eq!(
-        super::one_failure(effects),
-        [extension, Effect::ShowMessage(super::BLANK_FAILURE.into())]
-    );
-}
 
 #[test]
 fn an_unknown_extension_travels_beside_the_effects_of_its_command_in_order() {

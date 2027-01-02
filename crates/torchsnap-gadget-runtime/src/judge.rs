@@ -15,7 +15,7 @@
 // per call at gadget scope, as a guest cannot be trusted.
 // =========================================================
 
-use torchsnap_base::console::Log;
+use torchsnap_base::console::{Log, urls_without_secrets};
 use torchsnap_gadget_services::host_api::views::UpdateEntry;
 use torchsnap_gadget_ui::{Effect, Standing};
 
@@ -34,7 +34,7 @@ pub fn judge(standing: Standing, effects: Vec<Effect>) -> Judged {
         if effect.honoured_in(standing) {
             judged.honoured.push(effect);
         } else {
-            judged.dropped.add(effect.name());
+            judged.dropped.add(&effect);
         }
     }
     judged
@@ -43,18 +43,47 @@ pub fn judge(standing: Standing, effects: Vec<Effect>) -> Judged {
 /// The effects of one call the host does not act on: each kind with its
 /// count, in order of first appearance.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Dropped(Vec<(&'static str, usize)>);
+pub struct Dropped(Vec<DroppedKind>);
+
+#[derive(Debug, Clone, PartialEq)]
+struct DroppedKind {
+    name: &'static str,
+    count: usize,
+    /// What the first `show-message` said. The record is the only place left
+    /// for it.
+    text: Option<String>,
+}
 
 /// Why an effect is dropped that the table does not honour.
 pub const NO_MEANING: &str = "they have no meaning there";
 
 impl Dropped {
-    /// Counts one more dropped effect of kind `name`.
-    pub fn add(&mut self, name: &'static str) {
-        match self.0.iter_mut().find(|(known, _)| *known == name) {
-            Some((_, count)) => *count += 1,
-            None => self.0.push((name, 1)),
+    /// Counts one more dropped effect.
+    pub fn add(&mut self, effect: &Effect) {
+        let name = effect.name();
+        match self.0.iter_mut().find(|kind| kind.name == name) {
+            Some(kind) => kind.count += 1,
+            None => self.0.push(DroppedKind {
+                name,
+                count: 1,
+                text: match effect {
+                    Effect::ShowMessage(text) => Some(text.clone()),
+                    _ => None,
+                },
+            }),
         }
+    }
+
+    /// The messages among `effects`, for a call whose other effects are
+    /// dropped without a record.
+    pub(crate) fn messages_of(effects: &[Effect]) -> Self {
+        let mut dropped = Self::default();
+        for effect in effects {
+            if matches!(effect, Effect::ShowMessage(_)) {
+                dropped.add(effect);
+            }
+        }
+        dropped
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -63,21 +92,40 @@ impl Dropped {
 
     /// The kinds dropped, in order of first appearance.
     pub(crate) fn names(&self) -> impl Iterator<Item = &'static str> + '_ {
-        self.0.iter().map(|(name, _)| *name)
+        self.0.iter().map(|kind| kind.name)
+    }
+
+    /// What the first dropped `show-message` said, as a record may hold it.
+    pub(crate) fn text(&self) -> Option<String> {
+        self.0
+            .iter()
+            .find_map(|kind| kind.text.as_deref())
+            .map(urls_without_secrets)
     }
 
     /// Writes one warn per kind, so that thousands of effects don't fill
     /// the console. `call` names the call, such as "a background call".
     pub fn record(&self, console: &Log, call: &str, why: &str) {
-        for (name, count) in &self.0 {
-            torchsnap_base::record!(
-                console,
-                Warn,
-                "gadget.effect",
-                effect = *name,
-                count = *count as u64;
-                "Dropped the {name} effect of {call}, {count} in all: {why}"
-            );
+        for DroppedKind { name, count, text } in &self.0 {
+            match text.as_deref().map(urls_without_secrets) {
+                Some(text) => torchsnap_base::record!(
+                    console,
+                    Warn,
+                    "gadget.effect",
+                    effect = *name,
+                    count = *count as u64,
+                    text = text.clone();
+                    "Dropped the {name} effect of {call}, {count} in all: {why}. It said: {text}"
+                ),
+                None => torchsnap_base::record!(
+                    console,
+                    Warn,
+                    "gadget.effect",
+                    effect = *name,
+                    count = *count as u64;
+                    "Dropped the {name} effect of {call}, {count} in all: {why}"
+                ),
+            }
         }
     }
 }
@@ -174,7 +222,7 @@ pub(crate) fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> Judged
         if honoured {
             judged.ui.push(effect);
         } else {
-            judged.dropped.add(effect.name());
+            judged.dropped.add(&effect);
         }
     }
     judged

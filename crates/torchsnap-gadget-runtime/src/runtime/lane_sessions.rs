@@ -27,9 +27,10 @@ use torchsnap_ui_kit::Slot;
 
 use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 
-use crate::judge::{CallKind, Dropped, judge_view_effects};
+use crate::judge::{CallKind, Dropped, NO_MEANING, judge_view_effects};
 use crate::session_types::{HostView, MAX_WOKEN, QueuedEvent, SessionOutcome, TreeReply, UiQueued};
 use crate::subscription_set::{Fire, SubscriptionSet};
+use torchsnap_base::console::urls_without_secrets;
 use torchsnap_base::recurring::RecurringWork;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::host_api::views::{
@@ -405,12 +406,36 @@ pub(super) struct Finished {
     pub(super) wake_sessions: Vec<SessionId>,
     /// Gadget-wide effects the call asked for, which the target honours.
     pub(super) gadget_effects: Vec<torchsnap_gadget_ui::Effect>,
-    /// The effects of the call the host does not act on, after the call's
-    /// name for the record, such as "rebuild".
-    pub(super) dropped_effects: (&'static str, Dropped),
+    /// The effects of the call the host does not act on.
+    pub(super) dropped_effects: ViewDrops,
     /// What the host did not take of the call's subscriptions, one console
     /// line each.
     pub(super) warnings: Vec<String>,
+}
+
+/// The effects of a view's call the host does not act on.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct ViewDrops {
+    /// The call's name for the record, such as "rebuild".
+    pub call: &'static str,
+    pub why: &'static str,
+    pub dropped: Dropped,
+}
+
+impl ViewDrops {
+    /// The messages of a call whose session closed while it ran. The rest of
+    /// its answer goes without a record, and a call that failed wrote its own.
+    fn of_a_closed_view(outcome: &SessionOutcome) -> Self {
+        let dropped = match &outcome.reply {
+            Ok(reply) => Dropped::messages_of(&reply.effects),
+            Err(_) => Dropped::default(),
+        };
+        Self {
+            call: "call",
+            why: "the view was closed while it ran",
+            dropped,
+        }
+    }
 }
 
 #[cfg_attr(test, derive(Default))]
@@ -931,7 +956,13 @@ impl Sessions {
             {
                 self.owed_close.push(id);
             }
-            return Finished::default();
+            return match &outcome {
+                Ok(Some(outcome)) => Finished {
+                    dropped_effects: ViewDrops::of_a_closed_view(outcome),
+                    ..Finished::default()
+                },
+                _ => Finished::default(),
+            };
         }
         if matches!(work, SessionWork::Close) {
             if let Some(slot) = self.slots.remove(&id) {
@@ -975,6 +1006,7 @@ impl Sessions {
                 message: None,
                 wake,
                 wake_sessions,
+                dropped_effects: ViewDrops::of_a_closed_view(&outcome),
                 ..Finished::default()
             };
         };
@@ -989,6 +1021,7 @@ impl Sessions {
                     message: None,
                     wake,
                     wake_sessions,
+                    dropped_effects: ViewDrops::of_a_closed_view(&outcome),
                     ..Finished::default()
                 }
             }
@@ -1137,6 +1170,7 @@ impl Sessions {
                 message: None,
                 wake,
                 wake_sessions,
+                dropped_effects: ViewDrops::of_a_closed_view(&outcome),
                 ..Finished::default()
             },
         }
@@ -1427,7 +1461,7 @@ impl HeldLines {
                 },
             )
             .map_or(0, |since| since.unrecorded);
-        let line = crate::gadget_notes::line(text);
+        let line = urls_without_secrets(&crate::gadget_notes::line(text));
         Some(match earlier {
             0 => format!("Held back a view's footer line (one per 2 s): {line}"),
             more => format!(
@@ -1562,7 +1596,11 @@ fn publish(
         message,
         ViewEffects {
             gadget: judged.gadget,
-            dropped: (kind.name(), judged.dropped),
+            dropped: ViewDrops {
+                call: kind.name(),
+                why: NO_MEANING,
+                dropped: judged.dropped,
+            },
         },
     )
 }
@@ -1579,7 +1617,7 @@ fn keep_excerpts_of(state: &mut ExcerptState, tree: &ViewTree) {
 #[derive(Default)]
 pub(super) struct ViewEffects {
     gadget: Vec<torchsnap_gadget_ui::Effect>,
-    dropped: (&'static str, Dropped),
+    dropped: ViewDrops,
 }
 
 #[cfg(test)]

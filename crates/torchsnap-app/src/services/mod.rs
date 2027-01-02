@@ -10,7 +10,8 @@
 //! [`icons`] decodes result icons, [`gadget_icon`] gadgets' icon
 //! files, and [`decode_job`] bounds the wait for a picture. [`interaction`]
 //! counts the user's interactions, [`location`] tells roughly where the user
-//! is and [`key_source`] feeds the shortcut recorder.
+//! is, [`key_source`] feeds the shortcut recorder and [`unseen_messages`]
+//! records what a gadget said too late for a window to show.
 
 pub mod app_pool;
 pub mod decode_job;
@@ -21,3 +22,4 @@ pub mod key_source;
 pub mod launcher_jobs;
 pub mod location;
 pub mod opener_jobs;
+pub mod unseen_messages;

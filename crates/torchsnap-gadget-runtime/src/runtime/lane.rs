@@ -35,7 +35,6 @@ use std::time::{Duration, Instant};
 use super::clock::Clock;
 use super::requests::{RequestId, Stamp};
 use crate::gadget_notes::GadgetNotes;
-use crate::judge::Dropped;
 use crate::session_types::{HostView, MAX_WOKEN, QueuedEvent, SessionOutcome, UiQueued};
 use torchsnap_base::console::OpId;
 use torchsnap_gadget_services::host_api::views::{
@@ -49,6 +48,7 @@ mod sessions;
 
 #[cfg(test)]
 pub(crate) use sessions::MAX_UNDELIVERED;
+pub(crate) use sessions::ViewDrops;
 use sessions::{Mark, SessionTimers, SessionWork, Sessions};
 
 /// How long a `notify` waits after a UI call of the gadget ended, so a view
@@ -204,15 +204,8 @@ pub(crate) trait LaneTarget: Send + Sync + 'static {
     fn honour_view_effects(&self, effects: Vec<torchsnap_gadget_ui::Effect>);
 
     /// The effects of a view call of `session` that the host does not act
-    /// on. `call` names the call, such as "rebuild", and `op` is its console
-    /// operation. Runs outside the lane's lock.
-    fn view_effects_dropped(
-        &self,
-        session: SessionId,
-        op: Option<OpId>,
-        call: &'static str,
-        dropped: &Dropped,
-    );
+    /// on. `op` is the call's console operation. Runs outside the lane's lock.
+    fn view_effects_dropped(&self, session: SessionId, op: Option<OpId>, drops: &ViewDrops);
 
     fn warn(&self, message: &str);
 
@@ -1267,7 +1260,7 @@ impl<T: LaneTarget> Shared<T> {
         let mut finished = state.sessions.finish(id, &work, outcome, closed);
         self.tell_target_of_marks(&mut state);
         let gadget_effects = std::mem::take(&mut finished.gadget_effects);
-        let (call, dropped) = std::mem::take(&mut finished.dropped_effects);
+        let drops = std::mem::take(&mut finished.dropped_effects);
         // What the session's own call and the lines it held back are about
         // that session. The wakes are about the gadget's calls as a whole.
         let mut warnings: Vec<Warning> = std::mem::take(&mut finished.warnings)
@@ -1312,9 +1305,8 @@ impl<T: LaneTarget> Shared<T> {
         for warning in &warnings {
             warning.tell(&*self.target);
         }
-        if !dropped.is_empty() {
-            self.target
-                .view_effects_dropped(id, call_op, call, &dropped);
+        if !drops.dropped.is_empty() {
+            self.target.view_effects_dropped(id, call_op, &drops);
         }
         if !gadget_effects.is_empty() {
             self.target.honour_view_effects(gadget_effects);

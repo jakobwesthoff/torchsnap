@@ -211,6 +211,28 @@ fn a_message_beside_a_dismiss_or_a_view_is_dropped_with_one_record() {
 }
 
 #[test]
+fn the_record_of_dropped_messages_holds_the_first_text_nobody_saw() {
+    let message = |text: &str| Effect::ShowMessage(text.into());
+    let secret = "No answer from https://host.test/a?key=s3cret";
+    for (effects, count) in [
+        (vec![message(secret), Effect::Dismiss, message("later")], 2),
+        (vec![message(secret), open_view("v")], 1),
+        // The first message is the failure the user reads.
+        (vec![message("shown"), message(secret), message("later")], 2),
+    ] {
+        let (_, _, records) = execute_with(outcome_of(effects.clone()));
+
+        assert_one_drop_warn(&records, "show-message", "result");
+        let text = &records[0].message;
+        assert!(text.contains(&format!("{count} in all")), "{text}");
+        assert!(
+            text.ends_with("It said: No answer from https://host.test/a"),
+            "{effects:?}: {text}"
+        );
+    }
+}
+
+#[test]
 fn a_result_action_drops_each_effect_it_cannot_honour_with_one_warn() {
     for effect in [
         Effect::CloseView,

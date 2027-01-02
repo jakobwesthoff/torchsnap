@@ -2596,6 +2596,103 @@ fn a_dismiss_after_a_later_interaction_leaves_the_launcher(cx: &mut TestAppConte
     assert!(cx.update(|cx| lifecycle::is_visible(cx)));
 }
 
+/// What the warnings say about messages nobody saw.
+fn unseen_messages(run: impl FnOnce()) -> Vec<String> {
+    crate::test_support::log_capture::logged_during(run)
+        .into_iter()
+        .filter(|record| record.level == log::Level::Warn)
+        .map(|record| {
+            assert_eq!(record.field("gadget"), "calc");
+            record.message
+        })
+        .collect()
+}
+
+fn message(text: &str) -> torchsnap_gadget_services::host_api::commands::types::Effect {
+    torchsnap_gadget_services::host_api::commands::types::Effect::ShowMessage(text.into())
+}
+
+#[gpui::test]
+fn messages_for_a_hidden_launcher_are_recorded_once_with_the_first_text(cx: &mut TestAppContext) {
+    let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
+    let stamp = interactions(cx).bump();
+    cx.update(lifecycle::dismiss);
+
+    let warned = unseen_messages(|| {
+        apply_background(
+            Some(stamp),
+            vec![
+                message("No answer from https://host.test/a?key=s3cret"),
+                message("again"),
+            ],
+            cx,
+        );
+    });
+
+    assert_eq!(
+        warned,
+        [
+            "Dropped a message of the gadget, 2 in all: the launcher is hidden. \
+             It said: No answer from https://host.test/a"
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_message_after_a_later_interaction_is_recorded_with_its_text(cx: &mut TestAppContext) {
+    let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
+    let counter = interactions(cx);
+    let stamp = counter.bump();
+    counter.bump();
+
+    let warned =
+        unseen_messages(|| apply_background(Some(stamp), vec![message("Lock failed")], cx));
+
+    assert_eq!(
+        warned,
+        [
+            "Dropped a message of the gadget, 1 in all: the user did something since. \
+             It said: Lock failed"
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_message_behind_a_dismiss_is_recorded_with_its_text(cx: &mut TestAppContext) {
+    let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
+    let stamp = interactions(cx).bump();
+
+    let warned = unseen_messages(|| {
+        apply_background(
+            Some(stamp),
+            vec![
+                torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss,
+                message("Lock failed"),
+            ],
+            cx,
+        );
+    });
+
+    assert_eq!(
+        warned,
+        [
+            "Dropped a message of the gadget, 1 in all: the launcher is hidden. \
+             It said: Lock failed"
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_message_the_launcher_shows_writes_no_warning(cx: &mut TestAppContext) {
+    let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
+    let stamp = interactions(cx).bump();
+
+    let warned =
+        unseen_messages(|| apply_background(Some(stamp), vec![message("Lock failed")], cx));
+
+    assert!(warned.is_empty(), "{warned:?}");
+}
+
 #[gpui::test]
 fn a_dismiss_without_a_stamp_leaves_the_launcher(cx: &mut TestAppContext) {
     let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);

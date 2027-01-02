@@ -237,25 +237,36 @@ fn gate<M>(entry: Entry, cmd: Cmd<M>) -> Done<Cmd<M>> {
             dropped: Vec::new(),
         };
     }
-    let dropped: Vec<Dropped> = cmd
-        .effects()
-        .iter()
-        .filter(|effect| !honoured(entry, effect))
-        .map(|effect| Dropped {
+    let mut dropped = Vec::new();
+    for effect in cmd.effects() {
+        if honoured(entry, &effect) {
+            continue;
+        }
+        warn_dropped(entry, &effect);
+        dropped.push(Dropped {
             effect: effect.name(),
             entry,
-        })
-        .collect();
-    for Dropped { effect, entry } in &dropped {
-        let entry = entry.name();
-        crate::warn!(
-            effect = *effect, entry = entry;
-            "Dropped the {effect} effect at the {entry} entry point: nothing there can act on it"
-        );
+        });
     }
     Done {
         value: cmd.retain_effects(|effect| honoured(entry, effect)),
         dropped,
+    }
+}
+
+fn warn_dropped(entry: Entry, effect: &Effect) {
+    let (name, entry) = (effect.name(), entry.name());
+    match effect {
+        // The record is the only place left for what the message said.
+        Effect::ShowMessage(text) => crate::warn!(
+            effect = name, entry = entry, text = text.as_str();
+            "Dropped the {name} effect at the {entry} entry point: nothing there can act on it. \
+             It said: {text}"
+        ),
+        _ => crate::warn!(
+            effect = name, entry = entry;
+            "Dropped the {name} effect at the {entry} entry point: nothing there can act on it"
+        ),
     }
 }
 

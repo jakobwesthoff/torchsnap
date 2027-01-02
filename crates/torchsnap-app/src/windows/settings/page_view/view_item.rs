@@ -50,9 +50,13 @@ use crate::ports::launcher::{
     EndReason, OpenRefused, SessionId, ViewHandle, ViewMessage, ViewTree,
 };
 use crate::services::interaction::InteractionCounter;
+use crate::services::unseen_messages;
 
 /// The key context of a view item: its keys apply while the focus is in it.
 pub(crate) const VIEW_ITEM: &str = "SettingsViewItem";
+
+/// Why a message of a view that is gone reaches nobody.
+const VIEW_CLOSED: &str = "the settings page closed the view";
 
 /// Moves the selection of the focused stop of a view item.
 #[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
@@ -154,12 +158,17 @@ impl PageView {
         let opened = port.open_settings_view(
             gadget,
             &view,
-            Box::new(move |message| {
-                // A send error means the page went away.
-                torchsnap_base::best_effort::discard(
-                    sender.unbounded_send(message),
-                    "the receiver may be gone",
-                );
+            Box::new({
+                let gadget = gadget.clone();
+                move |message| {
+                    if let Err(unsent) = sender.unbounded_send(message) {
+                        unseen_messages::record_view_message(
+                            &gadget,
+                            unsent.into_inner(),
+                            VIEW_CLOSED,
+                        );
+                    }
+                }
             }),
         );
         let mut block = ViewBlock {
@@ -177,10 +186,12 @@ impl PageView {
                 let id = session.id();
                 block.keyboard = ViewKeyboard::new(id.0);
                 block.session = Some(session);
+                let gadget = gadget.clone();
                 block._pump = Some(cx.spawn(async move |this, cx| {
                     while let Some(message) = receiver.next().await {
-                        let applied =
-                            this.update(cx, |this, cx| this.view_message(pos, id, message, cx));
+                        let applied = this.update(cx, |this, cx| {
+                            this.view_message(pos, &gadget, id, message, cx);
+                        });
                         if applied.is_err() {
                             break;
                         }
@@ -204,6 +215,7 @@ impl PageView {
     fn view_message(
         &mut self,
         pos: Pos,
+        gadget: &GadgetId,
         id: SessionId,
         message: ViewMessage,
         cx: &mut Context<Self>,
@@ -211,15 +223,15 @@ impl PageView {
         let (ViewMessage::Update { session, .. }
         | ViewMessage::Failed { session, .. }
         | ViewMessage::Ended { session, .. }) = &message;
-        if *session != id {
-            return;
-        }
+        let addressed = *session == id;
         let Some(block) = self.views.get_mut(&pos).filter(|block| {
-            block
-                .session
-                .as_ref()
-                .is_some_and(|session| session.id() == id)
+            addressed
+                && block
+                    .session
+                    .as_ref()
+                    .is_some_and(|session| session.id() == id)
         }) else {
+            unseen_messages::record_view_message(gadget, message, VIEW_CLOSED);
             return;
         };
         match message {
@@ -228,7 +240,7 @@ impl PageView {
                 tree,
                 refused,
                 failed,
-                effects,
+                mut effects,
                 ..
             } => {
                 if let Some(tree) = tree {
@@ -239,11 +251,16 @@ impl PageView {
                 if let Some(reason) = refused.or(failed) {
                     block.error = Some(reason);
                 }
-                let shown = effects.into_iter().find_map(|effect| match effect {
-                    Effect::ShowMessage(text) => Some(text),
-                    _ => None,
-                });
-                if let Some(text) = shown {
+                let first = effects
+                    .iter()
+                    .position(|effect| matches!(effect, Effect::ShowMessage(_)))
+                    .map(|at| effects.remove(at));
+                unseen_messages::drop_messages(
+                    gadget,
+                    &mut effects,
+                    "the page shows the first message of a call",
+                );
+                if let Some(Effect::ShowMessage(text)) = first {
                     self.actions.entry(pos).or_default().message = Some(Message {
                         text,
                         fading: false,

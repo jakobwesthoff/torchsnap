@@ -126,10 +126,10 @@ impl Gadget for Counter {
             }
             GadgetEvent::SettingChanged { key, value } => {
                 self.seen.push(format!("setting:{key}={value}"));
-                if key == "dismiss" {
-                    Cmd::dismiss()
-                } else {
-                    Cmd::none()
+                match key.as_str() {
+                    "dismiss" => Cmd::dismiss(),
+                    "fail" => Cmd::show_message("the key is not valid"),
+                    _ => Cmd::none(),
                 }
             }
             GadgetEvent::SettingsAction(id) => {
@@ -563,6 +563,28 @@ fn a_setting_change_cannot_ask_the_host_for_anything() {
 }
 
 #[test]
+fn the_warn_of_a_dropped_message_says_what_the_message_said() {
+    start_counter();
+
+    dispatch::<Counter>(
+        Entry::Setting,
+        GadgetEvent::SettingChanged {
+            key: "fail".into(),
+            value: serde_json::json!(1),
+        },
+    )
+    .expect("started");
+
+    assert_eq!(
+        warnings(),
+        [
+            "Dropped the show-message effect at the setting change entry point: nothing there \
+             can act on it. It said: the key is not valid"
+        ]
+    );
+}
+
+#[test]
 fn a_search_drops_every_effect_it_asks_for() {
     start_counter();
     let done = query::<Counter>(&QueryRequest::new("dismiss")).expect("started");
@@ -864,25 +886,16 @@ fn a_message_of_a_failed_settings_action_is_the_error_the_page_shows() {
 }
 
 #[test]
-fn a_blank_message_still_gives_the_page_an_error_text() {
+fn every_message_of_a_settings_action_reaches_the_host_as_it_is() {
     start_counter();
-    assert_eq!(
-        shown_messages(&settings_action("settings_blank")),
-        ["The settings action failed"]
-    );
-}
-
-#[test]
-fn the_first_of_several_messages_is_the_error_and_the_rest_warn() {
-    start_counter();
+    assert_eq!(shown_messages(&settings_action("settings_blank")), ["  "]);
     assert_eq!(
         shown_messages(&settings_action("settings_twice")),
-        ["first"]
+        ["first", "second"]
     );
-    let warned = warnings();
     assert!(
-        warned.iter().any(|w| w.contains("show-message")),
-        "the dropped message is named: {warned:?}"
+        warnings().is_empty(),
+        "the host picks one and records the rest"
     );
 }
 

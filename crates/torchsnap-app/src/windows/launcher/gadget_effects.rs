@@ -13,6 +13,7 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 
 use super::FooterLine;
 use super::lifecycle;
+use crate::services::unseen_messages;
 
 /// Acts on the effects of a background call of `gadget_id`, on the main
 /// thread. Nothing happens while the launcher is hidden: the user has
@@ -22,18 +23,30 @@ use super::lifecycle;
 /// interaction. Any key the user pressed since the gadget's request
 /// started has moved the count, and the launcher then belongs to what
 /// they are doing now.
-pub fn apply(gadget_id: &GadgetId, stamp: Option<UserStamp>, effects: Vec<Effect>, cx: &mut App) {
+pub fn apply(
+    gadget_id: &GadgetId,
+    stamp: Option<UserStamp>,
+    mut effects: Vec<Effect>,
+    cx: &mut App,
+) {
     if !lifecycle::is_visible(cx) {
+        unseen_messages::drop_messages(gadget_id, &mut effects, "the launcher is hidden");
+        if effects.is_empty() {
+            return;
+        }
         log::debug!(gadget:% = gadget_id; "Dropped the effects of a call: the launcher is hidden");
         return;
     }
     let latest = lifecycle::interaction(cx).current();
     let current = stamp.is_some_and(|stamp| stamp.value == latest);
+    if !current {
+        unseen_messages::drop_messages(gadget_id, &mut effects, "the user did something since");
+    }
     for effect in effects {
         match effect {
             Effect::Dismiss if current => lifecycle::dismiss(cx),
-            Effect::ShowMessage(text) if current => show_message(gadget_id, text, cx),
-            Effect::Dismiss | Effect::ShowMessage(_) => {
+            Effect::ShowMessage(text) => show_message(gadget_id, text, cx),
+            Effect::Dismiss => {
                 log::debug!(
                     gadget:% = gadget_id, effect = effect.name(); "Dropped the {} effect: the user did something since",
                     effect.name()
@@ -64,6 +77,9 @@ pub(super) fn gadget_name(gadget_id: &GadgetId, cx: &App) -> String {
 fn show_message(gadget_id: &GadgetId, text: String, cx: &mut App) {
     let name = gadget_name(gadget_id, cx);
     let Some(window) = lifecycle::launcher_window(cx) else {
+        // A dismiss before the message in the same call took the window.
+        let mut unseen = vec![Effect::ShowMessage(text)];
+        unseen_messages::drop_messages(gadget_id, &mut unseen, "the launcher is hidden");
         return;
     };
     let line = FooterLine::from_gadget(&name, &text);

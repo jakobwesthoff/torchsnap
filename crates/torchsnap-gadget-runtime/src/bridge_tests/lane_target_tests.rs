@@ -6,7 +6,8 @@
 
 use super::super::*;
 use super::support::*;
-use crate::runtime::lane::{Event, LaneTarget, Queued};
+use crate::judge::NO_MEANING;
+use crate::runtime::lane::{Event, LaneTarget, Queued, ViewDrops};
 use torchsnap_base::console::testing::collecting_console;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::caps::ClipboardWatchCap;
@@ -279,6 +280,37 @@ fn a_late_answer_applies_what_has_meaning_and_names_what_it_dropped() {
 }
 
 #[test]
+fn a_late_answer_records_what_a_dropped_message_said() {
+    use crate::bindings::torchsnap::gadget::ui_types::Effect as Wit;
+    let rig = target_rig("minimal-gadget", true);
+    // Without the user's stamp nobody sees a message.
+    let events = [Queued {
+        event: Event::Shortcut("open".into()),
+        stamp: None,
+    }];
+
+    rig.target.settle_late(
+        &events,
+        None,
+        Ok(update_of(vec![Wit::ShowMessage(
+            "No answer from https://host.test/a?key=s3cret".into(),
+        )])),
+        std::time::Duration::from_secs(5),
+    );
+
+    assert_eq!(
+        rig.records("gadget.lane"),
+        [(
+            Level::Warn,
+            "A shortcut answered after 5.0 s, when its caller had stopped waiting; \
+             applied: none; dropped: show-message; the dropped message said: \
+             No answer from https://host.test/a"
+                .to_owned()
+        )]
+    );
+}
+
+#[test]
 fn a_late_answer_with_nothing_to_apply_hands_nothing_on() {
     use crate::bindings::torchsnap::gadget::ui_types::Effect as Wit;
     let rig = target_rig("minimal-gadget", true);
@@ -334,6 +366,48 @@ fn a_late_answer_after_the_gadget_was_torn_down_leaves_a_debug_record() {
         debug,
         ["the gadget was torn down before its effects were applied"]
     );
+}
+
+#[test]
+fn a_message_of_a_gadget_torn_down_meanwhile_is_recorded_with_its_text() {
+    use crate::bindings::torchsnap::gadget::ui_types::Effect as Wit;
+    let message = || {
+        update_of(vec![
+            Wit::Dismiss,
+            Wit::ShowMessage("No answer from https://host.test/a?key=s3cret".into()),
+        ])
+    };
+    let warned = |rig: &TargetRig| rig.records("gadget.effect");
+    let expected = |call: &str| {
+        [(
+            Level::Warn,
+            format!(
+                "Dropped the show-message effect of {call}, 1 in all: the gadget was torn \
+                 down before its effects were applied. It said: No answer from https://host.test/a"
+            ),
+        )]
+    };
+
+    let rig = target_rig("minimal-gadget", false);
+    let completed = [Queued {
+        event: Event::Completed(3),
+        stamp: Some(fresh_stamp()),
+    }];
+    rig.target.settle(&completed, None, &Ok(message()));
+    assert_eq!(warned(&rig), expected("a background call"));
+
+    let rig = target_rig("minimal-gadget", false);
+    let action = [Queued {
+        event: Event::Action("go".into()),
+        stamp: Some(fresh_stamp()),
+    }];
+    rig.target.settle_late(
+        &action,
+        None,
+        Ok(message()),
+        std::time::Duration::from_secs(1),
+    );
+    assert_eq!(warned(&rig), expected("a late answer"));
 }
 
 #[test]
@@ -647,11 +721,15 @@ fn the_dropped_effects_of_a_view_call_are_one_record_per_kind() {
     let (call, op) = some_call(&rig);
     let session = torchsnap_gadget_services::host_api::views::SessionId(1);
     let mut dropped = crate::judge::Dropped::default();
-    dropped.add("dismiss");
-    dropped.add("dismiss");
+    dropped.add(&Effect::Dismiss);
+    dropped.add(&Effect::Dismiss);
+    let drops = ViewDrops {
+        call: "rebuild",
+        why: NO_MEANING,
+        dropped,
+    };
 
-    rig.target
-        .view_effects_dropped(session, Some(op), "rebuild", &dropped);
+    rig.target.view_effects_dropped(session, Some(op), &drops);
     call.finish("done");
 
     assert!(collected(&rig, "gadget.lane").is_empty());

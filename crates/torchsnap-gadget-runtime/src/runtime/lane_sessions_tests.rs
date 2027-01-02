@@ -864,6 +864,21 @@ fn held_back_lines_are_recorded_once_per_window() {
     );
 }
 
+#[test]
+fn a_held_back_line_is_recorded_without_the_secret_of_its_url() {
+    let clock = crate::runtime::clock::FakeClock::new();
+    let notes = GadgetNotes::new(Arc::clone(&clock) as Arc<dyn crate::runtime::clock::Clock>);
+    let mut held = HeldLines::default();
+
+    let mut message = update_saying(1, None, &["one", "see https://host.test/a?key=s3cret"]);
+    let recorded = limit_lines(&notes, &mut held, clock.now(), &mut message);
+
+    assert_eq!(
+        recorded.as_deref(),
+        Some("Held back a view's footer line (one per 2 s): see https://host.test/a")
+    );
+}
+
 /// Lines held after the last record of a burst are named when the
 /// session ends, and the session leaves the table.
 #[test]

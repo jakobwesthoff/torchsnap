@@ -31,7 +31,7 @@ use super::runtime::WasmGadgetInstance;
 use super::runtime::clock::Clock;
 use super::runtime::instance::Traced;
 use super::runtime::lane::{
-    Called, Event, GadgetLane, LaneTarget, Queued, Timers, call_stamp, timer_thread,
+    Called, Event, GadgetLane, LaneTarget, Queued, Timers, ViewDrops, call_stamp, timer_thread,
 };
 use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable, request_thread};
 use super::subscription_set::{ClipboardSource, Fire, SubscriptionSet};
@@ -281,6 +281,23 @@ impl GuestTarget {
 }
 
 impl GuestTarget {
+    /// Hands the effects of `call` to the gadget's slot. A gadget torn down
+    /// meanwhile has none, and then the record is all that is left of a
+    /// message.
+    fn hand_on(&self, console: &Log, call: &str, stamp: Option<UserStamp>, effects: Vec<Effect>) {
+        const TORN_DOWN: &str = "the gadget was torn down before its effects were applied";
+        if effects.is_empty() {
+            return;
+        }
+        match self.links.upgrade() {
+            Some(links) => links.honour(stamp, effects),
+            None => {
+                Dropped::messages_of(&effects).record(console, call, TORN_DOWN);
+                self.debug(TORN_DOWN);
+            }
+        }
+    }
+
     /// What a view call answered, as the lane takes it. A call that trapped
     /// has crashed the gadget by the time this returns, which ends its
     /// sessions; the text it leaves is not read.
@@ -546,13 +563,7 @@ impl LaneTarget for GuestTarget {
         judged
             .dropped
             .record(&console, "a background call", NO_MEANING);
-        if judged.honoured.is_empty() {
-            return;
-        }
-        match self.links.upgrade() {
-            Some(links) => links.honour(stamp, judged.honoured),
-            None => self.debug("the gadget was torn down before its effects were applied"),
-        }
+        self.hand_on(&console, "a background call", stamp, judged.honoured);
     }
 
     /// An action, shortcut or settings action whose caller stopped waiting
@@ -602,22 +613,20 @@ impl LaneTarget for GuestTarget {
                 names.join(", ")
             }
         };
+        let said = match judged.dropped.text() {
+            Some(text) => format!("; the dropped message said: {text}"),
+            None => String::new(),
+        };
         torchsnap_base::record!(
             console,
             Warn,
             "gadget.lane", seconds = seconds, applied = list(&applied).to_string(), dropped = list(&dropped).to_string();
             "{what} answered after {seconds:.1} s, when its caller had stopped waiting; \
-             applied: {}; dropped: {}",
+             applied: {}; dropped: {}{said}",
             list(&applied),
             list(&dropped)
         );
-        if judged.honoured.is_empty() {
-            return;
-        }
-        match self.links.upgrade() {
-            Some(links) => links.honour(stamp, judged.honoured),
-            None => self.debug("the gadget was torn down before its effects were applied"),
-        }
+        self.hand_on(&console, "a late answer", stamp, judged.honoured);
     }
 
     fn deliver(&self, id: RequestId) -> bool {
@@ -680,18 +689,13 @@ impl LaneTarget for GuestTarget {
         }
     }
 
-    fn view_effects_dropped(
-        &self,
-        session: SessionId,
-        op: Option<OpId>,
-        call: &'static str,
-        dropped: &Dropped,
-    ) {
+    fn view_effects_dropped(&self, session: SessionId, op: Option<OpId>, drops: &ViewDrops) {
         let console = self
             .console
             .with_op(op)
             .with_thread(session_thread(session));
-        dropped.record(&console, &format!("a view's {call}"), NO_MEANING);
+        let ViewDrops { call, why, dropped } = drops;
+        dropped.record(&console, &format!("a view's {call}"), why);
     }
 
     fn warn(&self, message: &str) {

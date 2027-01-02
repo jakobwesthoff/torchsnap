@@ -683,6 +683,92 @@ fn a_message_of_another_session_is_ignored(cx: &mut TestAppContext) {
     assert!(!rig.has("a"));
 }
 
+/// What the warnings say while the host delivers `message` to `session`.
+fn warned_of(rig: &mut Rig, session: SessionId, message: ViewMessage) -> Vec<String> {
+    crate::test_support::log_capture::logged_during(|| {
+        assert!(rig.host.views().deliver(session, message));
+        rig.cx.run_until_parked();
+    })
+    .into_iter()
+    .filter(|record| record.level == log::Level::Warn)
+    .map(|record| {
+        assert_eq!(record.field("gadget"), "notes");
+        record.message
+    })
+    .collect()
+}
+
+fn saying(session: SessionId, texts: &[&str]) -> ViewMessage {
+    let effects = texts
+        .iter()
+        .map(|text| torchsnap_gadget_ui::Effect::ShowMessage((*text).into()))
+        .collect();
+    update_with(session, 2, None, None, effects)
+}
+
+#[gpui::test]
+fn what_a_view_says_after_the_user_left_the_page_is_recorded(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open").id;
+    rig.leave_the_page();
+
+    let text = "No answer from https://host.test/a?key=s3cret";
+    assert_eq!(
+        warned_of(&mut rig, session, saying(session, &[text, "again"])),
+        [
+            "Dropped a message of the gadget, 2 in all: the settings page closed the view. \
+             It said: No answer from https://host.test/a"
+        ]
+    );
+    let failed = ViewMessage::Failed {
+        session,
+        reason: "cannot open".into(),
+    };
+    assert_eq!(
+        warned_of(&mut rig, session, failed),
+        ["Dropped the failure of a view: the settings page closed the view. It said: cannot open"]
+    );
+}
+
+#[gpui::test]
+fn the_page_shows_the_first_message_of_a_call_and_records_the_others(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open").id;
+
+    let warned = warned_of(
+        &mut rig,
+        session,
+        saying(session, &["first", "second", "third"]),
+    );
+
+    assert!(rig.has("action-message-0-0"));
+    assert_eq!(
+        warned,
+        [
+            "Dropped a message of the gadget, 2 in all: the page shows the first message of a \
+             call. It said: second"
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_message_for_another_session_of_the_page_is_recorded(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open").id;
+    let other = SessionId(session.0 + 100);
+
+    let warned = warned_of(&mut rig, session, saying(other, &["lost"]));
+
+    assert!(!rig.has("action-message-0-0"));
+    assert_eq!(
+        warned,
+        [
+            "Dropped a message of the gadget, 1 in all: the settings page closed the view. \
+             It said: lost"
+        ]
+    );
+}
+
 // =========================================================
 // The keyboard
 // =========================================================

@@ -7,6 +7,7 @@
 use super::super::*;
 use super::support::*;
 use crate::ports::launcher::SessionId;
+use crate::test_support::ids::gid;
 use crate::windows::launcher::escape::EscapeOutcome;
 use crate::windows::launcher::{CHANGE_DELAY, Launcher};
 use gpui::{Entity, TestAppContext, VisualTestContext};
@@ -394,7 +395,7 @@ fn a_question_asked_on_the_painted_tree_ends_when_a_newer_tree_that_changes_the_
             Vec::new(),
             Origin::Launcher,
         );
-        launcher.apply_view_message(SessionId(1), changed, window, cx);
+        launcher.apply_view_message(&gid("calculator"), SessionId(1), changed, window, cx);
         let painted = launcher.view.as_ref().and_then(|open| open.painted.clone());
         assert_eq!(painted.map(|(version, _)| version), Some(1), "no frame yet");
         launcher.click_view_actionable(

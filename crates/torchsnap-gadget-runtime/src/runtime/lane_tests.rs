@@ -9,6 +9,7 @@ use std::thread;
 use std::time::Instant;
 
 use super::*;
+use crate::judge::Dropped;
 use crate::runtime::clock::FakeClock;
 use crate::session_types::{QueuedEvent, SessionReply, TreeReply};
 use torchsnap_gadget_services::host_api::views::ViewMessage;
@@ -53,8 +54,7 @@ struct Fake {
     warns: Mutex<Vec<String>>,
     /// The warnings of `warns` that were about a session, with its id.
     session_warns: Mutex<Vec<(SessionId, String)>>,
-    /// Each `view_effects_dropped` call: its session, operation, call name
-    /// and drops.
+    /// Each `view_effects_dropped` call.
     view_drops: Mutex<Vec<ViewDrop>>,
     debugs: Mutex<Vec<String>>,
     /// Runs in each `debug`, as a target that writes its record
@@ -90,15 +90,19 @@ struct Fake {
     on_deliver: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
-/// The drops of a call that asked for one `dismiss`.
-fn one_dismiss() -> Dropped {
+/// The drops of `call`, a view's call that asked for one `dismiss`.
+fn one_dismiss(call: &'static str) -> ViewDrops {
     let mut dropped = Dropped::default();
-    dropped.add("dismiss");
-    dropped
+    dropped.add(&torchsnap_gadget_ui::Effect::Dismiss);
+    ViewDrops {
+        call,
+        why: crate::judge::NO_MEANING,
+        dropped,
+    }
 }
 
 /// What one `view_effects_dropped` call said.
-type ViewDrop = (SessionId, Option<OpId>, &'static str, Dropped);
+type ViewDrop = (SessionId, Option<OpId>, ViewDrops);
 
 /// The events of a call whose caller gave up, and its answer.
 type LateAnswer = (Vec<Event>, Result<Echo, String>);
@@ -364,17 +368,11 @@ impl LaneTarget for Fake {
         self.warns.lock().unwrap().push(message.to_owned());
     }
 
-    fn view_effects_dropped(
-        &self,
-        session: SessionId,
-        op: Option<OpId>,
-        call: &'static str,
-        dropped: &Dropped,
-    ) {
+    fn view_effects_dropped(&self, session: SessionId, op: Option<OpId>, drops: &ViewDrops) {
         self.view_drops
             .lock()
             .unwrap()
-            .push((session, op, call, dropped.clone()));
+            .push((session, op, drops.clone()));
     }
 
     fn warn_session(&self, session: SessionId, message: &str) {
@@ -1597,6 +1595,85 @@ fn a_result_of_a_session_closed_meanwhile_is_discarded_but_its_wake_runs() {
     assert_eq!(received.so_far(), ["update 1 v0 c0 OpenUser"]);
 }
 
+/// The message of a view closed while its call ran, which the lane drops.
+fn message_of_a_closed_view() -> ViewDrops {
+    let mut dropped = Dropped::default();
+    dropped.add(&torchsnap_gadget_ui::Effect::ShowMessage("lost".into()));
+    ViewDrops {
+        call: "call",
+        why: "the view was closed while it ran",
+        dropped,
+    }
+}
+
+fn answer_with_a_message() -> SessionOutcome {
+    use torchsnap_gadget_ui::Effect;
+    SessionOutcome {
+        reply: Ok(SessionReply {
+            tree: TreeReply::Same,
+            effects: vec![Effect::Dismiss, Effect::ShowMessage("lost".into())],
+            subscriptions: Vec::new(),
+            ..SessionReply::default()
+        }),
+        wake_gadget: false,
+        op: None,
+    }
+}
+
+#[test]
+fn a_message_of_a_view_closed_while_its_update_ran_is_handed_on_for_the_record() {
+    let rig = rig();
+    let (id, _received) = open_session(&rig);
+    rig.fake.answer_sessions_with(answer_with_a_message());
+    let (entered, release) = rig.fake.hold_next_call();
+    ViewSessions::send(&*rig.lane, id, query("a"), None);
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the update runs");
+    ViewSessions::close(&*rig.lane, id);
+    release.send(()).unwrap();
+
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
+    assert_eq!(
+        *rig.fake.view_drops.lock().unwrap(),
+        [(id, None, message_of_a_closed_view())]
+    );
+}
+
+#[test]
+fn a_message_of_a_view_closed_while_it_opened_is_handed_on_for_the_record() {
+    let rig = rig();
+    rig.fake.answer_sessions_with(answer_with_a_message());
+    let (entered, release) = rig.fake.hold_next_call();
+    let (sink, _received) = view_sink();
+    let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the open runs");
+    ViewSessions::close(&*rig.lane, id);
+    release.send(()).unwrap();
+
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
+    assert_eq!(
+        *rig.fake.view_drops.lock().unwrap(),
+        [(id, None, message_of_a_closed_view())]
+    );
+}
+
+#[test]
+fn a_message_of_a_view_whose_lane_closed_while_it_ran_is_handed_on_for_the_record() {
+    let rig = rig();
+    let (id, _received) = open_session(&rig);
+    rig.fake.answer_sessions_with(answer_with_a_message());
+    let (entered, release) = rig.fake.hold_next_call();
+    ViewSessions::send(&*rig.lane, id, query("a"), None);
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the update runs");
+    rig.lane.close();
+    release.send(()).unwrap();
+
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
+    assert_eq!(
+        *rig.fake.view_drops.lock().unwrap(),
+        [(id, None, message_of_a_closed_view())]
+    );
+}
+
 #[test]
 fn open_then_close_in_one_frame_leaves_no_session() {
     let rig = rig();
@@ -2507,7 +2584,7 @@ fn a_rebuild_keeps_its_message_and_hands_gadget_wide_effects_to_the_target() {
     );
     assert_eq!(
         *rig.fake.view_drops.lock().unwrap(),
-        [(SessionId(1), op, "rebuild", one_dismiss())]
+        [(SessionId(1), op, one_dismiss("rebuild"))]
     );
     assert!(rig.fake.warns.lock().unwrap().is_empty());
     assert!(rig.fake.session_warns.lock().unwrap().is_empty());
@@ -2658,12 +2735,7 @@ fn an_open_without_the_users_stamp_may_ask_only_what_a_rebuild_may() {
     assert_eq!(effects, [Effect::ShowMessage("hi".into())]);
     assert_eq!(
         *rig.fake.view_drops.lock().unwrap(),
-        [(
-            SessionId(1),
-            None,
-            "open without a user event",
-            one_dismiss()
-        )]
+        [(SessionId(1), None, one_dismiss("open without a user event"))]
     );
     assert!(rig.fake.warns.lock().unwrap().is_empty());
     assert!(rig.fake.session_warns.lock().unwrap().is_empty());

@@ -225,43 +225,7 @@ fn events_effects<G: Gadget>(
     event: GadgetEvent<G::Msg>,
 ) -> Result<Vec<Effect>, runtime::Unavailable> {
     let done = runtime::dispatch::<G>(entry, event)?;
-    let effects = done.value.into_effects();
-    if entry == Entry::SettingsAction {
-        return Ok(one_failure(effects));
-    }
-    Ok(effects)
-}
-
-/// What the page shows when the message of a failed settings action is
-/// blank, so it never shows an error without a text.
-const BLANK_FAILURE: &str = "The settings action failed";
-
-/// A settings action shows one message under its item: the first, and a
-/// blank one becomes the generic failure. The other messages are dropped
-/// with a warn record.
-fn one_failure(effects: Vec<Effect>) -> Vec<Effect> {
-    let mut seen = false;
-    effects
-        .into_iter()
-        .filter_map(|effect| match effect {
-            Effect::ShowMessage(_) if seen => {
-                crate::warn!(
-                    effect = "show-message";
-                    "Dropped the show-message effect: a settings action shows one message, and the first one counts"
-                );
-                None
-            }
-            Effect::ShowMessage(text) => {
-                seen = true;
-                Some(Effect::ShowMessage(if text.trim().is_empty() {
-                    BLANK_FAILURE.to_owned()
-                } else {
-                    text
-                }))
-            }
-            other => Some(other),
-        })
-        .collect()
+    Ok(done.value.into_effects())
 }
 
 #[cfg(test)]

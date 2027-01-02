@@ -87,7 +87,7 @@ fn dropped_effects_of_one_kind_are_counted_once_each() {
         vec![Effect::Dismiss, Effect::RerunQuery, Effect::Dismiss],
     );
     assert_eq!(judged.honoured, vec![Effect::RerunQuery]);
-    assert_eq!(judged.dropped, Dropped(vec![("dismiss", 2)]));
+    assert_eq!(judged.dropped, dropped_kinds(&[("dismiss", 2)]));
 }
 
 #[test]
@@ -186,7 +186,18 @@ fn gadget_wide_effects_pass_from_every_call() {
 
 /// The drops of a call that asked for one effect of each of `names`.
 fn one_of_each(names: &[&'static str]) -> Dropped {
-    Dropped(names.iter().map(|name| (*name, 1)).collect())
+    let counted: Vec<_> = names.iter().map(|name| (*name, 1)).collect();
+    dropped_kinds(&counted)
+}
+
+/// Dropped effects that carry no message, each kind with its count.
+fn dropped_kinds(kinds: &[(&'static str, usize)]) -> Dropped {
+    let kind = |&(name, count)| DroppedKind {
+        name,
+        count,
+        text: None,
+    };
+    Dropped(kinds.iter().map(kind).collect())
 }
 
 #[test]
@@ -316,11 +327,53 @@ fn a_result_action_and_a_shortcut_honour_their_rows_of_the_table() {
 }
 
 #[test]
+fn dropped_messages_write_one_warn_with_the_first_text_and_no_secret_of_a_url() {
+    let (console, collector) = collecting_console();
+    let judged = judge(
+        Standing::Background,
+        vec![
+            Effect::ShowMessage("No answer from https://host.test/a?key=s3cret".into()),
+            Effect::ShowMessage("again".into()),
+        ],
+    );
+
+    judged.dropped.record(
+        &console.for_gadget("gadget-a"),
+        "a background call",
+        NO_MEANING,
+    );
+
+    let records: Vec<_> = collector
+        .records()
+        .iter()
+        .filter(|record| record.gadget.as_deref() == Some("gadget-a"))
+        .map(|record| (record.level, record.message.clone(), record.fields.clone()))
+        .collect();
+    assert_eq!(
+        records,
+        [(
+            Level::Warn,
+            "Dropped the show-message effect of a background call, 2 in all: they have no \
+             meaning there. It said: No answer from https://host.test/a"
+                .to_owned(),
+            vec![
+                ("effect".to_owned(), Value::Text("show-message".to_owned())),
+                ("count".to_owned(), Value::Int(2)),
+                (
+                    "text".to_owned(),
+                    Value::Text("No answer from https://host.test/a".to_owned())
+                ),
+            ]
+        )]
+    );
+}
+
+#[test]
 fn dropped_effects_write_one_warn_per_kind_with_the_count() {
     let (console, collector) = collecting_console();
     let mut dropped = Dropped::default();
-    for name in ["dismiss", "close-view", "dismiss"] {
-        dropped.add(name);
+    for effect in [Effect::Dismiss, Effect::CloseView, Effect::Dismiss] {
+        dropped.add(&effect);
     }
 
     dropped.record(

@@ -608,3 +608,100 @@ fn a_dismiss_of_the_latest_interaction_hides_the_launcher(cx: &mut TestAppContex
     window.run_until_parked();
     assert!(!cx.update(|cx| lifecycle::is_visible(cx)));
 }
+
+// =========================================================
+// Messages nobody sees
+// =========================================================
+
+/// What the warnings say while the host delivers `message` to session 1.
+fn warned_of(
+    port: &Arc<ViewPort>,
+    message: ViewMessage,
+    cx: &mut VisualTestContext,
+) -> Vec<String> {
+    crate::test_support::log_capture::logged_during(|| {
+        port.deliver(1, message);
+        cx.run_until_parked();
+    })
+    .into_iter()
+    .filter(|record| record.level == log::Level::Warn)
+    .map(|record| {
+        assert_eq!(record.field("gadget"), "calculator");
+        record.message
+    })
+    .collect()
+}
+
+#[gpui::test]
+fn what_a_view_says_after_it_closed_is_recorded(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    type_query(&launcher, "", cx);
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
+
+    let saying = vec![
+        Effect::ShowMessage("No answer from https://host.test/a?key=s3cret".into()),
+        Effect::ShowMessage("again".into()),
+    ];
+    assert_eq!(
+        warned_of(&port, view_update(1, 2, None, saying, Origin::Gadget), cx),
+        [
+            "Dropped a message of the gadget, 2 in all: the launcher closed the view. \
+             It said: No answer from https://host.test/a"
+        ]
+    );
+    assert_eq!(
+        warned_of(&port, update(1, 2, None, None, Some("no network"), 0), cx),
+        ["Dropped the failure of a view: the launcher closed the view. It said: no network"]
+    );
+    let failed = ViewMessage::Failed {
+        session: SessionId(1),
+        reason: "cannot open".into(),
+    };
+    assert_eq!(
+        warned_of(&port, failed, cx),
+        ["Dropped the failure of a view: the launcher closed the view. It said: cannot open"]
+    );
+}
+
+#[gpui::test]
+fn a_message_of_a_view_from_an_older_interaction_is_recorded(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    type_query(&launcher, "=2", cx);
+    let stale = stamp_of(&launcher, 1, cx);
+
+    let message = view_update(
+        1,
+        1,
+        None,
+        vec![Effect::ShowMessage("old".into())],
+        Origin::User(stale),
+    );
+
+    assert_eq!(
+        warned_of(&port, message, cx),
+        ["Dropped a message of the gadget, 1 in all: the user did something since. It said: old"]
+    );
+}
+
+#[gpui::test]
+fn a_message_behind_the_close_of_its_view_is_recorded(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "a", cx);
+    open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
+
+    let message = view_update(
+        1,
+        1,
+        None,
+        vec![Effect::CloseView, Effect::ShowMessage("late".into())],
+        Origin::Gadget,
+    );
+
+    assert_eq!(
+        warned_of(&port, message, cx),
+        ["Dropped a message of the gadget, 1 in all: the launcher closed the view. It said: late"]
+    );
+}

@@ -554,6 +554,13 @@ the effects and writes one warning when the call failed, with what the user
 asked for and the reason. A failure is therefore in the log also when the
 launcher has closed, or when the gadget was off and never got the call.
 
+A message can also come too late for anybody to see it: the launcher is
+hidden, the user has typed on, or the view that sent it is closed. The code
+that drops the message then writes a warning with its text. In the app,
+`services/unseen_messages.rs` does that for the launcher and the settings
+pages. In the runtime and the host it is `Dropped` in `judge.rs`, which counts
+what one call lost and keeps the first text.
+
 ### Opening, copying, app commands and system actions
 
 Some calls of a gadget act on the user's desktop: it opens a URL or a

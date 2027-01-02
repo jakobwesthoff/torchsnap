@@ -45,6 +45,7 @@ use crate::ports::launcher::{
     EndReason, OpenRefused, OpenView, RememberedItem, Route, SessionId, ViewHandle, ViewImages,
     ViewInput, ViewMessage, ViewTree,
 };
+use crate::services::unseen_messages;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::windows::launcher::confirm::{ConfirmTarget, Confirmation};
@@ -661,6 +662,9 @@ pub(in crate::windows::launcher) fn end_line(reason: EndReason, name: &str) -> O
     }
 }
 
+/// Why a message of a view that is gone reaches nobody.
+const VIEW_CLOSED: &str = "the launcher closed the view";
+
 /// Whether a view of `activation` stands on a level of the stack: one an
 /// action of the list or another view opened.
 fn stacks(activation: &Activation) -> bool {
@@ -786,12 +790,17 @@ impl Launcher {
         let opened = lifecycle::services(cx).port.open_view(
             &gadget,
             request,
-            Box::new(move |message| {
-                // A send error means the launcher closed the view.
-                torchsnap_base::best_effort::discard(
-                    sender.unbounded_send(message),
-                    "the receiver may be gone",
-                );
+            Box::new({
+                let gadget = gadget.clone();
+                move |message| {
+                    if let Err(unsent) = sender.unbounded_send(message) {
+                        unseen_messages::record_view_message(
+                            &gadget,
+                            unsent.into_inner(),
+                            VIEW_CLOSED,
+                        );
+                    }
+                }
             }),
         );
         let session = match opened {
@@ -821,7 +830,7 @@ impl Launcher {
             use futures::StreamExt as _;
             while let Some(message) = receiver.next().await {
                 let applied = this.update_in(cx, |this, window, cx| {
-                    this.apply_view_message(id, message, window, cx);
+                    this.apply_view_message(&gadget, id, message, window, cx);
                     cx.notify();
                 });
                 if applied.is_err() {
@@ -1238,16 +1247,21 @@ impl Launcher {
     /// launcher closed meanwhile is dropped.
     fn apply_view_message(
         &mut self,
+        gadget: &GadgetId,
         id: SessionId,
         message: ViewMessage,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(open) = self.view.as_mut().filter(|open| open.session.id() == id) else {
+        if self
+            .view
+            .as_ref()
+            .is_none_or(|open| open.session.id() != id)
+        {
             log::debug!(thread = torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Session, id.0).to_string().as_str(); "Dropped a message of the closed view {}", id.0);
+            unseen_messages::record_view_message(gadget, message, VIEW_CLOSED);
             return;
-        };
-        let gadget = open.session.gadget().clone();
+        }
         match message {
             ViewMessage::Update {
                 version,
@@ -1262,7 +1276,7 @@ impl Launcher {
                 images,
                 ..
             } => {
-                let name = gadget_effects::gadget_name(&gadget, cx);
+                let name = gadget_effects::gadget_name(gadget, cx);
                 let now = cx.background_executor().now();
                 let Some(open) = self.view.as_mut() else {
                     return;
@@ -1356,7 +1370,7 @@ impl Launcher {
                 // Nothing opened. A view typed or a shortcut asked for
                 // leaves the field its text.
                 self.view = None;
-                let name = gadget_effects::gadget_name(&gadget, cx);
+                let name = gadget_effects::gadget_name(gadget, cx);
                 let line = FooterLine::from_gadget(&name, &reason);
                 if back {
                     // The level the view would have covered, or that a
@@ -1368,7 +1382,7 @@ impl Launcher {
             ViewMessage::Ended { reason, .. } => {
                 self.confirm = None;
                 let ended = self.view.take();
-                let name = gadget_effects::gadget_name(&gadget, cx);
+                let name = gadget_effects::gadget_name(gadget, cx);
                 let line = end_line(reason, &name).map(FooterLine::error);
                 self.return_to_bottom(ended.map(|open| open.activation), window, cx);
                 self.footer_line = line;
@@ -1385,28 +1399,41 @@ impl Launcher {
     fn apply_view_effects(
         &mut self,
         id: SessionId,
-        effects: Vec<torchsnap_gadget_ui::Effect>,
+        mut effects: Vec<torchsnap_gadget_ui::Effect>,
         stamp: Option<UserStamp>,
         gadget_initiated: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         use torchsnap_gadget_ui::Effect;
+        let Some(open) = &self.view else {
+            return;
+        };
+        let gadget = &open.session.gadget().clone();
         let latest = lifecycle::interaction(cx).current();
         let current = stamp.is_some_and(|stamp| stamp.value == latest);
-        for effect in effects {
-            let Some(open) = self.view.as_ref().filter(|open| open.session.id() == id) else {
+        if stamp.is_some() && !current {
+            unseen_messages::drop_messages(gadget, &mut effects, "the user did something since");
+        }
+        let mut effects = effects.into_iter();
+        while let Some(effect) = effects.next() {
+            if self
+                .view
+                .as_ref()
+                .is_none_or(|open| open.session.id() != id)
+            {
                 log::debug!(
                     effect = effect.name(), thread = torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Session, id.0).to_string().as_str(); "Dropped the {} effect of the closed view {}",
                     effect.name(),
                     id.0
                 );
+                let mut rest = std::iter::once(effect).chain(effects).collect();
+                unseen_messages::drop_messages(gadget, &mut rest, VIEW_CLOSED);
                 return;
-            };
-            let gadget = open.session.gadget().clone();
+            }
             match effect {
-                Effect::ShowMessage(text) if stamp.is_none() || current => {
-                    let name = gadget_effects::gadget_name(&gadget, cx);
+                Effect::ShowMessage(text) => {
+                    let name = gadget_effects::gadget_name(gadget, cx);
                     self.show_footer(FooterLine::from_gadget(&name, &text), cx);
                 }
                 // The host judged `close` by the call alone; what it does
@@ -1418,15 +1445,11 @@ impl Launcher {
                 }
                 Effect::Dismiss if current => cx.defer(lifecycle::dismiss),
                 Effect::OpenSettings if current => {
+                    let section = Some(gadget.to_string());
                     cx.defer(move |cx| {
                         // `open` logs a failure itself.
                         torchsnap_base::best_effort::discard(
-                            registry::open(
-                                OpenRequest::Settings {
-                                    section: Some(gadget.to_string()),
-                                },
-                                cx,
-                            ),
+                            registry::open(OpenRequest::Settings { section }, cx),
                             "open logs its own failure",
                         );
                     });
@@ -1435,7 +1458,7 @@ impl Launcher {
                     let stamp = stamp.expect("a current effect has a stamp");
                     self.open_requested_view(
                         RequestedView {
-                            gadget,
+                            gadget: gadget.clone(),
                             view: request.view,
                             argument: request.argument,
                             query: request.query.unwrap_or_default(),
