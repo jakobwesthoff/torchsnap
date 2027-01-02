@@ -1979,3 +1979,42 @@ fn a_view_call_parts_its_effects_into_the_views_the_hosts_and_the_dropped() {
     );
     assert_eq!(finished.dropped_effects.dropped, [Effect::Dismiss]);
 }
+
+/// The launcher never shows a refused tree, so an effect that points into it
+/// has no target.
+#[test]
+fn a_view_call_with_a_refused_tree_drops_what_points_into_it() {
+    let mut sessions = one_open();
+    sessions.send(SessionId(1), query("a"), Some(stamp(1)));
+    let work = sessions.take_work(SessionId(1)).expect("the update");
+    let outcome = SessionOutcome {
+        reply: Ok(SessionReply {
+            tree: TreeReply::Refused("too deep".into()),
+            effects: vec![
+                Effect::Select("row".into()),
+                Effect::SetQuery("q".into()),
+                Effect::Fail("no disk".into()),
+            ],
+            ..SessionReply::default()
+        }),
+        ..ok()
+    };
+
+    let finished = sessions.finish(SessionId(1), &work, Ok(Some(outcome)), false);
+
+    let Some((
+        _,
+        ViewMessage::Update {
+            effects, refused, ..
+        },
+    )) = finished.message
+    else {
+        panic!("an update");
+    };
+    assert_eq!(refused.as_deref(), Some("too deep"));
+    assert_eq!(effects, [Effect::Fail("no disk".into())]);
+    assert_eq!(
+        finished.dropped_effects.dropped,
+        [Effect::Select("row".into()), Effect::SetQuery("q".into())]
+    );
+}

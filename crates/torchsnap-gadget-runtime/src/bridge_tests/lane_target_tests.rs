@@ -219,7 +219,13 @@ fn a_background_call_without_a_stamp_may_ask_only_for_its_gadget() {
 #[test]
 fn a_background_call_under_a_live_stamp_may_also_dismiss_and_fail() {
     let rig = target_rig("minimal-gadget", true);
-    let stamp = fresh_stamp();
+    // Too old to open or copy something, young enough to dismiss and fail.
+    let stamp = UserStamp {
+        value: 1,
+        user_event_at: std::time::Instant::now()
+            .checked_sub(std::time::Duration::from_secs(5 * 60))
+            .expect("the clock has run for longer than five minutes"),
+    };
     let events = [Queued {
         event: Event::Completed(3),
         stamp: Some(stamp),
@@ -230,6 +236,25 @@ fn a_background_call_under_a_live_stamp_may_also_dismiss_and_fail() {
     let mut allowed = vec![Effect::Dismiss, Effect::Fail("No disk".into())];
     allowed.extend(gadget_wide());
     assert_eq!(rig.honoured(), vec![(Some(stamp), allowed)]);
+    let dropped = |name: &str| {
+        (
+            Level::Warn,
+            format!(
+                "Dropped the {name} effect of a background call, 1 in all: they have no \
+                 meaning there"
+            ),
+        )
+    };
+    assert_eq!(
+        rig.records("gadget.effect"),
+        [
+            dropped("close-view"),
+            dropped("open-view"),
+            dropped("open-settings"),
+            dropped("set-query"),
+            dropped("select"),
+        ]
+    );
 }
 
 /// The stamp of an interaction just past [`UserStamp::TTL`].
