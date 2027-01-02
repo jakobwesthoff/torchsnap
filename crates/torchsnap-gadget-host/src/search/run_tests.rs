@@ -2,23 +2,25 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use crate::Route;
 use crate::search::run::process_gadget_response;
 use crate::test_support::host_fixture::*;
 use crate::test_support::mock_gadget::MockGadget;
 use crate::test_support::mock_gadget::{rows_only, scored_entry};
+use crate::{GadgetHost, Route};
 use std::sync::{Arc, LazyLock, Mutex};
 use torchsnap_base::console::Collector;
 use torchsnap_gadget_manifest::test_support::entry as address;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
 use torchsnap_gadget_services::host_api::commands::types::{
-    ActionOutcome, CatalogEntry, GadgetResponse, InlineAnswer, SearchMessage,
+    ActionAnswer, ActionOutcome, CatalogEntry, Effect, GadgetResponse, InlineAnswer, InlineOffer,
+    SearchMessage,
 };
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
+use torchsnap_gadget_services::host_api::search_order::SearchOrder;
 use torchsnap_gadget_services::host_api::sinks::ResultSink;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
-use torchsnap_ui_kit::Actions;
+use torchsnap_ui_kit::{Actions, Slot};
 
 // =======================================================
 // process_gadget_response() tests
@@ -634,4 +636,249 @@ mod records {
             Some(gid("a").as_str())
         );
     }
+}
+
+// =========================================================
+// A search that a later one overtook
+// =========================================================
+
+/// A search as the launcher starts one: at the keystroke, and run whenever
+/// the runtime gets to it.
+fn start<'host>(
+    host: &'host GadgetHost,
+    query: &'host str,
+    sink: Arc<dyn ResultSink>,
+) -> impl std::future::Future<Output = ()> + 'host {
+    let search = host.begin_search(sink);
+    host.run_search(search, query)
+}
+
+/// A gadget that names its one row and its inline view after the query, so
+/// the answers of two searches can be told apart. Every action of both closes
+/// the launcher.
+struct EchoGadget;
+
+impl Gadget for EchoGadget {
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("echo"));
+        &ID
+    }
+
+    fn may_offer_inline(&self) -> bool {
+        true
+    }
+
+    fn search(
+        &self,
+        query: &str,
+        _matched_prefix: Option<&str>,
+        _order: SearchOrder,
+    ) -> Option<GadgetResponse> {
+        let inline = InlineOffer {
+            owner: gid("echo"),
+            key: query.to_owned(),
+            title: query.to_owned(),
+            score: 1,
+            actions: Actions::new().primary("Run", query.to_owned()),
+            content: torchsnap_ui_kit::components::horizontal_divider(),
+            icons: Default::default(),
+            markdown: Default::default(),
+            images: Default::default(),
+        };
+        Some(GadgetResponse {
+            inline: Some(InlineAnswer::Offer(Box::new(inline))),
+            results: Some(vec![entry_of(query)]),
+        })
+    }
+
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        Ok(outcome_of(vec![Effect::Dismiss]))
+    }
+}
+
+/// The runtime decides which of two searches it drives first. The one
+/// started later is the one the launcher shows, so its rows and its inline
+/// view must run.
+#[test]
+fn a_search_started_later_stays_on_screen_when_the_earlier_one_runs_after_it() {
+    let mut fixture = fixture();
+    fixture.add_gadget(Arc::new(EchoGadget));
+    fixture.host.initialize();
+    fixture.host.slots[0].mark_running();
+    let host = &fixture.host;
+    let (earlier_sink, _earlier_received, _earlier_arrived) = collecting_sink();
+    let (later_sink, later_received, _later_arrived) = collecting_sink();
+
+    let earlier = start(host, "mil", earlier_sink);
+    let later = start(host, "milk", later_sink);
+    torchsnap_base::runtime::block_on(later);
+    torchsnap_base::runtime::block_on(earlier);
+
+    assert_eq!(
+        host.execute(&address("echo", "milk"), Slot::Primary, None)
+            .expect("executes"),
+        ActionAnswer::Dismiss,
+        "the row of the later search runs"
+    );
+    let serial = last_inline_serial_of(&later_received);
+    assert_eq!(
+        host.execute_inline(&gid("echo"), "milk", serial, Slot::Primary, None)
+            .expect("executes"),
+        ActionAnswer::Dismiss,
+        "the inline view of the later search runs"
+    );
+}
+
+/// The serial of the inline view a search sent last.
+fn last_inline_serial_of(received: &Received) -> u64 {
+    received
+        .lock()
+        .expect("not poisoned")
+        .iter()
+        .rev()
+        .find_map(|message| match message {
+            SearchMessage::Inline(Some(view)) => Some(view.serial),
+            _ => None,
+        })
+        .expect("the search sent an inline view")
+}
+
+/// A host whose one gadget is an [`EchoGadget`], shared and running.
+fn echo_host() -> TestHost {
+    let mut fixture = fixture();
+    fixture.add_gadget(Arc::new(EchoGadget));
+    fixture.host.initialize();
+    let host = Arc::new(fixture.host);
+    host.refresh.bind(Arc::downgrade(&host));
+    host.slots[0].mark_running();
+    host.slots[0].note_start();
+    TestHost {
+        host,
+        dir: fixture.dir,
+    }
+}
+
+/// The catalog batch goes out before the gadgets are asked, so the sink of
+/// the earlier search begins the later one while the earlier one runs.
+#[test]
+fn a_search_overtaken_while_it_runs_leaves_nothing_on_the_later_ones_screen() {
+    let host = echo_host();
+    let (later_sink, later_received, _later_arrived) = collecting_sink();
+    let later = Arc::new(Mutex::new(None));
+    let received: Received = Arc::default();
+    let earlier_sink: Arc<dyn ResultSink> = {
+        let (kept, begun) = (Arc::clone(&received), Arc::clone(&later));
+        let host = Arc::downgrade(&host.host);
+        Arc::new(move |message: SearchMessage| {
+            let first = kept.lock().expect("not poisoned").is_empty();
+            kept.lock().expect("not poisoned").push(message);
+            if first && let Some(host) = host.upgrade() {
+                *begun.lock().expect("not poisoned") =
+                    Some(host.begin_search(Arc::clone(&later_sink)));
+            }
+            Ok(())
+        })
+    };
+
+    torchsnap_base::runtime::block_on(host.search("mil", earlier_sink));
+
+    assert_eq!(
+        host.execute(&address("echo", "mil"), Slot::Primary, None)
+            .expect("executes"),
+        ActionAnswer::KeepOpen,
+        "the row of the overtaken search is not kept"
+    );
+    assert_eq!(
+        messages_of(&received),
+        ["results ", "results mil", "done"],
+        "no inline view of the overtaken search"
+    );
+    assert!(messages_of(&later_received).is_empty());
+
+    let later = later.lock().expect("not poisoned").take().expect("begun");
+    torchsnap_base::runtime::block_on(host.run_search(later, "milk"));
+    assert_eq!(
+        messages_of(&later_received),
+        ["results ", "results milk", "inline echo/milk", "done"]
+    );
+}
+
+/// Behind a prefix or not, what the overtaken search asked is not what a
+/// refresh of the search on screen asks.
+#[test]
+fn a_refresh_asks_what_the_later_search_asked_when_the_earlier_one_ran_after_it() {
+    for (earlier_query, later_query) in [("mil", "milk"), ("o:mil", "o:milk")] {
+        let mut fixture = fixture();
+        fixture.add_gadget(Arc::new(
+            MockGadget::new("echo")
+                .with_prefixes(&["o:"])
+                .with_search_response(rows_only(vec![entry_of("row")])),
+        ));
+        fixture.host.initialize();
+        fixture.host.slots[0].mark_running();
+        let host = &fixture.host;
+        let (earlier_sink, earlier_received, _earlier_arrived) = collecting_sink();
+        let (later_sink, later_received, _later_arrived) = collecting_sink();
+
+        let earlier = host.begin_search(earlier_sink);
+        let later = host.begin_search(later_sink);
+        torchsnap_base::runtime::block_on(host.run_search(later, later_query));
+        torchsnap_base::runtime::block_on(host.run_search(earlier, earlier_query));
+        let sent_to_the_earlier = messages_of(&earlier_received);
+        torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("echo")));
+
+        let ticket = host
+            .current
+            .ticket(&gadget_rows("echo"))
+            .expect("the later search asked the gadget");
+        assert_eq!(ticket.searched.query, "milk", "{later_query}");
+        assert_eq!(
+            messages_of(&later_received).last().map(String::as_str),
+            Some("refreshed echo row"),
+            "{later_query}"
+        );
+        assert_eq!(messages_of(&earlier_received), sent_to_the_earlier);
+    }
+}
+
+#[test]
+fn a_gadget_turned_off_between_the_beginning_and_the_run_of_a_search_is_not_asked() {
+    let mut fixture = fixture();
+    let gadget = Arc::new(
+        MockGadget::new("echo")
+            .with_inline_permission()
+            .with_search_response(rows_only(vec![entry_of("row")])),
+    );
+    fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+    fixture.host.initialize();
+    let host = Arc::new(fixture.host);
+    host.refresh.bind(Arc::downgrade(&host));
+    host.slots[0].mark_running();
+    host.slots[0].note_start();
+    let (sink, received, _arrived) = collecting_sink();
+
+    let search = host.begin_search(sink);
+    host.apply_setting_change("enabled.echo", serde_json::json!(false));
+    assert!(
+        messages_of(&received).is_empty(),
+        "nothing to withdraw before the search ran"
+    );
+    torchsnap_base::runtime::block_on(host.run_search(search, "milk"));
+
+    assert_eq!(gadget.searches(), 0);
+    assert_eq!(messages_of(&received), ["results ", "inline none", "done"]);
+}
+
+/// The launcher can drop a search's handle before its task ran.
+#[test]
+fn a_search_that_ended_before_it_ran_is_neither_refreshed_nor_told_of_an_inline_view() {
+    let host = echo_host();
+    let (sink, received, _arrived) = collecting_sink();
+
+    let search = host.begin_search(Arc::clone(&sink));
+    host.end_search(&sink);
+    torchsnap_base::runtime::block_on(host.run_search(search, "milk"));
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("echo")));
+
+    assert_eq!(messages_of(&received), ["results ", "results milk", "done"]);
 }

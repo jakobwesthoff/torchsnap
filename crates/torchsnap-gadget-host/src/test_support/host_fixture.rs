@@ -687,6 +687,19 @@ pub(crate) fn entry_of(id: &str) -> ScoredEntry {
 }
 
 // =========================================================
+// Searches
+// =========================================================
+
+impl GadgetHost {
+    /// A search from its beginning to its end, for the tests in which no
+    /// other one comes between.
+    pub(crate) async fn search(&self, query: &str, sink: Arc<dyn ResultSink>) {
+        let search = self.begin_search(sink);
+        self.run_search(search, query).await;
+    }
+}
+
+// =========================================================
 // Inline views
 // =========================================================
 

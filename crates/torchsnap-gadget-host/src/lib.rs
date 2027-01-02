@@ -33,7 +33,7 @@ mod views;
 pub use capabilities::{MIGRATION_TIMEOUT, ProvisioningContext};
 pub use gadget_host::GadgetHost;
 pub use loading::LoadFailure;
-pub use search::Route;
+pub use search::{BegunSearch, Route};
 
 #[cfg(test)]
 mod error_texts;

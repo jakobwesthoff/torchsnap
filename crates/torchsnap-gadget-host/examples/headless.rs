@@ -255,7 +255,8 @@ impl HeadlessControl {
             }
             Ok(())
         };
-        runtime::block_on(self.host.search(text, Arc::new(sink)));
+        let search = self.host.begin_search(Arc::new(sink));
+        runtime::block_on(self.host.run_search(search, text));
         std::mem::take(&mut *entries.lock().expect("not poisoned"))
     }
 }

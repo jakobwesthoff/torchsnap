@@ -19,6 +19,7 @@ pub use prefixes::Route;
 #[cfg(test)]
 pub(crate) use refresh::REFRESH_WINDOW;
 pub(crate) use refresh::RefreshHub;
+pub use run::BegunSearch;
 
 /// How the rows of one gadget's answer are sorted.
 #[derive(Clone, Copy)]

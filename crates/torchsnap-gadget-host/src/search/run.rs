@@ -19,18 +19,38 @@ use torchsnap_gadget_services::host_api::commands::types::{
 use torchsnap_gadget_services::host_api::search_order::{SearchGeneration, SearchOrder};
 use torchsnap_gadget_services::host_api::sinks::ResultSink;
 
+/// A search that has begun and has yet to run.
+#[must_use = "a search that is begun and not run sends the launcher nothing"]
+pub struct BegunSearch {
+    generation: SearchGeneration,
+    sink: Arc<dyn ResultSink>,
+}
+
 impl GadgetHost {
+    /// Make a new search the one on screen: what the host held about the one
+    /// before is forgotten. [`Self::run_search`] does the searching and sends
+    /// what it finds to `sink`.
+    ///
+    /// Call it where the order of the searches is known, on the thread that
+    /// takes the keystrokes. A runtime drives the futures it is given in any
+    /// order.
+    pub fn begin_search(&self, sink: Arc<dyn ResultSink>) -> BegunSearch {
+        BegunSearch {
+            generation: self.current.begin(Arc::clone(&sink)),
+            sink,
+        }
+    }
+
     /// Search all gadgets against the given query, streaming
-    /// results to the launcher as they become available.
+    /// results to the launcher as they become available. A search that a
+    /// later one overtook runs to its end, and nothing of it is kept.
     ///
     /// Catalog results are sent first (sync, fast). Query gadgets
     /// are dispatched concurrently on the blocking thread pool and
     /// their results stream to the launcher as each gadget
     /// completes.
-    pub async fn search(&self, query: &str, sink: Arc<dyn ResultSink>) {
-        // Answers of an older, still-running search arrive tagged with
-        // its generation and are dropped.
-        let generation = self.current.begin(Arc::clone(&sink));
+    pub async fn run_search(&self, search: BegunSearch, query: &str) {
+        let BegunSearch { generation, sink } = search;
         let on_results: &dyn ResultSink = &*sink;
 
         // Opened here, so its duration is the search's. Nothing is kept

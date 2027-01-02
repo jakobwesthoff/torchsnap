@@ -791,7 +791,8 @@ fn launcher_on_host(
         metadata.favicon_store(),
         Arc::new(registry),
     );
-    runtime::block_on(host.search(query, sink));
+    let search = host.begin_search(sink);
+    runtime::block_on(host.run_search(search, query));
     (launcher, dir)
 }
 
@@ -987,6 +988,26 @@ fn an_entry_the_host_does_not_know_keeps_the_launcher_open() {
     assert_eq!(
         outcome.expect("an unknown entry is not an error"),
         PostAction::KeepOpen
+    );
+}
+
+/// The port begins a search while the caller is still in the call, so the
+/// searches are in the order of the calls.
+#[test]
+fn a_search_has_replaced_the_one_before_when_the_port_returns() {
+    let (launcher, _dir) = launcher_after_a_search();
+
+    let (_handle, _received) = search_into_channel(&launcher, "");
+
+    let outcome = launcher.execute(
+        &address("command-gadget", "pass"),
+        Slot::Primary,
+        crate::test_support::interaction::stamp(),
+    );
+    assert_eq!(
+        outcome.expect("an unknown entry is not an error"),
+        PostAction::KeepOpen,
+        "the row of the search before is gone"
     );
 }
 

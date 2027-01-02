@@ -38,7 +38,7 @@ matching and scoring, and the host merges its rows without filtering them
 again. The host sets the source of every row to the id of the gadget that
 sent it, so a gadget cannot name another gadget as its source.
 
-**A search streams.** `GadgetHost::search` sends its results through a
+**A search streams.** `GadgetHost::run_search` sends its results through a
 `ResultSink` (`torchsnap-gadget-services/src/host_api/sinks.rs`): the catalog first as one
 message, then the answer of each query gadget as it arrives, the inline view,
 notes and refreshes, and `Done` last. The launcher keeps one batch per source.

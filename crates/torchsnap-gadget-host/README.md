@@ -28,7 +28,8 @@ A gadget that fails to start is kept with its error, so Settings can show
 it. The `enabled.<id>` setting turns a gadget on and off. A gadget that
 crashes is started again, and repeated crashes turn it off.
 
-`GadgetHost::search` answers one query. Behind a prefix that a gadget
+`GadgetHost::begin_search` starts the search of one query and
+`GadgetHost::run_search` answers it. Behind a prefix that a gadget
 claims, that gadget answers alone or shows its view. Without a prefix,
 the active gadgets are asked, except those whose manifest turns the
 search without a prefix off. Their entries stream back through a

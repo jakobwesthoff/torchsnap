@@ -61,8 +61,8 @@ impl LauncherPort for CoreLauncher {
     fn search(&self, query: String, sink: SearchSink) -> SearchHandle {
         let cancelled = Arc::new(AtomicBool::new(false));
         let cancelled_in_search = Arc::clone(&cancelled);
-        // A closed sink tells the host to stop delivering; the host's
-        // entry store drops what an older search still produces.
+        // A closed sink tells the host to stop delivering; the host drops
+        // what an older search still produces.
         let forward = move |message: core_types::SearchMessage| -> Result<(), SinkClosed> {
             if cancelled_in_search.load(Ordering::Relaxed) {
                 return Err(SinkClosed);
@@ -72,9 +72,12 @@ impl LauncherPort for CoreLauncher {
         };
         let core_sink: Arc<dyn ResultSink> = Arc::new(forward);
         let handle_sink = Arc::clone(&core_sink);
+        // Begun on the caller's thread, so the searches are in the order of
+        // the keystrokes. The runtime drives their tasks in any order.
+        let search = self.host.begin_search(core_sink);
         let host = Arc::clone(&self.host);
         runtime::handle().spawn(async move {
-            host.search(&query, core_sink).await;
+            host.run_search(search, &query).await;
         });
         // The host forgets the search with its handle, so a gadget's
         // later refresh has nowhere to go.

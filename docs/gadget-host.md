@@ -284,10 +284,16 @@ therefore doesn't add its wait to the next one's.
 
 ## A search inside the host
 
-The launcher asks the host for results on every keystroke.
-`GadgetHost::search` answers one query, but it doesn't hand back the rows in
-one piece. It reports through a `ResultSink`, a callback that takes one
-`SearchMessage` per call, and a search calls it several times.
+The launcher asks the host for results on every keystroke, in two calls.
+`GadgetHost::begin_search` takes a `ResultSink`, a callback that takes one
+`SearchMessage` per call, and makes the new search the current one.
+`GadgetHost::run_search` then answers the query. It doesn't hand back the rows
+in one piece, so a search calls the sink several times.
+
+The launcher's adapter makes the first call on the thread that takes the
+keystrokes and the second in a task of its own. The runtime may drive the
+tasks of two searches in either order. The search that was begun last is the
+current one all the same.
 
 A search without a prefix shows why. The host first sends the rows of the
 catalogs, the entry lists gadgets keep ready, as one message. Then, as each
@@ -315,11 +321,12 @@ catalogs it points into the published lists, so a match copies no entry,
 and it marks the matched letters of a title only when the row is read.
 
 The host never cancels a search. The next keystroke starts the next
-search, and the older one runs to its end. To keep old rows out, each
-search gets a generation number from the entry store
-(`EntryStore::begin_search`). The entry store holds the batches of the
-current search as they were sent, so a row's action can be found when the
-user runs it. It drops whatever arrives for an older generation.
+search, and the older one runs to its end. What the host holds about the
+current search stands in one place, `CurrentSearch`, behind one lock: the
+rows as they were sent, so a row's action can be found when the user runs it,
+the inline view, the sink, and what each source was asked. Each search gets a
+generation number, a new one replaces all of it in one step, and whatever
+arrives for an older generation is dropped.
 
 Before the host asks anyone, it decides where the query goes.
 
@@ -504,8 +511,8 @@ without losing the gadget: a call that the host stops poisons the
 component's store and ends the instance (ADR 45). So an older search runs
 to its end, and the newer one keeps its rows apart by generation.
 
-Its rows still reach the entry store, which drops them for their old
-generation. They don't reach the launcher either. When the next search
+`CurrentSearch` drops its rows and its inline view for their old
+generation. Its batches don't reach the launcher either. When the next search
 starts, the launcher drops the old search's handle, and the old sink
 refuses every message from then on. The host also forgets the old search,
 so a later refresh can't reach it.
