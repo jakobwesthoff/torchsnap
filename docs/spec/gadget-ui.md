@@ -775,8 +775,10 @@ points.
 - **Button** is an actionable around its label, and an optional `sm`
   icon, 32 points high or 24 as `ButtonSize::Small`. Its kind decides
   its look: quiet without a fill until the pointer is on it, outline with
-  a border, or filled with step 9 of a scale (`Filled(Accent)` for the one
-  action a view suggests, `Filled(Danger)` for one that cannot be undone). While it is focused the
+  a border, filled with step 9 of a scale (`Filled(Accent)` for the one
+  action a view suggests, `Filled(Danger)` for one that cannot be undone),
+  or tinted on the pale steps of a scale for a second action beside a
+  filled one (`Tinted`: step 3 as fill, 7 as border, 11 as text). While it is focused the
   host's focus ring surrounds it (`focus_ring`, see "Look"); its own
   look stays as it is.
 - **Dialog** is an `overlay` whose frame the host draws. It takes a

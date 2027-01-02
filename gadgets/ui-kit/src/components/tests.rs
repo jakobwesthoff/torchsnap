@@ -903,6 +903,31 @@ fn a_button_is_an_actionable_whose_frame_follows_its_kind() {
 }
 
 #[test]
+fn a_tinted_button_sits_on_the_pale_steps_of_its_scale() {
+    let tree: Tree = button(Button {
+        kind: ButtonKind::Tinted(Scale::Accent),
+        ..Button::new("download", line("Download"), crate::Actions::new())
+    });
+    let frame = frame_of(&tree);
+    assert_eq!(frame.look.base.fill, Some(Color::Accent(Step::of(3))));
+    assert_eq!(frame.look.base.border, Some(Color::Accent(Step::of(7))));
+    assert_eq!(
+        frame.look.hover.and_then(|s| s.fill),
+        Some(Color::Accent(Step::of(4)))
+    );
+    assert_eq!(
+        frame.look.pressed.and_then(|s| s.fill),
+        Some(Color::Accent(Step::of(5)))
+    );
+    let color = nodes(&tree).into_iter().find_map(|node| match node {
+        Primitive::Text(text) => Some(text.color),
+        _ => None,
+    });
+    assert_eq!(color, Some(Color::Accent(Step::of(11))));
+    assert!(checks_clean(&tree));
+}
+
+#[test]
 fn a_focused_button_of_every_kind_takes_the_hosts_ring_and_keeps_its_own_look() {
     let kinds = [
         ButtonKind::Filled(Scale::Accent),
@@ -910,6 +935,7 @@ fn a_focused_button_of_every_kind_takes_the_hosts_ring_and_keeps_its_own_look() 
         ButtonKind::Quiet,
         ButtonKind::Outline,
         ButtonKind::Filled(Scale::Success),
+        ButtonKind::Tinted(Scale::Accent),
     ];
     for kind in kinds {
         let tree: Tree = button(Button {
@@ -1838,6 +1864,7 @@ fn no_div_of_a_kit_component_changes_its_box_in_a_state() {
         ButtonKind::Outline,
         ButtonKind::Filled(Scale::Accent),
         ButtonKind::Filled(Scale::Danger),
+        ButtonKind::Tinted(Scale::Accent),
     ]
     .map(|kind| {
         button(Button {

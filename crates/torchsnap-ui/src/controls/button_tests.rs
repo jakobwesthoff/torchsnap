@@ -295,6 +295,49 @@ fn a_filled_button_of_any_scale_sits_on_step_9_and_turns_to_step_10() {
 }
 
 #[test]
+fn a_tinted_button_takes_the_pale_steps_of_its_scale() {
+    use torchsnap_ui_kit::tokens::Step;
+    for theme in both_themes() {
+        for scale in [Scale::Accent, Scale::Neutral, Scale::Danger] {
+            let kind = ButtonKind::Tinted(scale);
+            let at = |step| style::colour(scale.step(Step::of(step)), &theme);
+            assert_eq!(
+                kind_colours(kind, &theme),
+                (at(11), Some(at(3)), at(4), at(5)),
+                "{scale:?}"
+            );
+            assert_eq!(kind_border(kind, &theme), Some(at(7)), "{scale:?}");
+        }
+    }
+}
+
+#[test]
+fn only_the_outline_and_the_tinted_kinds_have_a_border() {
+    for theme in both_themes() {
+        assert_eq!(
+            kind_border(ButtonKind::Outline, &theme),
+            Some(theme.colors.border)
+        );
+        for kind in [ButtonKind::Quiet, ButtonKind::Filled(Scale::Accent)] {
+            assert_eq!(kind_border(kind, &theme), None, "{kind:?}");
+        }
+    }
+}
+
+#[gpui::test]
+fn the_ring_of_a_tinted_button_stands_off_its_border(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, || {
+        target(Button::new("b", "Save").kind(ButtonKind::Tinted(Scale::Accent)))
+    });
+    let button = cx.debug_bounds("target").expect("laid out");
+    focus_first_tab_stop(cx);
+    let (ring, _) = ring_quad(cx).expect("a ring after Tab");
+    let reach = px(4.);
+    assert_eq!(ring.origin, button.origin - gpui::point(reach, reach));
+    assert_eq!(ring.size, button.size + gpui::size(reach * 2., reach * 2.));
+}
+
+#[test]
 fn the_unfilled_kinds_take_theme_colours_without_washes() {
     for theme in both_themes() {
         let p = theme.colors;

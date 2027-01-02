@@ -50,6 +50,7 @@ fn extra_tokens_are_visible_in_both_appearances() {
 // Contrast
 // =========================================================
 
+use super::super::radix::ACCENT;
 use crate::test_support::both_themes;
 use crate::test_support::contrast::{contrast, over};
 use torchsnap_ui_kit::tokens::Scale;
@@ -285,6 +286,17 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
         Hsla::from(over(tint, gpui::Rgba::from(colors.surface))),
         4.5,
     ));
+    // A tinted accent button writes in the accent's text step on its own
+    // fills, at rest, under the pointer and pressed.
+    let dark = theme.appearance == crate::theme::Appearance::Dark;
+    for (state, step) in [("at rest", 3), ("hovered", 4), ("pressed", 5)] {
+        pairs.push(on(
+            &format!("tinted button text {state}"),
+            ACCENT.step(11, dark),
+            ACCENT.step(step, dark),
+            4.5,
+        ));
+    }
     // The tints a badge, a banner and a link focus put under accent text,
     // painted over the surface: 10 % (banner action hover is 12 %), 15 %
     // and 20 %.
@@ -310,7 +322,8 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
 /// `warning` is a fill colour, not a text one. The green success text on
 /// the light selection and on the light card is open, as is the light
 /// accent text (orange step 11): 4.395 on the surface
-/// down to 3.553 on the 20 % tint. A pair that reaches its floor must not
+/// down to 3.553 on the 20 % tint, and on the fills of a tinted button, as
+/// that kind takes the text step of a badge. A pair that reaches its floor must not
 /// be listed, and a listed one must keep its ratio, so a change to either
 /// shows here.
 const KNOWN_MISSES: &[(&str, f32)] = &[
@@ -325,6 +338,9 @@ const KNOWN_MISSES: &[(&str, f32)] = &[
     ("light accent_text on accent at 0.1", 3.956),
     ("light accent_text on accent at 0.15", 3.750),
     ("light accent_text on accent at 0.2", 3.553),
+    ("light tinted button text at rest", 3.987),
+    ("light tinted button text hovered", 3.537),
+    ("light tinted button text pressed", 3.186),
     ("light on_accent on danger", 3.914),
     ("light on_accent on accent", 2.971),
     ("dark placeholder on surface", 4.154),

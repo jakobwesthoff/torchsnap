@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   search, an entry you ran and an HTTP request lose the part after `?`.
 - The log file names the Torchsnap version at every start, at every level but
   off. An update check that finds nothing new says so.
+- For gadget authors: `ui::ButtonKind::Tinted(scale)` draws a button on the
+  pale steps of a scale, for a second action beside a filled one.
 
 ### Changed
 

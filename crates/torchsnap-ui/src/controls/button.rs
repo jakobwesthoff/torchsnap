@@ -181,8 +181,9 @@ impl Button {
 /// the pointer and the fill while pressed. A filled button sits on step 9
 /// of its scale with the scale's contrast colour as text, and takes step
 /// 10 under the pointer and while pressed. A danger fill instead darkens
-/// to a wash of itself at 90 % and then 80 %; the other kinds gain a quiet
-/// background.
+/// to a wash of itself at 90 % and then 80 %. A tinted button sits on step
+/// 3 with step 11 as text, and takes steps 4 and 5. The other kinds gain a
+/// quiet background.
 fn kind_colours(kind: ButtonKind, theme: &Theme) -> (Hsla, Option<Hsla>, Hsla, Hsla) {
     let palette = &theme.colors;
     match kind {
@@ -202,15 +203,28 @@ fn kind_colours(kind: ButtonKind, theme: &Theme) -> (Hsla, Option<Hsla>, Hsla, H
                 pressed,
             )
         }
+        ButtonKind::Tinted(scale) => {
+            let at = |step| style::colour(scale.step(Step::of(step)), theme);
+            (at(11), Some(at(3)), at(4), at(5))
+        }
         ButtonKind::Quiet => (palette.text_secondary, None, palette.hover, palette.active),
         ButtonKind::Outline => (palette.text, None, palette.hover, palette.active),
+    }
+}
+
+/// The colour of the one point border of `kind`, for the kinds that have
+/// one.
+fn kind_border(kind: ButtonKind, theme: &Theme) -> Option<Hsla> {
+    match kind {
+        ButtonKind::Outline => Some(theme.colors.border),
+        ButtonKind::Tinted(scale) => Some(style::colour(scale.step(Step::of(7)), theme)),
+        ButtonKind::Quiet | ButtonKind::Filled(_) => None,
     }
 }
 
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
-        let palette = &theme.colors;
         let height = Button::height(self.size, &theme.metrics);
         let (text_step, padding) = match self.size {
             ButtonSize::Regular => (TextSize::Base, 12.),
@@ -241,8 +255,9 @@ impl RenderOnce for Button {
         if let Some(fill) = rest {
             button = button.bg(fill);
         }
-        if self.kind == ButtonKind::Outline {
-            button = button.border_1().border_color(palette.border);
+        let border = kind_border(self.kind, &theme);
+        if let Some(border) = border {
+            button = button.border_1().border_color(border);
         }
         match self.content {
             Content::Label(label) => button = button.px(px(padding)).child(label),
@@ -275,10 +290,10 @@ impl RenderOnce for Button {
                 .read(cx)
                 .clone(),
         };
-        let ring = match self.kind {
-            // The outline is the button's own border.
-            ButtonKind::Outline => Ring::new(handle, f32::from(corner)).bordered(1.),
-            _ => Ring::new(handle, f32::from(corner)),
+        let ring = match border {
+            // The ring stands off the button's own border.
+            Some(_) => Ring::new(handle, f32::from(corner)).bordered(1.),
+            None => Ring::new(handle, f32::from(corner)),
         };
         let ring = match &self.ring_group {
             Some((group, index)) => ring.in_group(group, *index),

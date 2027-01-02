@@ -32,6 +32,9 @@ pub enum ButtonKind {
     /// a view suggests, `Filled(Danger)` for one that cannot be undone, and
     /// a dialog's confirm button in its tone.
     Filled(Scale),
+    /// A second action beside a filled one, on the pale steps of a scale:
+    /// step 3 as fill, step 7 as border and step 11 as text.
+    Tinted(Scale),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -92,8 +95,20 @@ pub fn button<A>(button: Button<A>) -> Primitive<A> {
             Color::Contrast(scale),
         )
     };
+    // Steps 3 to 5 are the fills of an element at rest, under the pointer
+    // and pressed, as a badge takes step 3 and its text step 11.
+    let tinted = |scale: Scale| {
+        (
+            Some(scale.step(Step::of(3))),
+            scale.step(Step::of(4)),
+            scale.step(Step::of(5)),
+            scale.step(Step::of(7)),
+            scale.step(Step::of(11)),
+        )
+    };
     let (fill, hover, pressed, border, color) = match button.kind {
         ButtonKind::Filled(scale) => filled(scale),
+        ButtonKind::Tinted(scale) => tinted(scale),
         ButtonKind::Quiet => (
             None,
             Color::Hover,
