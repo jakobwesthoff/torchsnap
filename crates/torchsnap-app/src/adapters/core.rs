@@ -27,7 +27,7 @@ use torchsnap_base::settings::{
     Durability, FileSettingsStore, Recovered, SettingsInit, SettingsStore,
 };
 use torchsnap_control as control;
-use torchsnap_gadget_host::gadget_loader;
+use torchsnap_gadget_host::loading;
 use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_services::gadget_source::source_registry::GadgetSources;
@@ -364,7 +364,7 @@ pub fn start(
         command_profile,
     };
     let mut sources = GadgetSources::new();
-    if let Err(error) = gadget_loader::load_gadgets(
+    if let Err(error) = loading::load_gadgets(
         &mut host,
         &collector.log(),
         &mut sources,
@@ -419,7 +419,7 @@ pub fn start(
     // The set of gadgets is final once the host started: the registry
     // snapshot stays right for the whole process.
     let registered = RegisteredGadgets::from_host(host.gadget_sources(), &source_registry)
-        .with_bundled_ids(gadget_loader::bundled_gadget_ids())
+        .with_bundled_ids(loading::bundled_gadget_ids())
         .with_bundled_names(host.bundled_names().to_vec());
     let relaunch: super::install::Relaunch = Arc::new(move || {
         let app = bundle.locate().context("locate the app bundle")?;

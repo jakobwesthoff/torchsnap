@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::sync::Arc;
+use torchsnap_base::error::SharedError;
 
-use crate::discovery::{enumerate_search_roots, scan_gadget_entries};
+use crate::loading::discovery::{enumerate_search_roots, scan_gadget_entries};
 use anyhow::Context as _;
 use torchsnap_gadget_manifest::{GadgetId, GadgetPlatform, Manifest, in_words, runs_on};
 use torchsnap_gadget_services::gadget_source::source::{
@@ -42,6 +43,47 @@ use torchsnap_gadget_services::host_api::gadget_name::{
 // same name is owned by
 // `scan_gadget_entries`.
 // =========================================================
+
+/// A gadget the loader skipped: its source could not be opened or its
+/// bridge could not be built. Such a gadget never reaches `enable()`, so
+/// nothing else reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadFailure {
+    /// The manifest's gadget name when the manifest was read, else the
+    /// name of the file or folder that failed.
+    pub name: String,
+    /// The archive or folder the gadget came from.
+    pub path: std::path::PathBuf,
+    /// What went wrong, with the loader steps and the typed cause kept.
+    /// Views word it with [`LoadFailure::reason`].
+    pub error: SharedError,
+}
+
+impl LoadFailure {
+    pub fn new(name: String, path: std::path::PathBuf, error: anyhow::Error) -> Self {
+        Self {
+            name,
+            path,
+            error: SharedError::from(error),
+        }
+    }
+
+    /// One line on what went wrong. A manifest validation error is
+    /// rendered whole, location and cause, from where it sits in the
+    /// chain; anything else gives its root cause. The context chain
+    /// names loader steps the user cannot act on, and a parser error can
+    /// span several lines, so only the first line counts.
+    pub fn reason(&self) -> String {
+        let error: &(dyn std::error::Error + 'static) = &**self.error;
+        // The SDK's test harness words a refused manifest with the same
+        // `refusal_line`, so a gadget's test fails with this text.
+        if let Some(located) = torchsnap_gadget_runtime::manifest::located(error) {
+            return torchsnap_gadget_manifest::chain::refusal_line(located);
+        }
+        let root = self.error.root_cause().to_string();
+        root.lines().next().unwrap_or_default().trim().to_owned()
+    }
+}
 
 pub fn load_gadgets(
     host: &mut crate::GadgetHost,
@@ -427,5 +469,5 @@ fn load_gadget(
 }
 
 #[cfg(test)]
-#[path = "gadget_loader_tests.rs"]
+#[path = "loader_tests.rs"]
 mod tests;

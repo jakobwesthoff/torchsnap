@@ -47,7 +47,7 @@ use torchsnap_control as control;
 use torchsnap_control::handler::ControlError;
 use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
 use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry};
-use torchsnap_gadget_host::gadget_loader;
+use torchsnap_gadget_host::loading;
 use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_manifest::GadgetId;
@@ -403,7 +403,7 @@ fn main() -> anyhow::Result<()> {
         ),
     };
     let mut sources = GadgetSources::new();
-    let loaded = gadget_loader::load_gadgets(
+    let loaded = loading::load_gadgets(
         &mut host,
         &Collector::new(false).log(),
         &mut sources,

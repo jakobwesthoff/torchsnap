@@ -19,21 +19,20 @@
 //! mutability (atomics, watch channels, locks of their own).
 
 mod capabilities;
-mod discovery;
 mod effects;
 mod entry_store;
 mod gadget_host;
-/// Loads the gadgets of the search roots into a [`GadgetHost`].
-pub mod gadget_loader;
 mod inline_pool;
 mod lifecycle;
+pub mod loading;
 mod restart;
 mod search_refresh;
 pub mod settings_dispatch;
 mod shortcuts;
 
 pub use capabilities::{MIGRATION_TIMEOUT, ProvisioningContext};
-pub use gadget_host::{GadgetHost, LoadFailure, Route};
+pub use gadget_host::{GadgetHost, Route};
+pub use loading::LoadFailure;
 
 #[cfg(test)]
 mod error_texts;
