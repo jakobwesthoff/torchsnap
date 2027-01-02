@@ -8,10 +8,16 @@ use gpui::{App, Context, Window, WindowOptions};
 
 use super::{MINIMUM_SIZE, Settings, WINDOW_SIZE, gadgets_model};
 use crate::shell::chrome::auxiliary_options;
+use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
 
 /// Where the traffic lights sit: inside the sidebar's top inset.
 pub(super) const TRAFFIC_LIGHTS: (f32, f32) = (14.0, 14.0);
+
+/// Makes the window known to the registry.
+pub fn init(cx: &mut App) {
+    registry::register::<Settings>(cx);
+}
 
 impl WindowSpec for Settings {
     const ID: WindowId = WindowId::Settings;

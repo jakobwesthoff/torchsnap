@@ -20,9 +20,8 @@ use gpui::{
     ParentElement, Render, ScrollHandle, SharedString, Styled, Subscription, Window, div, point,
     prelude::*, px,
 };
-use torchsnap_ui::actions::{FocusCycling as _, focus_keys, keep_focus};
+use torchsnap_ui::actions::{FocusCycling as _, keep_focus};
 use torchsnap_ui::flex::v_flex;
-use torchsnap_ui::key_table::KeyTable;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::layout::window_chrome::{Chrome, WindowChrome};
 use torchsnap_ui::overlay::modal::BehindModal;
@@ -34,12 +33,12 @@ use crate::models::gadgets::GadgetsModel;
 use crate::models::install::InstallRequestArrived;
 use crate::models::settings::{RETRYING_SAVE, SaveState, SettingsModel};
 use crate::shell::chrome::window_chrome;
-use crate::shell::registry;
 use crate::shell::spec::WindowId;
 
 mod components;
 mod destination;
 mod gadget_state;
+mod keys;
 mod routes;
 mod window;
 
@@ -56,6 +55,8 @@ mod screenshots;
 
 use components::sidebar;
 pub use destination::Destination;
+pub use keys::keys;
+pub use window::init;
 
 /// The space between two banners of a gadget's page, as between the cards
 /// of its row on the Gadgets page.
@@ -75,16 +76,6 @@ const PAGE_PADDING: (f32, f32, f32, f32) = (48.0, 32.0, 24.0, 24.0);
 
 /// The page column's spacing between the failure card and the page.
 const PAGE_GAP: f32 = 16.0;
-
-/// Tab and Shift+Tab. The pages' own keys come with their components.
-pub fn keys() -> KeyTable {
-    focus_keys(CONTEXT)
-}
-
-/// Makes the window known to the registry.
-pub fn init(cx: &mut App) {
-    registry::register::<Settings>(cx);
-}
 
 /// The bar above the page about settings that could not be saved.
 #[derive(Debug, Clone, PartialEq)]
