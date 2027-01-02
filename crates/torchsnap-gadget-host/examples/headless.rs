@@ -45,7 +45,9 @@ use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore, SettingsInit, SettingsStore};
 use torchsnap_control as control;
 use torchsnap_control::handler::ControlError;
-use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
+use torchsnap_control::host::{
+    BuildInfo, ControlHost, EntryTarget, HostInfo, StatusReport, WindowInfo,
+};
 use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry};
 use torchsnap_gadget_host::loading;
 use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
@@ -298,6 +300,9 @@ impl ControlHost for HeadlessControl {
     }
     fn press_key(&self, _chord: &str) -> Result<(), ControlError> {
         Err(no_launcher().could_not("press the key"))
+    }
+    fn select(&self, _target: &EntryTarget) -> Result<(), ControlError> {
+        Err(no_launcher().could_not("select the entry"))
     }
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {
         Ok(self.last.lock().expect("not poisoned").clone())

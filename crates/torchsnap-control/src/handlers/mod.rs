@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+mod entry;
 mod info;
 mod key;
 mod launcher;
@@ -22,6 +23,7 @@ pub fn register_all(registry: &mut HandlerRegistry) {
     registry.register("dismiss", launcher::DismissHandler);
     registry.register("query", query::QueryHandler);
     registry.register("key", key::KeyHandler);
+    registry.register("select", entry::SelectHandler);
     registry.register("status", status::StatusHandler);
     registry.register("windows", windows::WindowsHandler);
     registry.register("info", info::InfoHandler);

@@ -4,12 +4,14 @@
 
 use gpui::{Context, IntoElement, Render, TestAppContext, Window, WindowOptions, div};
 use serde_json::json;
+use torchsnap_gadget_manifest::EntryRef;
 use torchsnap_platform::fake::Fake;
 
 use super::*;
 use crate::app::tray::tray_id;
 use crate::bridge::main_thread::Recorder;
 use crate::shell::spec::{Presentation, WindowSpec};
+use crate::test_support::ids::gid;
 use crate::test_support::launcher::idle_control;
 
 /// A settings window stand-in that reports the section it was given.
@@ -338,6 +340,35 @@ fn a_key_reaches_the_launcher(cx: &mut TestAppContext) {
     assert_eq!(
         cx.update(|cx| cx.default_global::<Pressed>().0.clone()),
         ["cmd-enter"]
+    );
+}
+
+fn a_row() -> EntryTarget {
+    EntryTarget::Row(EntryRef::new(gid("notes"), "groceries".into()))
+}
+
+#[gpui::test]
+fn a_refused_selection_says_what_did_not_work_and_why(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    cx.update(|cx| {
+        let launcher = LauncherControl {
+            select: |target, _| {
+                assert_eq!(*target, a_row());
+                Err(ControlError::InvalidState {
+                    message: "it is not in the launcher".into(),
+                })
+            },
+            ..idle_control()
+        };
+        registry::register_launcher_control(launcher, cx);
+    });
+
+    let error = serve(&mut rig, cx, |control| control.select(&a_row())).expect_err("is refused");
+
+    assert_eq!(error.code(), -1);
+    assert_eq!(
+        error.message(),
+        "Could not select the entry: it is not in the launcher"
     );
 }
 

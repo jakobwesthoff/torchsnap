@@ -1406,7 +1406,7 @@ pub(super) fn reveal_in_finder(path: &Path, cx: &App) {
 
 #[cfg(test)]
 #[path = "inline_tests.rs"]
-mod inline_tests;
+pub(super) mod inline_tests;
 #[cfg(test)]
 #[path = "jobs_tests.rs"]
 mod jobs_tests;

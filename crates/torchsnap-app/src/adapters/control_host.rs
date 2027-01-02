@@ -12,7 +12,9 @@ use std::sync::{Arc, Mutex};
 use gpui::{App, Global};
 use serde_json::Value;
 use torchsnap_control::handler::ControlError;
-use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
+use torchsnap_control::host::{
+    BuildInfo, ControlHost, EntryTarget, HostInfo, StatusReport, WindowInfo,
+};
 use torchsnap_control::snapshot::LauncherSnapshot;
 use torchsnap_control::view_trace::Answer as ViewTraceAnswer;
 
@@ -313,6 +315,13 @@ impl ControlHost for GpuiControl {
         self.with_launcher(move |launcher, cx| (launcher.press_key)(&key, cx))
             .flatten()
             .map_err(|error| error.could_not(&format!("press '{chord}'")))
+    }
+
+    fn select(&self, target: &EntryTarget) -> Result<(), ControlError> {
+        let target = target.clone();
+        self.with_launcher(move |launcher, cx| (launcher.select)(&target, cx))
+            .flatten()
+            .map_err(|error| error.could_not("select the entry"))
     }
 
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {

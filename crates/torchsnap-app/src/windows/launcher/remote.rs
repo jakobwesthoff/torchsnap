@@ -8,12 +8,20 @@
 //! An error holds only the reason. The adapter of the control channel puts
 //! what was asked for in front of it.
 
-use gpui::{AnyWindowHandle, App, KeyUpEvent, Keystroke, Modifiers, PlatformInput, WindowHandle};
+use gpui::{
+    AnyWindowHandle, App, Context, KeyUpEvent, Keystroke, Modifiers, PlatformInput, Window,
+    WindowHandle,
+};
 use torchsnap_control::handler::ControlError;
+use torchsnap_control::host::EntryTarget;
 use torchsnap_ui::released::ignore_released;
 
-use super::Launcher;
 use super::lifecycle;
+use super::{Launcher, Stop};
+
+/// Why a request about something in the launcher is refused.
+const NOT_OPEN: &str = "the launcher is not open";
+const NOT_LISTED: &str = "it is not in the launcher";
 
 fn refused(reason: impl Into<String>) -> ControlError {
     ControlError::InvalidState {
@@ -22,7 +30,7 @@ fn refused(reason: impl Into<String>) -> ControlError {
 }
 
 fn open_launcher(cx: &App) -> Result<WindowHandle<Launcher>, ControlError> {
-    lifecycle::launcher_window(cx).ok_or_else(|| refused("the launcher is not open"))
+    lifecycle::launcher_window(cx).ok_or_else(|| refused(NOT_OPEN))
 }
 
 // =========================================================
@@ -64,6 +72,66 @@ pub fn press_key(chord: &str, cx: &mut App) -> Result<(), ControlError> {
         });
     }));
     Ok(())
+}
+
+// =========================================================
+// Selecting an entry
+// =========================================================
+
+/// Runs `act` on the open launcher while it shows results, which a view in
+/// their place hides.
+fn with_results<T>(
+    act: impl FnOnce(&mut Launcher, &mut Window, &mut Context<Launcher>) -> Result<T, ControlError>,
+    cx: &mut App,
+) -> Result<T, ControlError> {
+    open_launcher(cx)?
+        .update(cx, |launcher, window, cx| {
+            if launcher.view.is_some() {
+                return Err(refused("a gadget's view is open"));
+            }
+            act(launcher, window, cx)
+        })
+        .unwrap_or_else(|_| Err(refused(NOT_OPEN)))
+}
+
+/// Selects `target`, which counts as a move of the user: an inline view that
+/// arrives later does not take the selection.
+pub fn select(target: &EntryTarget, cx: &mut App) -> Result<(), ControlError> {
+    with_results(|launcher, _, cx| launcher.select_target(target, cx), cx)
+}
+
+impl Launcher {
+    fn select_target(
+        &mut self,
+        target: &EntryTarget,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ControlError> {
+        // The question is about the selected entry, as the user sees it.
+        if self.confirm.is_some() {
+            return Err(refused("a question waits for its answer"));
+        }
+        match target {
+            EntryTarget::Row(entry) => {
+                let at = self
+                    .results
+                    .position(&entry.gadget, &entry.item)
+                    .ok_or_else(|| refused(NOT_LISTED))?;
+                self.stop = Stop::Row;
+                self.list.select(at, self.results.len());
+            }
+            EntryTarget::Inline { owner, key } => {
+                self.live_inline()
+                    .filter(|view| view.owner == *owner && view.key == *key)
+                    .ok_or_else(|| refused(NOT_LISTED))?;
+                self.stop = Stop::Inline;
+            }
+        }
+        lifecycle::interaction(cx).bump();
+        self.user_moved_selection();
+        self.remembered_row = None;
+        cx.notify();
+        Ok(())
+    }
 }
 
 #[cfg(test)]

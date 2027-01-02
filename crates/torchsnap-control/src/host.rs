@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::Value;
+use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 
 use super::handler::ControlError;
 use super::snapshot::LauncherSnapshot;
@@ -56,6 +57,10 @@ pub trait ControlHost: Send + Sync + 'static {
     /// as if the user had. An error when the launcher is not open or no key
     /// has that name.
     fn press_key(&self, chord: &str) -> Result<(), ControlError>;
+
+    /// Select `target` in the open launcher as a move of the user does. An
+    /// error when the launcher does not list it.
+    fn select(&self, target: &EntryTarget) -> Result<(), ControlError>;
 
     /// What the launcher shows right now.
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError>;
@@ -111,6 +116,21 @@ pub trait ControlHost: Send + Sync + 'static {
         let _ = (method, params);
         None
     }
+}
+
+// =========================================================
+// What a request names
+// =========================================================
+
+/// One thing the user can select in the launcher, by the ids `snapshot`
+/// reports. A gadget may give a row and its inline view the same text, so
+/// the two are told apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntryTarget {
+    /// A row of the result list.
+    Row(EntryRef),
+    /// The inline view above the list.
+    Inline { owner: GadgetId, key: String },
 }
 
 fn no_windows() -> ControlError {

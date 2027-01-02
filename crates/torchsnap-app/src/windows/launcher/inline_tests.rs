@@ -138,7 +138,7 @@ fn value(title: &str, caption: &str) -> Tree {
 
 /// The calculator's answer `4` to `2+2`, shown as `serial`, with the
 /// slots `slots`.
-fn answer(key: &str, serial: u64, slots: &[Slot]) -> InlineView {
+pub(in crate::windows::launcher) fn answer(key: &str, serial: u64, slots: &[Slot]) -> InlineView {
     InlineView {
         owner: gid("calculator"),
         key: key.into(),

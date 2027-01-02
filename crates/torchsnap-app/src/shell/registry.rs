@@ -21,7 +21,7 @@ use gpui::{
 };
 use torchsnap_base::error::Chain;
 use torchsnap_control::handler::ControlError;
-use torchsnap_control::host::{StatusReport, WindowInfo};
+use torchsnap_control::host::{EntryTarget, StatusReport, WindowInfo};
 use torchsnap_control::snapshot::LauncherSnapshot;
 
 use torchsnap_platform::{MainThreadPlatform, OverlayCreation, RawWindowHandle, Rect};
@@ -94,6 +94,7 @@ pub struct LauncherControl {
     pub dismiss: fn(&mut App),
     pub set_query: fn(String, &mut App),
     pub press_key: fn(&str, &mut App) -> Result<(), ControlError>,
+    pub select: fn(&EntryTarget, &mut App) -> Result<(), ControlError>,
     pub status: fn(&mut App) -> StatusReport,
     pub snapshot: fn(&mut App) -> LauncherSnapshot,
 }

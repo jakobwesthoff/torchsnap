@@ -49,6 +49,14 @@ impl MockControlHost {
     }
 }
 
+/// `target` in the record of calls.
+fn named(target: &EntryTarget) -> String {
+    match target {
+        EntryTarget::Row(entry) => format!("row {entry}"),
+        EntryTarget::Inline { owner, key } => format!("inline {owner}/{key}"),
+    }
+}
+
 impl ControlHost for MockControlHost {
     fn socket_path(&self) -> PathBuf {
         self.socket_path_calls
@@ -105,6 +113,10 @@ impl ControlHost for MockControlHost {
 
     fn press_key(&self, chord: &str) -> Result<(), ControlError> {
         self.record(format!("press_key {chord}"))
+    }
+
+    fn select(&self, target: &EntryTarget) -> Result<(), ControlError> {
+        self.record(format!("select {}", named(target)))
     }
 
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {

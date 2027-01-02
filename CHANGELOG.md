@@ -25,7 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For gadget authors: the developer console warns when an action of an inline
   view is marked `.destructive()`. The launcher runs the actions of an inline
   view without asking, so the mark has no effect there.
-- Control API: `key` presses a key in the launcher, such as `cmd-enter`.
+- Control API: `key` presses a key in the launcher, such as `cmd-enter`, and
+  `select` selects an entry or the inline view by the ids that `snapshot`
+  reports.
 
 ### Changed
 

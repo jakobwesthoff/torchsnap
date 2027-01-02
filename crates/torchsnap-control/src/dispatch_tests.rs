@@ -30,6 +30,7 @@ fn every_method_of_the_api_is_registered() {
         "dismiss",
         "query",
         "key",
+        "select",
         "status",
         "windows",
         "info",

@@ -9,8 +9,8 @@ JSON object per line.
 The server knows nothing about windows. Every method is answered through
 `host::ControlHost`, a trait the embedding program implements over its
 windows (`torchsnap-app` does). A handler per method sits in `handlers/`:
-`show`, `hide`, `toggle`, `dismiss`, `query`, `key`, `status`, `windows`, `info`,
-`snapshot`, `view.trace`, `window.open`, `window.close`, `window.snapshot`
+`show`, `hide`, `toggle`, `dismiss`, `query`, `key`, `select`, `status`, `windows`,
+`info`, `snapshot`, `view.trace`, `window.open`, `window.close`, `window.snapshot`
 and `window.screenshot`. `handler::HandlerRegistry` maps a method name to its
 handler. The app adds methods of its own on top, such as `update.check`,
 which reach it through `ControlHost::command`.

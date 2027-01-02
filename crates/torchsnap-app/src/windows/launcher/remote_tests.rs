@@ -9,12 +9,18 @@
 use std::sync::Arc;
 
 use gpui::{Entity, TestAppContext, VisualTestContext, WindowHandle};
+use torchsnap_base::settings::keys::ConfirmDestructive;
+use torchsnap_gadget_manifest::EntryRef;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui_kit::Slot;
 
+use super::super::view::inline_tests::answer;
 use super::super::view::tests::{backend, entry, executed, open_launcher, type_query};
 use super::*;
-use crate::test_support::launcher::FakeLauncher;
+use crate::ports::launcher::{Action, ResultSource, SearchMessage};
+use crate::test_support::hits;
+use crate::test_support::ids::gid;
+use crate::test_support::launcher::{FakeLauncher, results};
 use crate::test_support::views::ViewCall;
 
 // =========================================================
@@ -53,6 +59,38 @@ impl Rig {
             .read_with(cx, |launcher, _| read(launcher))
             .expect("the launcher is open")
     }
+
+    fn selected(&self, cx: &TestAppContext) -> usize {
+        self.read(cx, |launcher| launcher.list.selected())
+    }
+}
+
+/// A launcher with a gadget's view in place of the results.
+fn with_a_view(cx: &mut TestAppContext) -> Rig {
+    let port = FakeLauncher::default()
+        .routing("things ", "test", "things")
+        .opening_views();
+    let rig = rig(Arc::new(port), "things ", cx);
+    assert!(rig.read(cx, |launcher| launcher.view.is_some()));
+    rig
+}
+
+/// Two rows, of which the first can be deleted, and "Confirm destructive
+/// actions" is on.
+fn asking(cx: &mut TestAppContext) -> Rig {
+    let mut alpha = entry(0, "alpha", &[Slot::Primary]);
+    alpha
+        .actions
+        .push(Action::unlabeled(Slot::Delete).destructive());
+    let port = backend(vec![alpha, entry(1, "beta", &[Slot::Primary])]);
+    let rig = rig(port, "a", cx);
+    cx.update(|cx| {
+        let settings = lifecycle::services(cx).settings.clone();
+        settings.update(cx, |settings, cx| {
+            settings.set::<ConfirmDestructive>(true, cx);
+        });
+    });
+    rig
 }
 
 /// Two rows whose titles hold an "a".
@@ -119,11 +157,7 @@ fn escape_on_an_empty_query_closes_the_launcher(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_key_reaches_an_open_view(cx: &mut TestAppContext) {
-    let port = FakeLauncher::default()
-        .routing("things ", "test", "things")
-        .opening_views();
-    let rig = rig(Arc::new(port), "things ", cx);
-    assert!(rig.read(cx, |launcher| launcher.view.is_some()));
+    let rig = with_a_view(cx);
     rig.port.calls();
 
     press("x", cx).expect("presses");
@@ -198,4 +232,198 @@ fn every_kind_of_key_has_a_name() {
     ] {
         assert!(keystroke(chord).is_some(), "{chord}");
     }
+}
+
+// =========================================================
+// Selecting an entry
+// =========================================================
+
+fn row(gadget: &str, item: &str) -> EntryTarget {
+    EntryTarget::Row(EntryRef::new(gid(gadget), item.into()))
+}
+
+fn inline(gadget: &str, key: &str) -> EntryTarget {
+    EntryTarget::Inline {
+        owner: gid(gadget),
+        key: key.to_owned(),
+    }
+}
+
+fn select_in(target: &EntryTarget, cx: &mut TestAppContext) -> Result<(), ControlError> {
+    let selected = cx.update(|cx| select(target, cx));
+    cx.run_until_parked();
+    selected
+}
+
+/// The search for "a" found the rows "alpha" and "beta" and an inline view
+/// of the calculator keyed "alpha", as the first row is.
+fn with_an_inline_view(cx: &mut TestAppContext) -> Rig {
+    let port = FakeLauncher::default().answering(|query| {
+        let mut messages = Vec::new();
+        if !query.is_empty() {
+            messages.push(results(
+                "test",
+                vec![
+                    entry(0, "alpha", &[Slot::Primary]),
+                    entry(1, "beta", &[Slot::Primary]),
+                ],
+            ));
+            messages.push(SearchMessage::Inline(Some(Box::new(answer(
+                "alpha",
+                1,
+                &[Slot::Primary],
+            )))));
+        }
+        messages.push(SearchMessage::Done);
+        messages
+    });
+    rig(Arc::new(port), "a", cx)
+}
+
+#[gpui::test]
+fn a_selected_row_is_the_one_return_runs(cx: &mut TestAppContext) {
+    let rig = rig(two_rows(), "a", cx);
+
+    select_in(&row("test", "beta"), cx).expect("selects");
+
+    assert_eq!(rig.selected(cx), 1);
+    press("enter", cx).expect("presses");
+    assert_eq!(executed(&rig.port), [("beta".to_owned(), Slot::Primary)]);
+}
+
+#[gpui::test]
+fn a_row_and_the_inline_view_of_one_name_are_told_apart(cx: &mut TestAppContext) {
+    let rig = with_an_inline_view(cx);
+    let stop = |rig: &Rig, cx: &TestAppContext| rig.read(cx, |launcher| launcher.stop);
+    assert_eq!(stop(&rig, cx), Stop::Inline);
+
+    select_in(&row("test", "alpha"), cx).expect("selects the row");
+    assert_eq!(stop(&rig, cx), Stop::Row);
+
+    select_in(&inline("calculator", "alpha"), cx).expect("selects the view");
+    assert_eq!(stop(&rig, cx), Stop::Inline);
+}
+
+#[gpui::test]
+fn a_selected_row_stays_selected_when_a_better_one_arrives(cx: &mut TestAppContext) {
+    let port = Arc::new(FakeLauncher::default().holding_searches());
+    let rig = rig(port, "a", cx);
+    let rows = |titles: &[&str]| {
+        let rows = titles.iter().enumerate();
+        results(
+            "test",
+            rows.map(|(at, title)| entry(at, title, &[Slot::Primary]))
+                .collect(),
+        )
+    };
+    rig.port.send(rows(&["alpha", "beta"]));
+    cx.run_until_parked();
+
+    select_in(&row("test", "beta"), cx).expect("selects");
+    rig.port.send(rows(&["aardvark", "alpha", "beta"]));
+    cx.run_until_parked();
+
+    assert_eq!(rig.selected(cx), 2);
+}
+
+/// Who selects a row chose it as it reads now, as with an arrow key.
+#[gpui::test]
+fn return_runs_a_row_selected_after_it_changed(cx: &mut TestAppContext) {
+    let port = Arc::new(FakeLauncher::default().holding_searches());
+    let rig = rig(port, "a", cx);
+    rig.port
+        .send(results("test", vec![entry(0, "alpha", &[Slot::Primary])]));
+    cx.run_until_parked();
+    rig.port.send(SearchMessage::Refreshed {
+        source: ResultSource::Gadget { id: gid("test") },
+        entries: hits::answered(vec![entry(0, "aardvark", &[Slot::Primary])]),
+    });
+    cx.run_until_parked();
+
+    select_in(&row("test", "aardvark"), cx).expect("selects");
+    press("enter", cx).expect("presses");
+
+    assert_eq!(
+        executed(&rig.port),
+        [("aardvark".to_owned(), Slot::Primary)]
+    );
+}
+
+#[gpui::test]
+fn an_inline_view_that_arrives_late_leaves_the_selected_row(cx: &mut TestAppContext) {
+    let port = Arc::new(FakeLauncher::default().holding_searches());
+    let rig = rig(port, "a", cx);
+    rig.port
+        .send(results("test", vec![entry(0, "alpha", &[Slot::Primary])]));
+    cx.run_until_parked();
+
+    select_in(&row("test", "alpha"), cx).expect("selects");
+    let late = answer("result", 1, &[Slot::Primary]);
+    rig.port.send(SearchMessage::Inline(Some(Box::new(late))));
+    cx.run_until_parked();
+
+    assert!(rig.read(cx, |launcher| launcher.live_inline().is_some()));
+    assert_eq!(rig.read(cx, |launcher| launcher.stop), Stop::Row);
+}
+
+#[gpui::test]
+fn only_what_the_launcher_lists_can_be_selected(cx: &mut TestAppContext) {
+    let rig = with_an_inline_view(cx);
+
+    for target in [
+        row("test", "gone"),
+        row("other", "alpha"),
+        inline("calculator", "gone"),
+        inline("test", "alpha"),
+    ] {
+        let refused = reason(select_in(&target, cx));
+        assert_eq!(refused, "it is not in the launcher", "{target:?}");
+    }
+
+    assert_eq!(rig.read(cx, |launcher| launcher.stop), Stop::Inline);
+}
+
+/// The inline view of the query before stays on screen until the search
+/// answers, and the user can't select it then either.
+#[gpui::test]
+fn an_inline_view_of_the_query_before_cannot_be_selected(cx: &mut TestAppContext) {
+    let port = Arc::new(FakeLauncher::default().holding_searches());
+    let rig = rig(port, "a", cx);
+    let view = answer("alpha", 1, &[Slot::Primary]);
+    rig.port.send(SearchMessage::Inline(Some(Box::new(view))));
+    cx.run_until_parked();
+
+    press("b", cx).expect("presses");
+
+    let refused = reason(select_in(&inline("calculator", "alpha"), cx));
+    assert_eq!(refused, "it is not in the launcher");
+}
+
+#[gpui::test]
+fn nothing_is_selected_in_a_hidden_launcher(cx: &mut TestAppContext) {
+    let _rig = rig(two_rows(), "a", cx);
+    cx.update(lifecycle::hide);
+
+    let refused = reason(select_in(&row("test", "beta"), cx));
+    assert_eq!(refused, "the launcher is not open");
+}
+
+#[gpui::test]
+fn nothing_is_selected_behind_an_open_view(cx: &mut TestAppContext) {
+    let _rig = with_a_view(cx);
+
+    let refused = reason(select_in(&row("test", "beta"), cx));
+    assert_eq!(refused, "a gadget's view is open");
+}
+
+#[gpui::test]
+fn the_selection_stays_while_a_question_waits(cx: &mut TestAppContext) {
+    let rig = asking(cx);
+    press("cmd-backspace", cx).expect("presses");
+    assert!(rig.read(cx, |launcher| launcher.confirm.is_some()));
+
+    let refused = reason(select_in(&row("test", "beta"), cx));
+
+    assert_eq!(refused, "a question waits for its answer");
+    assert_eq!(rig.selected(cx), 0);
 }
