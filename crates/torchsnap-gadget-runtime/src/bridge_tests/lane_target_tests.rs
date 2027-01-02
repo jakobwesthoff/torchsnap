@@ -306,7 +306,7 @@ fn a_late_answer_under_an_expired_stamp_may_neither_dismiss_nor_fail() {
         rig.records("gadget.lane"),
         [(
             Level::Warn,
-            "An action answered after 5.0 s, when its caller had stopped waiting; \
+            "Finished an action after 5.0 s, when its caller had stopped waiting; \
              applied: rerun-query; dropped: dismiss, fail; the dropped message said: No disk"
                 .to_owned()
         )]
@@ -339,15 +339,15 @@ fn a_late_answer_names_the_call_it_belongs_to() {
     let took = std::time::Duration::from_millis(3_200);
     let call = |event| Queued { event, stamp: None };
     let cases = [
-        (Event::Action("go".into()), "An action"),
-        (Event::Shortcut("open".into()), "A shortcut"),
-        (Event::SettingsAction("item".into()), "A settings action"),
+        (Event::Action("go".into()), "an action"),
+        (Event::Shortcut("open".into()), "a shortcut"),
+        (Event::SettingsAction("item".into()), "a settings action"),
         (
             Event::Setting {
                 key: "k".into(),
                 value: "1".into(),
             },
-            "A call",
+            "a call",
         ),
     ];
 
@@ -361,8 +361,8 @@ fn a_late_answer_names_the_call_it_belongs_to() {
             (
                 Level::Warn,
                 format!(
-                    "{what} answered with an error after 3.2 s, when its caller had \
-                         stopped waiting: too slow"
+                    "Could not finish {what} after 3.2 s, when its caller had stopped \
+                     waiting: too slow"
                 )
             )
         );
@@ -392,7 +392,7 @@ fn a_late_answer_applies_what_has_meaning_and_names_what_it_dropped() {
         [(
             Level::Warn,
             format!(
-                "An action answered after 12.3 s, when its caller had stopped waiting; \
+                "Finished an action after 12.3 s, when its caller had stopped waiting; \
                      applied: {}; dropped: {}",
                 Effect::Dismiss.name(),
                 Effect::CloseView.name()
@@ -425,7 +425,7 @@ fn a_late_answer_records_what_a_dropped_message_said() {
         rig.records("gadget.lane"),
         [(
             Level::Warn,
-            "A shortcut answered after 5.0 s, when its caller had stopped waiting; \
+            "Finished a shortcut after 5.0 s, when its caller had stopped waiting; \
              applied: none; dropped: fail; the dropped message said: \
              No answer from https://host.test/a"
                 .to_owned()
@@ -454,7 +454,7 @@ fn a_late_answer_with_nothing_to_apply_hands_nothing_on() {
         [(
             Level::Warn,
             format!(
-                "A shortcut answered after 5.0 s, when its caller had stopped waiting; \
+                "Finished a shortcut after 5.0 s, when its caller had stopped waiting; \
                      applied: none; dropped: {}",
                 Effect::CloseView.name()
             )

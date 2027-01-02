@@ -179,7 +179,7 @@ pub(crate) fn spawn_tasks<M: 'static>(owner: Owner, tasks: Vec<TaskSpec<M>>) {
                     if let Err(error) = work.await {
                         crate::warn!(
                             task = task_key.as_str();
-                            "The task `{task_key}` failed: {error}"
+                            "Could not finish the task `{task_key}`: {error}"
                         );
                     }
                     None
@@ -644,7 +644,7 @@ pub enum RequestError<E> {
 impl<E: std::fmt::Display> std::fmt::Display for RequestError<E> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            RequestError::Rejected(why) => write!(f, "request not started: {why}"),
+            RequestError::Rejected(why) => write!(f, "start the request: {why}"),
             RequestError::Failed(error) => error.fmt(f),
             RequestError::Lost => f.write_str("the host kept no outcome for this request"),
         }

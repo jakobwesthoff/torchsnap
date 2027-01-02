@@ -162,7 +162,7 @@ impl GuestOutput {
                 state.op,
                 Level::Warn,
                 format!(
-                    "{} was cut: {} lines and {} bytes dropped in this call",
+                    "Cut {}: dropped {} lines and {} bytes in this call",
                     self.shared.name, state.dropped_lines, state.dropped_bytes
                 ),
                 Vec::new(),

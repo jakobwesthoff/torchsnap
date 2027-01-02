@@ -42,7 +42,7 @@ fn round_trip_option() {
 fn decode_malformed_json_returns_error() {
     let result = decode::<Payload>("not json at all");
     assert!(result.is_err());
-    assert!(result.unwrap_err().contains("data::decode"));
+    assert!(result.unwrap_err().contains("read the value from JSON: "));
 }
 
 #[test]

@@ -336,22 +336,22 @@ pub(crate) fn accept_icon(
             // A payload over the limit never reaches the icon cache.
             let url = DataUrl::new(url);
             if url.is_none() {
-                warnings.push("a data URL icon over the size limit is dropped".to_owned());
+                warnings.push("Dropped an icon: its data URL is over the size limit".to_owned());
             }
             url.map(EntryIcon::Data)
         }
         Icon::App(identifier) => {
             let Some(apps) = grants.app_icons else {
                 warnings.push(format!(
-                    "App icon `{identifier}` requires the `app-icons` permission; \
-                     dropping icon."
+                    "Dropped an icon: the app icon `{identifier}` requires the `app-icons` \
+                     permission"
                 ));
                 return None;
             };
             let cached = apps.resolve(grants.gadget, &identifier);
             if cached.is_none() {
                 warnings.push(format!(
-                    "app icon for `{identifier}` could not be resolved; dropping icon."
+                    "Dropped an icon: the app icon for `{identifier}` could not be resolved"
                 ));
             }
             cached.map(EntryIcon::Cached)
@@ -361,8 +361,8 @@ pub(crate) fn accept_icon(
         Icon::Launchable(icon) => {
             let Some(launchables) = grants.launchables else {
                 warnings.push(
-                    "a launchable icon is drawn in rows only and needs the `launchables` \
-                     permission; dropping icon."
+                    "Dropped an icon: a launchable icon is drawn in rows only and needs the \
+                     `launchables` permission"
                         .to_owned(),
                 );
                 return None;
@@ -370,7 +370,7 @@ pub(crate) fn accept_icon(
             let drawn = launchables.icon(icon.as_str());
             if drawn.is_none() {
                 warnings.push(format!(
-                    "Launchable icon `{}` is none a list handed out. Dropping icon.",
+                    "Dropped an icon: the launchable icon `{}` is none a list handed out",
                     torchsnap_base::console::cut_middle(
                         icon.as_str().to_owned(),
                         MAX_KIND_TEXT_BYTES
@@ -393,7 +393,9 @@ fn accept_favicon(
         Some(_) => "requires the `website-metadata` permission",
         None => "is no favicon of the host cache",
     };
-    warnings.push(format!("Favicon `{reference}` {refused}. Dropping icon."));
+    warnings.push(format!(
+        "Dropped an icon: the favicon `{reference}` {refused}"
+    ));
     None
 }
 
@@ -425,7 +427,9 @@ fn accept_asset(path: &str, gadget: &GadgetId, warnings: &mut Vec<String>) -> Op
             "has a colon before its first `/`, which reads as a scheme or a drive"
         }
     };
-    warnings.push(format!("Asset path `{path}` {refused}. Dropping icon."));
+    warnings.push(format!(
+        "Dropped an icon: the asset path `{path}` {refused}"
+    ));
     None
 }
 

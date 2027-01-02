@@ -132,8 +132,8 @@ pub enum Unavailable {
 impl fmt::Display for Unavailable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Unavailable::NotStarted => f.write_str("gadget is not started"),
-            Unavailable::Busy => f.write_str("gadget is busy with another call"),
+            Unavailable::NotStarted => f.write_str("the gadget is not started"),
+            Unavailable::Busy => f.write_str("the gadget is busy with another call"),
             Unavailable::OtherGadget(name) => {
                 write!(f, "another gadget is started on this thread: {name}")
             }
@@ -271,7 +271,7 @@ fn warn_dropped(entry: Entry, effect: &Effect) {
 }
 
 fn warn_unavailable(call: &str, why: &Unavailable) {
-    crate::warn!(call = call; "A {call} call did not reach the gadget: {why}");
+    crate::warn!(call = call; "Could not pass the {call} call to the gadget: {why}");
 }
 
 fn take_held() -> Option<Held> {
@@ -327,7 +327,7 @@ pub fn start<G: Gadget>() -> Result<Vec<Dropped>, String> {
         let type_name = held.type_name;
         crate::warn!(
             gadget = type_name;
-            "A gadget is already started ({type_name}); stopping it before the new one starts"
+            "Stopped the gadget that was started already ({type_name}), as a new one starts"
         );
         executor::drop_all_owners();
         crate::views::forget_sessions();

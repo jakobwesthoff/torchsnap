@@ -136,7 +136,7 @@ impl InstallModel {
     /// Removes a user gadget at the next start. The change shows up in
     /// `pending` once core has recorded it.
     pub fn uninstall(&mut self, id: &GadgetId, cx: &mut Context<Self>) {
-        self.run(id, "Failed to uninstall the gadget", cx, |port, id| {
+        self.run(id, "Could not uninstall the gadget", cx, |port, id| {
             port.uninstall(id)
         });
     }
@@ -170,7 +170,7 @@ impl InstallModel {
             .run(cx, move || port.uninstall_unloaded(&call_path));
         let path = path.to_owned();
         cx.spawn(async move |this, cx| {
-            let failure = "Failed to uninstall the gadget";
+            let failure = "Could not uninstall the gadget";
             let error = match job.await {
                 Ok(Ok(())) => None,
                 Ok(Err(error)) => Some(error),

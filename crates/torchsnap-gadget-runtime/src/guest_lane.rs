@@ -599,10 +599,10 @@ impl LaneTarget for GuestTarget {
     ) {
         let console = self.console.with_op(op);
         let what = match events.first().map(|queued| &queued.event) {
-            Some(Event::Action(_)) => "An action",
-            Some(Event::Shortcut(_)) => "A shortcut",
-            Some(Event::SettingsAction(_)) => "A settings action",
-            _ => "A call",
+            Some(Event::Action(_)) => "an action",
+            Some(Event::Shortcut(_)) => "a shortcut",
+            Some(Event::SettingsAction(_)) => "a settings action",
+            _ => "a call",
         };
         let seconds = took.as_secs_f64();
         let update = match result {
@@ -612,8 +612,8 @@ impl LaneTarget for GuestTarget {
                     console,
                     Warn,
                     "gadget.lane", seconds = seconds, reason = message.to_string();
-                    "{what} answered with an error after {seconds:.1} s, \
-                     when its caller had stopped waiting: {message}"
+                    "Could not finish {what} after {seconds:.1} s, when its caller had \
+                     stopped waiting: {message}"
                 );
                 return;
             }
@@ -645,7 +645,7 @@ impl LaneTarget for GuestTarget {
             console,
             Warn,
             "gadget.lane", seconds = seconds, applied = list(&applied).to_string(), dropped = list(&dropped).to_string();
-            "{what} answered after {seconds:.1} s, when its caller had stopped waiting; \
+            "Finished {what} after {seconds:.1} s, when its caller had stopped waiting; \
              applied: {}; dropped: {}{said}",
             list(&applied),
             list(&dropped)

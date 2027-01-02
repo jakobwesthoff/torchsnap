@@ -116,7 +116,7 @@ impl MarkdownIntake {
         }
         if cut {
             warnings.push(format!(
-                "A view's tree has more than {cap} links; the later ones keep their text without a target"
+                "Dropped the targets of a view's links after the first {cap}: a tree may have no more"
             ));
         }
         all.insert(session, newest);

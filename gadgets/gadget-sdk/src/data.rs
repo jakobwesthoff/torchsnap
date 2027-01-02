@@ -13,12 +13,12 @@
 
 /// Encode a serializable value into a JSON string.
 pub fn encode<T: serde::Serialize>(value: &T) -> Result<String, String> {
-    serde_json::to_string(value).map_err(|e| format!("data::encode: {e}"))
+    serde_json::to_string(value).map_err(|e| format!("write the value as JSON: {e}"))
 }
 
 /// Decode a JSON string back into a typed value.
 pub fn decode<T: serde::de::DeserializeOwned>(s: &str) -> Result<T, String> {
-    serde_json::from_str(s).map_err(|e| format!("data::decode: {e}"))
+    serde_json::from_str(s).map_err(|e| format!("read the value from JSON: {e}"))
 }
 
 #[cfg(test)]

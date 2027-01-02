@@ -323,10 +323,7 @@ struct Measurement<'a> {
 }
 
 /// The log lines that end an import and a removal.
-const IMPORT_ENDS: [&str; 2] = [
-    "Imported the dictionary",
-    "Ended the dictionary import without data",
-];
+const IMPORT_ENDS: [&str; 2] = ["Imported the dictionary", "Could not import the dictionary"];
 const REMOVAL_ENDS: [&str; 2] = [
     "Removed the dictionary data",
     "Could not remove the dictionary data",
@@ -566,7 +563,7 @@ fn measure_a_full_import_of_the_real_word_list() {
         measurement.messages("Imported the dictionary").len(),
         1,
         "the import failed: {:?}",
-        measurement.messages("Ended the dictionary import without data")
+        measurement.messages("Could not import the dictionary")
     );
 
     // ---- keystrokes on the imported data --------------------

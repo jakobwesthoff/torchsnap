@@ -229,7 +229,7 @@ impl CachedComponent {
                     self.console.write(
                         Level::Warn,
                         "gadget.compile",
-                        format!("Compiling again, as the compile cache entry is damaged: {e:#}"),
+                        format!("Could not read the compile cache entry, so the gadget is compiled again: {e:#}"),
                         vec![(
                             "reason".to_string(),
                             torchsnap_base::console::Value::Text(format!("{e:#}")),

@@ -720,7 +720,7 @@ impl<T: LaneTarget> ViewSessions for GadgetLane<T> {
         // The launcher activated what the host no longer holds, as the
         // entry store drops a stale entry.
         self.shared.target.debug(&format!(
-            "dropped an activation of {path} in version {version} of a session"
+            "Dropped an activation of {path} in version {version} of a session"
         ));
         None
     }
@@ -973,7 +973,7 @@ impl<T: LaneTarget> Shared<T> {
         };
         if runaway {
             self.target.warn(&format!(
-                "the gadget asked to be called again {RUNAWAY_WAKES} times in a row"
+                "Noticed that the gadget asked to be called again {RUNAWAY_WAKES} times in a row"
             ));
         }
     }
@@ -1195,7 +1195,7 @@ impl<T: LaneTarget> Shared<T> {
             };
             if ran.is_err() {
                 self.target
-                    .warn("a lane job of the gadget panicked in host code");
+                    .warn("Torchsnap panicked in a job of the gadget");
             }
         }
     }

@@ -18,14 +18,14 @@ pub(crate) fn history_entry_count() -> Result<i64, String> {
     let db = sql_storage::connection();
     let row = db
         .query_one("SELECT COUNT(*) FROM calc_history", &[])
-        .map_err(|e| format!("count: {e}"))?;
+        .map_err(|e| format!("count the entries: {e}"))?;
     Ok(row.and_then(|row| row.integer(0)).unwrap_or(0))
 }
 
 pub(crate) fn clear_history() -> Result<(), String> {
     let db = sql_storage::connection();
     db.execute("DELETE FROM calc_history", &[])
-        .map_err(|e| format!("delete: {e}"))?;
+        .map_err(|e| format!("delete the entries: {e}"))?;
     Ok(())
 }
 
@@ -44,7 +44,7 @@ pub(crate) fn cleanup_expired_history(retention_days: u32) -> Result<(), String>
              WHERE computed_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)",
             &[SqlValue::Text(format!("-{days} days"))],
         )
-        .map_err(|e| format!("delete expired: {e}"))?;
+        .map_err(|e| format!("delete the expired entries: {e}"))?;
     if deleted > 0 {
         let entries = if deleted == 1 { "entry" } else { "entries" };
         debug!(
@@ -54,7 +54,8 @@ pub(crate) fn cleanup_expired_history(retention_days: u32) -> Result<(), String>
         );
     }
     if deleted >= VACUUM_AFTER_DELETED_ROWS {
-        db.vacuum().map_err(|e| format!("vacuum: {e}"))?;
+        db.vacuum()
+            .map_err(|e| format!("vacuum the database: {e}"))?;
     }
     Ok(())
 }
@@ -90,7 +91,7 @@ pub(crate) fn save_to_history(db: &SqlHandle, calculation: &Calculation) -> Resu
             SqlValue::Text(content_hash),
         ],
     )
-    .map_err(|e| format!("save: {e}"))?;
+    .map_err(|e| format!("store the entry: {e}"))?;
 
     Ok(())
 }

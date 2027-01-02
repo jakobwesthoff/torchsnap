@@ -142,7 +142,7 @@ fn a_network_error_keeps_the_bundled_bangs_and_warns_naming_the_refresh() {
     let warned = Fakes::current().take_messages(Level::Warn);
     assert_eq!(
         warned,
-        ["The task `refresh` failed: fetch bang.js: the request timed out"]
+        ["Could not finish the task `refresh`: fetch bang.js: the request timed out"]
     );
 }
 
@@ -160,7 +160,7 @@ fn an_answer_that_is_no_text_keeps_the_bundled_bangs_and_warns() {
     assert!(
         warned
             .iter()
-            .any(|message| message.contains("bang.js response is not UTF-8")),
+            .any(|message| message.contains("read bang.js as UTF-8")),
         "{warned:?}"
     );
 }

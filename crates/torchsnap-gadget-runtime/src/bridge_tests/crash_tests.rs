@@ -483,7 +483,7 @@ fn a_stats_call_dispatched_while_the_gadget_starts_writes_a_debug_record() {
         records,
         [(
             Level::Debug,
-            "stats() dispatched while the gadget starts".to_owned()
+            "Did not call stats(): the gadget is starting".to_owned()
         )]
     );
 }
@@ -503,7 +503,7 @@ fn a_stats_call_after_a_failed_start_writes_a_debug_record() {
         bridge_records(&collector),
         [(
             Level::Debug,
-            "stats() dispatched after the gadget failed to start".to_owned()
+            "Did not call stats(): the gadget failed to start".to_owned()
         )]
     );
 }
@@ -520,7 +520,7 @@ fn a_call_after_a_crash_writes_a_debug_record() {
         bridge_records(&collector),
         [(
             Level::Debug,
-            "stats() dispatched on a crashed gadget".to_owned()
+            "Did not call stats(): the gadget crashed".to_owned()
         )]
     );
 }
@@ -535,7 +535,8 @@ fn a_search_of_a_gadget_that_was_never_started_writes_the_bug_record() {
         bridge_records(&collector),
         [(
             Level::Error,
-            "bug: search() dispatched on disabled gadget".to_owned()
+            "Did not call search(): the gadget is off (bug: the host should not have asked)"
+                .to_owned()
         )]
     );
 }

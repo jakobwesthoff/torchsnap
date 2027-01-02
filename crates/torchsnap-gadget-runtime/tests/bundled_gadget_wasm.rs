@@ -1680,8 +1680,8 @@ end if";
         let dropped_icon = console.records().iter().any(|record| {
             record.level == Level::Warn
                 && record.message
-                    == "App icon `com.if.Amphetamine` requires the `app-icons` permission; \
-                        dropping icon."
+                    == "Dropped an icon: the app icon `com.if.Amphetamine` requires the \
+                        `app-icons` permission"
         });
         assert!(dropped_icon, "the row's app icon names Amphetamine");
 

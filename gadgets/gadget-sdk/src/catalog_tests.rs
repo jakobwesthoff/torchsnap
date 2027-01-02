@@ -567,7 +567,7 @@ fn a_refused_catalog_is_reported_and_published_again() {
     assert_eq!(
         first,
         [
-            "The host refused the catalog and keeps the entries it had: \
+            "Could not publish the catalog, so the host keeps the entries it had: \
              /k0000: a row needs a title that shows something"
         ]
     );
@@ -584,7 +584,7 @@ fn a_refused_catalog_is_reported_and_published_again() {
     assert!(
         !second
             .iter()
-            .any(|line| line.contains("refused the catalog")),
+            .any(|line| line.contains("Could not publish the catalog")),
         "{second:?}"
     );
 }
@@ -600,7 +600,7 @@ fn a_refusal_after_an_accepted_catalog_is_reported_again() {
     let refusals = || {
         warnings()
             .iter()
-            .filter(|line| line.contains("refused the catalog"))
+            .filter(|line| line.contains("Could not publish the catalog"))
             .count()
     };
 
@@ -653,9 +653,9 @@ fn a_catalog_over_the_hosts_limit_is_cut_by_the_sdk_and_reported_with_the_count(
     enabled::<Huge>();
     let lines = warnings();
     assert!(
-        lines
-            .iter()
-            .any(|line| line.contains("88 entries past the host's limit of 20000")),
+        lines.iter().any(|line| line.contains(
+            "Left out 88 entries of the catalog: they are past the host's limit of 20000"
+        )),
         "{lines:?}"
     );
     assert_eq!(entries(&published()[0]).len(), MAX_CATALOG_ENTRIES);

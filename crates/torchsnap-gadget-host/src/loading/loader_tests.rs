@@ -1421,14 +1421,12 @@ fn each_unknown_manifest_key_writes_one_warn_record_for_the_gadget() {
         [
             (
                 "gadget.load".to_owned(),
-                "manifest.toml has the key `frontend`, which this Torchsnap does not know \
-                     and ignores"
+                "Ignored the key `frontend` of manifest.toml: this Torchsnap does not know it"
                     .to_owned()
             ),
             (
                 "gadget.load".to_owned(),
-                "manifest.toml has the key `gadget.author`, which this Torchsnap does not \
-                     know and ignores"
+                "Ignored the key `gadget.author` of manifest.toml: this Torchsnap does not know it"
                     .to_owned()
             ),
         ]

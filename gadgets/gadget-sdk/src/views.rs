@@ -428,7 +428,7 @@ fn render<V: View>(
     let rendered = match excerpt::render(model.view(), &ask.asks, data::encode) {
         Ok(rendered) => rendered,
         Err(error) => {
-            crate::warn!(view = V::NAME; "The tree of the view {} is not sent: {error}", V::NAME);
+            crate::warn!(view = V::NAME; "Could not send the tree of the view {}: {error}", V::NAME);
             return;
         }
     };
@@ -509,7 +509,7 @@ fn send_images<V: View>(
             if images.without_bytes.insert(key.clone()) {
                 crate::warn!(
                     view = V::NAME;
-                    "The view {} shows the image {key:?} but gives no bytes for it; it shows the placeholder",
+                    "Showed the placeholder for the image {key:?} of the view {}: the view gives no bytes for it",
                     V::NAME
                 );
             }
@@ -519,7 +519,7 @@ fn send_images<V: View>(
             too_large.insert(key.as_str());
             crate::warn!(
                 view = V::NAME;
-                "The image {key:?} of the view {} has {} bytes, over the 8 MiB the host takes; it is not sent",
+                "Dropped the image {key:?} of the view {}: it has {} bytes, over the 8 MiB the host takes",
                 V::NAME,
                 bytes.len()
             );
@@ -539,14 +539,10 @@ fn send_images<V: View>(
         && !images.visible_waiting
     {
         let count = visible_waiting.len();
-        let (images_word, wait_word) = if count == 1 {
-            ("image", "waits")
-        } else {
-            ("images", "wait")
-        };
+        let images_word = if count == 1 { "image" } else { "images" };
         crate::warn!(
             view = V::NAME;
-            "{count} {images_word} of the view {} {wait_word} for room in the {} MiB of image bytes the host holds for a view; the first is {first:?}",
+            "Held back {count} {images_word} of the view {} until there is room in the {} MiB of image bytes the host holds for a view; the first is {first:?}",
             V::NAME,
             MAX_LIVE_IMAGE_BYTES / (1024 * 1024)
         );
@@ -810,7 +806,7 @@ where
         return;
     };
     if let Err(why) = runtime::with_gadget::<G, _>(|gadget| model.close(&*gadget)) {
-        crate::warn!(view = V::NAME; "The view {} closed without its gadget: {why}", V::NAME);
+        crate::warn!(view = V::NAME; "Closed the view {} without its gadget: {why}", V::NAME);
         return;
     }
     runtime::end_of_call::<G>();

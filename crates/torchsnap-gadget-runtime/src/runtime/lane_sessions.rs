@@ -1309,7 +1309,7 @@ fn note_own_wake(slot: &mut SessionSlot, named_itself: bool) -> Option<String> {
     }
     slot.own_wake_run += 1;
     (slot.own_wake_run == RUNAWAY_OWN_WAKES).then(|| {
-        format!("a view of the gadget asked to be called again {RUNAWAY_OWN_WAKES} times in a row")
+        format!("Noticed that a view of the gadget asked to be called again {RUNAWAY_OWN_WAKES} times in a row")
     })
 }
 
@@ -1505,7 +1505,7 @@ fn judge_excerpt(
     }
     state.cut_logged = true;
     Some(format!(
-        "An excerpt of {} items from item {} came back empty: one item takes more nodes than a tree holds",
+        "Got an empty excerpt of {} items from item {}: one item takes more nodes than a tree holds",
         asked.count, asked.start
     ))
 }

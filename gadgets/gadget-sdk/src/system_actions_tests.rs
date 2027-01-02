@@ -103,7 +103,7 @@ fn a_run_the_computer_does_not_offer_is_rejected() {
     assert_eq!(
         refused.effects(),
         [crate::Effect::Fail(
-            "request not started: this computer does not offer eject-disc".to_owned()
+            "start the request: this computer does not offer eject-disc".to_owned()
         )]
     );
 }

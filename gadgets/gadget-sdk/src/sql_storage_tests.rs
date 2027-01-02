@@ -717,7 +717,7 @@ fn a_batch_error_reads_with_its_row_and_its_cause() {
 
     assert_eq!(
         with_row.to_string(),
-        "row 7 of the batch: execute: database is locked"
+        "run row 7 of the batch: execute: database is locked"
     );
     assert_eq!(without.to_string(), "execute: database is locked");
     assert!(std::error::Error::source(&with_row).is_some());

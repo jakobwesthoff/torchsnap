@@ -133,7 +133,7 @@ fn rows_past_the_hosts_limit_are_left_out_and_the_sdk_says_so() {
     let warned = crate::testing::Fakes::current()
         .take_logs()
         .iter()
-        .any(|record| record.message.contains("3 rows past the host's limit"));
+        .any(|record| record.message.contains("Left out 3 rows of the answer: "));
     assert!(
         warned,
         "the SDK writes a warn record about the rows it left out"

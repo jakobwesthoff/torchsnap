@@ -441,7 +441,7 @@ fn a_missing_blob_is_warned_about_once_and_shows_once_stored() {
     assert!(show(&intake, ONE, "a", &mut warnings).is_some());
     assert_eq!(
         warnings,
-        ["A picture shows the placeholder: its blob \"a\" is not stored"]
+        ["Showed the placeholder for a picture: its blob \"a\" is not stored"]
     );
 }
 

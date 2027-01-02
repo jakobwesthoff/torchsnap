@@ -162,7 +162,7 @@ fn warnings_go_to_the_error_stream_and_do_not_fail_the_build() {
     succeeded(&output);
     let err = text(&output.stderr);
     assert!(
-        err.contains("warning: manifest.toml has the key `gadget.colour`"),
+        err.contains("warning: Ignored the key `gadget.colour` of manifest.toml"),
         "{err}"
     );
 }
@@ -252,7 +252,7 @@ fn bundle_passes_on_the_hosts_warnings() {
         .expect("runs");
     succeeded(&output);
     assert!(
-        text(&output.stderr).contains("warning: manifest.toml has the key `gadget.colour`"),
+        text(&output.stderr).contains("warning: Ignored the key `gadget.colour` of manifest.toml"),
         "{}",
         text(&output.stderr)
     );

@@ -98,7 +98,7 @@ wit_error! {
     pub enum CommandError {
         /// The process could not be spawned: no such binary, or the system
         /// refused.
-        SpawnFailed(why: String) => "could not spawn the process: {why}",
+        SpawnFailed(why: String) => "start the process: {why}",
         /// The timeout fired and the host killed the process.
         TimedOut => "the command timed out",
         /// An output stream reached its cap and the host killed the process.

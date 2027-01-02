@@ -215,7 +215,7 @@ impl SubscriptionSet {
                         note(
                             format!("timer {key}"),
                             format!(
-                                "The timer \"{key}\" is dropped: {} keeps at most {MAX_TIMERS} timers",
+                                "Dropped the timer \"{key}\": {} keeps at most {MAX_TIMERS} timers",
                                 scope.owner()
                             ),
                         );
@@ -233,12 +233,12 @@ impl SubscriptionSet {
                 }
                 ViewSubscription::Clipboard if scope == Scope::Session => note(
                     "clipboard".to_owned(),
-                    "The subscription to the clipboard is dropped: a view hears of no copies, the gadget does"
+                    "Dropped the subscription to the clipboard: a view hears of no copies, the gadget does"
                         .to_owned(),
                 ),
                 ViewSubscription::Clipboard if self.clipboard.is_none() => note(
                     "clipboard".to_owned(),
-                    "The subscription to the clipboard is dropped: the manifest lacks `clipboard-watch = true` under [permissions]"
+                    "Dropped the subscription to the clipboard: the manifest lacks `clipboard-watch = true` under [permissions]"
                         .to_owned(),
                 ),
                 ViewSubscription::Clipboard => wants_clipboard = true,
@@ -250,19 +250,19 @@ impl SubscriptionSet {
                 }
                 ViewSubscription::Selection => note(
                     "selection".to_owned(),
-                    "The subscription to the selection is dropped: the host does not deliver it yet"
+                    "Dropped the subscription to the selection: the host does not deliver it yet"
                         .to_owned(),
                 ),
                 ViewSubscription::Setting(key) => note(
                     format!("setting {key}"),
                     format!(
-                        "The subscription to the setting \"{key}\" is dropped: a setting change reaches the gadget as an event anyway"
+                        "Dropped the subscription to the setting \"{key}\": a setting change reaches the gadget as an event anyway"
                     ),
                 ),
                 ViewSubscription::Extension(kind) => note(
                     format!("extension {kind}"),
                     format!(
-                        "The subscription of kind \"{kind}\" is dropped: the host knows no such source"
+                        "Dropped the subscription of kind \"{kind}\": the host knows no such source"
                     ),
                 ),
             }

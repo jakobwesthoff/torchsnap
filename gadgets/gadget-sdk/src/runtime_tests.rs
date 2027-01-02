@@ -366,7 +366,7 @@ fn a_start_from_inside_a_call_is_refused_and_builds_no_second_value() {
         seen(),
         [
             "msg:Bump",
-            "reenter-start:Err(\"gadget is busy with another call\")"
+            "reenter-start:Err(\"the gadget is busy with another call\")"
         ]
     );
     assert_eq!(
@@ -388,7 +388,7 @@ fn a_stop_from_inside_a_call_warns_and_leaves_the_gadget_started() {
     assert!(
         warned
             .iter()
-            .any(|w| w.contains("stop call did not reach the gadget: gadget is busy")),
+            .any(|w| w.contains("Could not pass the stop call to the gadget: the gadget is busy")),
         "{warned:?}"
     );
 }
@@ -412,7 +412,10 @@ fn a_call_before_start_says_the_gadget_is_not_started() {
         query::<Counter>(&QueryRequest::new("q")).err(),
         Some(Unavailable::NotStarted)
     );
-    assert_eq!(Unavailable::NotStarted.to_string(), "gadget is not started");
+    assert_eq!(
+        Unavailable::NotStarted.to_string(),
+        "the gadget is not started"
+    );
 }
 
 #[test]
@@ -492,7 +495,9 @@ fn starting_a_started_gadget_stops_the_old_one_and_warns() {
     assert_eq!(seen(), Vec::<String>::new(), "the new value is fresh");
     let warned = warnings();
     assert!(
-        warned.iter().any(|w| w.contains("already started")),
+        warned
+            .iter()
+            .any(|w| w.contains("Stopped the gadget that was started already")),
         "{warned:?}"
     );
 }

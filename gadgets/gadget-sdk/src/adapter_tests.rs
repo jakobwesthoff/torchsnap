@@ -467,7 +467,7 @@ fn a_message_that_cannot_be_decoded_fails_a_call_with_one_event() {
     )]))
     .expect_err("a lone undecodable action is the caller's failure");
 
-    assert!(error.starts_with("command decode"), "{error}");
+    assert!(error.starts_with("read the command: "), "{error}");
 }
 
 #[test]
@@ -583,7 +583,7 @@ fn an_event_for_a_gadget_that_is_not_started_is_a_failed_call() {
     )]))
     .expect_err("a lone event nobody can run is the caller's failure");
 
-    assert_eq!(error, "gadget is not started");
+    assert_eq!(error, "the gadget is not started");
 }
 
 #[test]

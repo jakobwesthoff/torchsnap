@@ -35,12 +35,12 @@ pub enum ApiError {
 
     /// `zerotier-one` returned a body that didn't parse as the
     /// expected JSON shape. Likely a daemon-version skew.
-    #[error("malformed response from zerotier-one: {0}")]
+    #[error("read the answer of zerotier-one: {0}")]
     MalformedResponse(String),
 
     /// The fetch host import failed for a reason that doesn't
     /// fit the categories above (timeout, DNS, transport).
-    #[error("transport error: {0}")]
+    #[error("send the request: {0}")]
     Transport(String),
 }
 
@@ -50,7 +50,7 @@ impl ApiError {
     /// configuration bug and not a daemon problem.
     pub fn from_request(err: RequestError<HttpError>) -> Self {
         match err {
-            RequestError::Rejected(why) => Self::Transport(format!("request refused: {why}")),
+            RequestError::Rejected(why) => Self::Transport(format!("start the request: {why}")),
             RequestError::Failed(error) => Self::from_http(error),
             RequestError::Lost => Self::Transport("the host kept no answer".into()),
             _ => Self::Transport("the request did not finish".into()),
@@ -68,8 +68,10 @@ impl ApiError {
             HttpError::TimedOut => {
                 Self::DaemonUnreachable("zerotier-one did not respond in time".into())
             }
-            HttpError::DnsFailed(msg) => Self::Transport(format!("dns: {msg}")),
-            HttpError::TlsFailed(msg) => Self::Transport(format!("tls: {msg}")),
+            HttpError::DnsFailed(msg) => Self::Transport(format!("look up the host: {msg}")),
+            HttpError::TlsFailed(msg) => {
+                Self::Transport(format!("set up the TLS connection: {msg}"))
+            }
             HttpError::Denied(msg) => {
                 Self::Transport(format!("origin not in manifest allowlist: {msg}"))
             }

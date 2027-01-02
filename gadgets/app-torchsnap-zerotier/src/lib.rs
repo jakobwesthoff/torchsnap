@@ -223,7 +223,7 @@ fn poll_networks(client: Client) -> Cmd<Command> {
         let listed = client
             .list_networks()
             .await
-            .map_err(|e| format!("list_networks: {e}"));
+            .map_err(|e| format!("list the networks: {e}"));
         Command::Polled(listed)
     })
 }
@@ -247,8 +247,10 @@ fn merge_saved_networks() -> Result<usize, String> {
     let path =
         torchsnap_gadget_sdk::path_resolver::resolve("${xdg-config}/ZeroTier/saved_networks.json")
             .map_err(|e| format!("resolve saved_networks path: {e}"))?;
-    let bytes = torchsnap_gadget_sdk::filesystem::read(&path).map_err(|e| format!("read: {e}"))?;
-    let json = String::from_utf8(bytes).map_err(|e| format!("utf8: {e}"))?;
+    let bytes = torchsnap_gadget_sdk::filesystem::read(&path)
+        .map_err(|e| format!("read the saved networks: {e}"))?;
+    let json =
+        String::from_utf8(bytes).map_err(|e| format!("read the saved networks as UTF-8: {e}"))?;
     let db = history::connection();
     history::import_saved_networks(&db, &json)
 }
@@ -458,7 +460,11 @@ async fn apply_change(client: Client, network_id: &str, change: Change) -> Resul
         }
         Change::Forget => actions::forget(&client, &db, network_id, joined).await,
     };
-    outcome.map_err(|failure| format!("{} {network_id}: {failure}", change.verb()))
+    let step = match change {
+        Change::Toggle => "join or leave",
+        Change::Forget => "forget",
+    };
+    outcome.map_err(|failure| format!("{step} {network_id}: {failure}"))
 }
 
 // =========================================================

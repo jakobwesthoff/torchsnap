@@ -268,7 +268,7 @@ fn trim_log() -> Result<(), String> {
             i64::try_from(LOG_ROWS_KEPT).expect("a small count fits an i64"),
         )],
     )
-    .map_err(|e| format!("delete: {e}"))?;
+    .map_err(|e| format!("delete the oldest rows: {e}"))?;
     Ok(())
 }
 
@@ -278,7 +278,7 @@ fn logged_rows() -> Result<i64, String> {
     let db = sql_storage::connection();
     let row = db
         .query_one("SELECT COUNT(*) FROM enable_log", &[])
-        .map_err(|e| format!("query: {e}"))?;
+        .map_err(|e| format!("count the rows: {e}"))?;
     Ok(row.and_then(|r| r.integer(0)).unwrap_or(0))
 }
 

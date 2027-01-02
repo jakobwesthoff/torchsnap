@@ -504,7 +504,7 @@ fn waiting_records() -> Vec<String> {
     Fakes::current()
         .take_logs()
         .into_iter()
-        .filter(|record| record.message.contains("for room in"))
+        .filter(|record| record.message.contains("there is room in"))
         .map(|record| record.message)
         .collect()
 }

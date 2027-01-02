@@ -151,9 +151,9 @@ wit_error! {
         /// The request ran past its timeout.
         TimedOut => "the request timed out",
         /// The host name did not resolve.
-        DnsFailed(why: String) => "dns failed: {why}",
+        DnsFailed(why: String) => "look up the host: {why}",
         /// The TLS handshake or the certificate check failed.
-        TlsFailed(why: String) => "tls failed: {why}",
+        TlsFailed(why: String) => "set up the TLS connection: {why}",
         /// Another transport failure.
         Other(why: String) => "{why}",
     }

@@ -123,7 +123,7 @@ fn a_line_over_the_cap_is_cut_marked_and_counted_in_the_note() {
     assert_eq!(held[1], "next");
     assert_eq!(
         held[2],
-        "stdout was cut: 0 lines and 500 bytes dropped in this call"
+        "Cut stdout: dropped 0 lines and 500 bytes in this call"
     );
     assert_eq!(held.len(), 3);
 }
@@ -143,7 +143,7 @@ fn lines_over_the_per_call_cap_are_dropped_and_one_note_counts_them() {
     assert_eq!(held[MAX_LINES_PER_CALL - 1], "255");
     assert_eq!(
         held[MAX_LINES_PER_CALL],
-        "stdout was cut: 10 lines and 30 bytes dropped in this call"
+        "Cut stdout: dropped 10 lines and 30 bytes in this call"
     );
 }
 
@@ -162,7 +162,7 @@ fn bytes_over_the_per_call_cap_are_dropped_unread() {
     assert_eq!(
         held[1],
         format!(
-            "stdout was cut: 0 lines and {} bytes dropped in this call",
+            "Cut stdout: dropped 0 lines and {} bytes in this call",
             11 + MAX_BYTES_PER_CALL - MAX_LINE_BYTES
         )
     );

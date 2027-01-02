@@ -190,7 +190,7 @@ fn a_clipboard_entry_without_the_permission_or_in_a_view_is_dropped_with_one_war
     assert_eq!(
         first,
         [
-            "The subscription to the clipboard is dropped: the manifest lacks \
+            "Dropped the subscription to the clipboard: the manifest lacks \
           `clipboard-watch = true` under [permissions]"
         ]
     );
@@ -206,7 +206,7 @@ fn a_clipboard_entry_without_the_permission_or_in_a_view_is_dropped_with_one_war
     assert_eq!(
         first.warnings,
         [
-            "The subscription to the clipboard is dropped: a view hears of no copies, the gadget \
+            "Dropped the subscription to the clipboard: a view hears of no copies, the gadget \
           does"
         ]
     );
@@ -478,7 +478,7 @@ fn a_seventeenth_session_timer_is_dropped_with_a_warning_naming_the_view() {
     assert_eq!(rig.set.keys().len(), MAX_TIMERS);
     assert_eq!(interest.warnings.len(), 1);
     assert!(
-        interest.warnings[0].contains("\"t16\" is dropped: a view keeps at most 16"),
+        interest.warnings[0].contains("Dropped the timer \"t16\": a view keeps at most 16"),
         "{}",
         interest.warnings[0]
     );

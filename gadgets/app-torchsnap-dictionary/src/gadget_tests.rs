@@ -132,7 +132,7 @@ fn the_record_of_an_import_without_data_names_the_failure_in_its_words() {
     assert_eq!(
         fakes.take_messages(torchsnap_gadget_sdk::logging::Level::Warn),
         [format!(
-            "Ended the dictionary import without data: {}",
+            "Could not import the dictionary: {}",
             failure().expect("recorded")
         )]
     );

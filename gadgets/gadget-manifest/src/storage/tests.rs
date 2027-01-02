@@ -53,8 +53,7 @@ fn max_size_past_the_cap_is_held_to_it_with_a_warning() {
                 .expect("the manifest parses")
                 .max_size_warning(),
             Some(format!(
-                "manifest.toml asks for a database of up to {asked}, which this Torchsnap \
-                 holds to 4 GiB"
+                "Limited the database to 4 GiB: manifest.toml asks for up to {asked}"
             )),
         );
     }

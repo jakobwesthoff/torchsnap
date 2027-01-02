@@ -700,7 +700,10 @@ fn a_failing_run_task_is_warned_of_and_one_that_succeeds_or_is_cancelled_is_not(
         .iter()
         .map(|record| record.message.as_str())
         .collect();
-    assert_eq!(warnings, ["The task `sync` failed: the work failed"]);
+    assert_eq!(
+        warnings,
+        ["Could not finish the task `sync`: the work failed"]
+    );
     assert_eq!(records[0].level, crate::logging::Level::Warn);
 }
 
@@ -827,7 +830,7 @@ fn a_picture_named_twice_is_sent_once_and_a_key_without_bytes_is_warned_of_once(
     assert_eq!(
         warnings,
         [
-            "The view pictured shows the image \"gone\" but gives no bytes for it; it shows the placeholder"
+            "Showed the placeholder for the image \"gone\" of the view pictured: the view gives no bytes for it"
         ]
     );
 }
@@ -880,7 +883,7 @@ fn a_tree_whose_message_does_not_encode_is_not_sent_and_each_call_says_why() {
     let says_why = |warnings: &[String]| {
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(
-            warnings[0].starts_with("The tree of the view stubborn is not sent: ")
+            warnings[0].starts_with("Could not send the tree of the view stubborn: ")
                 && warnings[0].contains("this message does not encode"),
             "{}",
             warnings[0]

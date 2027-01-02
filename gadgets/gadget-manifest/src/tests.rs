@@ -84,7 +84,7 @@ fn unknown_keys_of_the_root_and_the_gadget_table_are_listed() {
     );
     assert_eq!(
         manifest.unknown_key_warnings()[0],
-        "manifest.toml has the key `frontend`, which this Torchsnap does not know and ignores"
+        "Ignored the key `frontend` of manifest.toml: this Torchsnap does not know it"
     );
 }
 

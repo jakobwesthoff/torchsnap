@@ -191,7 +191,7 @@ impl ImageIntake {
                     .insert(key.clone())
             {
                 warnings.push(format!(
-                    "The image {key:?} of a view came with other bytes than the picture it held under that key: the new picture replaces the old one. Use a new key for each picture instead, as a key whose picture changes is decoded again"
+                    "Replaced the image {key:?} of a view: it came with other bytes under the same key. Use a new key for each picture instead, as a key whose picture changes is decoded again"
                 ));
             }
             let shared = self.shared(&mut state, session, bytes);
@@ -298,7 +298,7 @@ impl ImageIntake {
             };
             if remember(&mut self.state().refused_blobs, key) {
                 warnings.push(format!(
-                    "A picture shows the placeholder: its blob {key:?} {refusal}"
+                    "Showed the placeholder for a picture: its blob {key:?} {refusal}"
                 ));
             }
         }
@@ -437,7 +437,7 @@ impl ImageIntake {
         let assets = self.assets.as_ref()?;
         if torchsnap_gadget_services::host_api::entry_icon::GadgetAssetPath::parse(path).is_err() {
             warnings.push(format!(
-                "The image file {path:?} of {of} is no path inside the gadget's package; it shows the placeholder"
+                "Showed the placeholder for the image file {path:?} of {of}: it is no path inside the gadget's package"
             ));
             remember(&mut state.failed, path);
             return None;
@@ -446,7 +446,7 @@ impl ImageIntake {
             Ok(bytes) => Some(bytes),
             Err(error) => {
                 warnings.push(format!(
-                    "The image file {path:?} of {of} could not be read ({error:#}); it shows the placeholder"
+                    "Could not read the image file {path:?} of {of}, so it shows the placeholder: {error:#}"
                 ));
                 remember(&mut state.failed, path);
                 None

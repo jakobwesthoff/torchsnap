@@ -625,7 +625,7 @@ fn the_messages_of_the_tasks_survive_the_json_the_host_carries_them_in() {
     for message in [
         Command::AuthChecked(AuthState::Validated),
         Command::Polled(Ok(vec![network])),
-        Command::Polled(Err("list_networks: down".into())),
+        Command::Polled(Err("list the networks: down".into())),
         Command::Changed(Ok(())),
         Command::Changed(Err("join: down".into())),
     ] {
@@ -652,7 +652,7 @@ fn a_missing_file_of_saved_networks_is_named_in_words() {
 
     let error = merge_saved_networks().expect_err("no file");
 
-    assert_eq!(error, "read: not found");
+    assert_eq!(error, "read the saved networks: not found");
 }
 
 #[test]

@@ -486,7 +486,7 @@ fn a_refused_wait_between_two_chunks_ends_the_job_with_the_host_s_words() {
     assert_eq!(
         ended(&mut gadget),
         [JobOutcome::Ended(EndReason::Failed(
-            "the job could not wait between two chunks: request not started: \
+            "wait between two chunks: start the request: \
              the host is busy: no room"
                 .into()
         ))]
@@ -578,7 +578,7 @@ fn a_clean_up_that_fails_after_a_cancel_says_so() {
     assert_eq!(
         current_status().phase,
         Phase::Ended(EndReason::Failed(
-            "the clean-up after the cancel failed: cleanup broke".into()
+            "clean up after the cancel: cleanup broke".into()
         ))
     );
 }
@@ -1117,7 +1117,7 @@ fn a_job_error_comes_from_the_errors_a_step_meets() {
     assert_eq!(from_sql.to_string(), "execute: database is locked");
     assert_eq!(
         from_batch.to_string(),
-        "row 3 of the batch: execute: database or disk is full"
+        "run row 3 of the batch: execute: database or disk is full"
     );
     assert!(!from_json.to_string().is_empty());
     assert_eq!(JobError::from("plain").to_string(), "plain");

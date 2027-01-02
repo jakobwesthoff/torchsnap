@@ -238,7 +238,9 @@ fn links_past_the_trees_cap_are_a_warning_and_keep_their_text() {
     assert_eq!(warned.len(), 1, "{warned:?}");
     assert_eq!(warned[0].0, Level::Warn);
     assert!(
-        warned[0].1.contains(&format!("more than {cap} links")),
+        warned[0]
+            .1
+            .contains(&format!("links after the first {cap}")),
         "{}",
         warned[0].1
     );
@@ -277,7 +279,7 @@ fn a_second_picture_under_a_known_key_replaces_the_first_and_is_reported_once() 
     assert_eq!(reported[0].0, Level::Warn);
     let text = &reported[0].1;
     assert!(text.contains("clip-42"), "{text}");
-    assert!(text.contains("replaces"), "{text}");
+    assert!(text.contains("Replaced"), "{text}");
     assert!(text.contains("new key"), "{text}");
 
     // A gadget that resends every tree repeats the second picture, in the

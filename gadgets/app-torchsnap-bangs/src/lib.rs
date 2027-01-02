@@ -248,7 +248,7 @@ fn lookup_bang(db: &SqlHandle, trigger: &str) -> Result<Option<BangRecord>, Stri
             "SELECT service_name, url_template, domain FROM bangs WHERE trigger = ?1",
             &[SqlValue::Text(trigger.to_string())],
         )
-        .map_err(|e| format!("lookup bang `{trigger}`: {e}"))?;
+        .map_err(|e| format!("look up the bang `{trigger}`: {e}"))?;
 
     let Some(row) = row else {
         return Ok(None);
@@ -415,7 +415,7 @@ fn import_bangs(db: &SqlHandle, entries: Vec<BangEntry>, source: &str) -> Result
 fn query_integer(db: &SqlHandle, sql: &str) -> Result<i64, String> {
     let row = db
         .query_one(sql, &[])
-        .map_err(|e| format!("integer query: {e}"))?
+        .map_err(|e| format!("run the count: {e}"))?
         .ok_or_else(|| "integer query returned no rows".to_string())?;
     row.integer(0)
         .ok_or_else(|| "integer query column is not INTEGER".to_string())
@@ -444,7 +444,7 @@ async fn refresh_from_network() -> Result<(), String> {
     }
     let body = response
         .text()
-        .map_err(|e| format!("bang.js response is not UTF-8: {e}"))?;
+        .map_err(|e| format!("read bang.js as UTF-8: {e}"))?;
     let entries = parse_bang_json(&body)?;
     import_bangs(&sql_storage::connection(), entries, "network")
 }
@@ -452,8 +452,8 @@ async fn refresh_from_network() -> Result<(), String> {
 fn import_from_builtin(db: &SqlHandle) -> Result<(), String> {
     let bytes = assets::read(BUNDLED_BANG_PATH)
         .map_err(|e| format!("read bundled `{BUNDLED_BANG_PATH}`: {e}"))?;
-    let body =
-        String::from_utf8(bytes).map_err(|e| format!("bundled bang.json is not UTF-8: {e}"))?;
+    let body = String::from_utf8(bytes)
+        .map_err(|e| format!("read the bundled bang.json as UTF-8: {e}"))?;
     let entries = parse_bang_json(&body)?;
     import_bangs(db, entries, "builtin")
 }
@@ -523,7 +523,7 @@ fn import_date_text(stored: &str) -> String {
 fn query_stats(db: &SqlHandle) -> Result<BangStats, String> {
     let rows = db
         .query("SELECT key, value FROM metadata", &[])
-        .map_err(|e| format!("query metadata: {e}"))?;
+        .map_err(|e| format!("read the metadata: {e}"))?;
 
     let get = |key: &str| -> Option<String> {
         rows.iter()

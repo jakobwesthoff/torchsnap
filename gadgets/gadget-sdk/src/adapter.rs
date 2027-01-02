@@ -178,14 +178,14 @@ fn decode_event<G: Gadget>(event: wit_events::GadgetEvent) -> Result<Decoded<G::
     let decoded = match event {
         Wit::Action(command) => {
             let message = data::decode::<G::Msg>(&command)
-                .map_err(|error| format!("command decode: {error}"))?;
+                .map_err(|error| format!("read the command: {error}"))?;
             (Entry::Result, GadgetEvent::Msg(message))
         }
         Wit::SettingsAction(item) => (Entry::SettingsAction, GadgetEvent::SettingsAction(item)),
         Wit::SettingChanged(change) => {
             let value = serde_json::from_str(&change.value).map_err(|error| {
                 format!(
-                    "the change of setting `{}` is dropped: its value is not JSON ({error})",
+                    "read the new value of the setting `{}`: {error}",
                     change.key
                 )
             })?;

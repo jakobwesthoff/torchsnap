@@ -169,7 +169,7 @@ impl PublishedCatalog {
                 log.write(
                     Level::Warn,
                     TARGET,
-                    format!("refused the catalog tree, the previous entries stay: {refusal}"),
+                    format!("Refused the catalog, so the previous entries stay: {refusal}"),
                     Vec::new(),
                     None,
                 );

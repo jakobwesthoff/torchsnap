@@ -244,7 +244,7 @@ async fn drive<J: Job>(launch: Launch<J>, pacing: Pacing, notifiers: Vec<Notifie
         // The only await: no transaction is open here.
         if let Err(error) = time::sleep(pacing.pause).await {
             return JobOutcome::Ended(EndReason::Failed(format!(
-                "the job could not wait between two chunks: {error}"
+                "wait between two chunks: {error}"
             )));
         }
     }
@@ -336,7 +336,7 @@ fn begin_fresh<J: Job>(
     // run has to start anyway.
     let Ok(old) = decode::<J::Checkpoint>(&left.checkpoint) else {
         crate::warn!(
-            "The checkpoint the job {} left no longer decodes, so it is not cleaned up",
+            "Could not read the checkpoint the job {} left, so it is not cleaned up",
             J::KEY
         );
         return Ok(Run::fresh(checkpoint, json));
@@ -463,9 +463,9 @@ fn fail<J: Job>(run: &mut Run<J>, db: &SqlHandle, error: JobError) -> Chunk {
         Work::CleaningUp(cause) => {
             let reason = EndReason::Failed(match cause {
                 EndReason::Failed(text) => format!("{text} (the clean-up failed too: {error})"),
-                EndReason::Cancelled => format!("the clean-up after the cancel failed: {error}"),
+                EndReason::Cancelled => format!("clean up after the cancel: {error}"),
                 EndReason::Interrupted { .. } => {
-                    format!("the clean-up after the interruption failed: {error}")
+                    format!("clean up after the interruption: {error}")
                 }
             });
             end_without_clean_up(run, db, &reason);

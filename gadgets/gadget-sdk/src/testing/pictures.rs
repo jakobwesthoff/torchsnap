@@ -25,7 +25,7 @@ pub(super) fn warn_about_blobs<M>(tree: &Primitive<M>) {
         if let Some(refusal) = refusal_of(blob_size(&key))
             && state::with(|state| state.warned_blobs.insert(key.clone()))
         {
-            crate::warn!("A picture shows the placeholder: its blob {key:?} {refusal}");
+            crate::warn!("Showed the placeholder for a picture: its blob {key:?} {refusal}");
         }
     }
 }

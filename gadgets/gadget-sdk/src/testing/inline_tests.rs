@@ -378,6 +378,6 @@ fn an_inline_view_that_shows_a_blob_that_is_not_stored_is_warned_about() {
         .collect();
     assert_eq!(
         warnings,
-        ["A picture shows the placeholder: its blob \"pic\" is not stored"]
+        ["Showed the placeholder for a picture: its blob \"pic\" is not stored"]
     );
 }

@@ -140,7 +140,7 @@ impl Gadget for Dictionary {
                 match &outcome {
                     JobOutcome::Done => info!("Imported the dictionary"),
                     JobOutcome::Ended(reason) => {
-                        warn!(reason = reason.to_string(); "Ended the dictionary import without data: {reason}");
+                        warn!(reason = reason.to_string(); "Could not import the dictionary: {reason}");
                     }
                     _ => {}
                 }

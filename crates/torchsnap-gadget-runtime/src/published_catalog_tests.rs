@@ -244,7 +244,7 @@ fn assert_refused_keeps_the_list_of(rig: &Rig, refused: &TreeJson, rule: &str) {
     assert!(
         warn[0]
             .message
-            .starts_with("refused the catalog tree, the previous entries stay: "),
+            .starts_with("Refused the catalog, so the previous entries stay: "),
         "{}",
         warn[0].message
     );

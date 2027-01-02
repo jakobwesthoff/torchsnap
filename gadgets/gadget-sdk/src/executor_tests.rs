@@ -290,23 +290,23 @@ fn a_rejected_start_keeps_the_error_the_host_gave() {
     let cases = [
         (
             StartError::Denied("no grant".to_owned()),
-            "request not started: not permitted: no grant",
+            "start the request: not permitted: no grant",
         ),
         (
             StartError::InvalidArgument("bad url".to_owned()),
-            "request not started: invalid: bad url",
+            "start the request: invalid: bad url",
         ),
         (
             StartError::Busy("too many".to_owned()),
-            "request not started: the host is busy: too many",
+            "start the request: the host is busy: too many",
         ),
         (
             StartError::NotInCall,
-            "request not started: a request can only start from a call made for the gadget",
+            "start the request: a request can only start from a call made for the gadget",
         ),
         (
             StartError::Other("spawn failed".to_owned()),
-            "request not started: spawn failed",
+            "start the request: spawn failed",
         ),
     ];
     for (error, text) in cases {

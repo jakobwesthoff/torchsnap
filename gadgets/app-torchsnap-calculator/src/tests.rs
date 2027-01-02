@@ -574,7 +574,7 @@ fn a_clear_that_fails_returns_its_reason_as_a_message_and_logs_no_error() {
     );
     match cmd.effects().as_slice() {
         [Effect::Fail(text)] => assert!(
-            text.starts_with("Could not clear the history: delete: "),
+            text.starts_with("Could not clear the history: delete the entries: "),
             "{text}"
         ),
         other => panic!("expected the failure message, got {other:?}"),
@@ -742,7 +742,9 @@ fn a_retention_tick_that_cannot_run_reports_an_error() {
 
     let reported = errors();
     assert!(
-        reported.iter().any(|m| m.contains("delete expired")),
+        reported
+            .iter()
+            .any(|m| m.contains("delete the expired entries")),
         "{reported:?}"
     );
 }

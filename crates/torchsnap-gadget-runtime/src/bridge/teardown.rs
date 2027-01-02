@@ -91,10 +91,7 @@ impl WasmGadgetBridge {
             self.log(
                 Level::Warn,
                 "gadget.disable",
-                format!(
-                    "{} did not stop in time and was turned off",
-                    self.slot.gadget_name
-                ),
+                "Turned the gadget off although it did not stop in time".to_owned(),
             );
             // A call that ignored the cut still holds the store, and
             // clearing the capabilities waits for it. The thread that

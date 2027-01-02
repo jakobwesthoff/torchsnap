@@ -90,7 +90,7 @@ fn a_toggle_without_a_readable_dark_mode_changes_nothing() {
     assert_eq!(
         refused.effects(),
         [Effect::Fail(
-            "request not started: dark mode cannot be read on this computer".to_owned()
+            "start the request: dark mode cannot be read on this computer".to_owned()
         )]
     );
     assert!(testing::pending().is_empty());

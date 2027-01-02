@@ -263,7 +263,7 @@ fn a_timer_the_host_refuses_is_a_warning_in_words() {
 
     assert_eq!(
         Fakes::current().take_messages(Level::Warn),
-        ["Could not run the settle timer: request not started: the host is busy: no room"]
+        ["Could not run the settle timer: start the request: the host is busy: no room"]
     );
 }
 

@@ -442,7 +442,7 @@ impl Manifest {
         self.unknown_keys
             .iter()
             .map(|key| {
-                format!("manifest.toml has the key `{key}`, which this Torchsnap does not know and ignores")
+                format!("Ignored the key `{key}` of manifest.toml: this Torchsnap does not know it")
             })
             .collect()
     }
@@ -459,8 +459,7 @@ impl Manifest {
             .max_size_past_the_cap()?;
         let cap = crate::storage::MAX_DATABASE_BYTES / (1024 * 1024 * 1024);
         Some(format!(
-            "manifest.toml asks for a database of up to {asked}, which this Torchsnap holds to \
-             {cap} GiB"
+            "Limited the database to {cap} GiB: manifest.toml asks for up to {asked}"
         ))
     }
 

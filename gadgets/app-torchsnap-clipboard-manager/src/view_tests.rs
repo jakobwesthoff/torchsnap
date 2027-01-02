@@ -675,7 +675,7 @@ fn a_paste_whose_entry_cannot_move_still_closes_the_launcher() {
     // call and not inside it, where it would hold up the closing.
     assert_eq!(
         warning,
-        "The task `bring-to-front` failed: bump the timestamp of the entry: \
+        "Could not finish the task `bring-to-front`: bump the timestamp of the entry: \
          execute: execute SQL statement: injected"
     );
 }

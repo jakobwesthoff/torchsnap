@@ -388,24 +388,26 @@ impl WasmGadgetBridge {
     /// only once `enable()` returned. Any other empty slot is a host bug.
     fn log_dispatched_while_disabled(&self, method: &str) {
         let expected = if self.slot.crashed.load(Ordering::Relaxed) {
-            Some("on a crashed gadget")
+            Some("the gadget crashed")
         } else if self.slot.starting.load(Ordering::SeqCst) {
-            Some("while the gadget starts")
+            Some("the gadget is starting")
         } else if self.slot.start_failed.load(Ordering::SeqCst) {
-            Some("after the gadget failed to start")
+            Some("the gadget failed to start")
         } else {
             None
         };
         match expected {
-            Some(when) => self.log(
+            Some(why) => self.log(
                 Level::Debug,
                 "gadget.bridge",
-                format!("{method} dispatched {when}"),
+                format!("Did not call {method}: {why}"),
             ),
             None => self.log(
                 Level::Error,
                 "gadget.bridge",
-                format!("bug: {method} dispatched on disabled gadget"),
+                format!(
+                    "Did not call {method}: the gadget is off (bug: the host should not have asked)"
+                ),
             ),
         }
     }
@@ -578,7 +580,7 @@ impl Gadget for WasmGadgetBridge {
                 self.log(
                     Level::Error,
                     "gadget.setting",
-                    format!("serialize setting value for `{key}`: {e}"),
+                    format!("Could not pass the setting `{key}` to the gadget: write its value as JSON: {e}"),
                 );
                 return;
             }

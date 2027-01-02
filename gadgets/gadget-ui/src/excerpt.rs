@@ -164,20 +164,20 @@ impl Rendered {
         let mut warnings = Vec::new();
         if self.cut.nodes > MAX_TREE_NODES {
             warnings.push(format!(
-                "The tree of the view {view} has {} nodes, over the {MAX_TREE_NODES} the host takes; the host refuses it",
+                "Sent a tree of the view {view} that the host refuses: it has {} nodes, over the {MAX_TREE_NODES} the host takes",
                 self.cut.nodes
             ));
         }
         for collection in &self.cut.collections {
             if let Some(starved) = collection.starved {
                 warnings.push(format!(
-                    "The list or grid {:?} of the view {view} sends no item: item {} has {} nodes, over the excerpt's budget of {}; a row must stay under it",
+                    "Sent no item of the list or grid {:?} of the view {view}: item {} has {} nodes, over the excerpt's budget of {}; a row must stay under it",
                     collection.key_path, collection.offset, starved.row_nodes, starved.budget
                 ));
             }
             if collection.points > u64::from(MAX_COLLECTION_POINTS) {
                 warnings.push(format!(
-                    "The list or grid {:?} of the view {view} is {} points high, over the {MAX_COLLECTION_POINTS} the host scrolls; the host refuses it",
+                    "Sent a list or grid {:?} of the view {view} that the host refuses: it is {} points high, over the {MAX_COLLECTION_POINTS} the host scrolls",
                     collection.key_path, collection.points
                 ));
             }

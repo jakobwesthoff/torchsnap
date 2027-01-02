@@ -74,7 +74,7 @@ pub(crate) fn sync<G: Gadget>() {
     if encoded.cut > 0 {
         crate::warn!(
             cut = u64::try_from(encoded.cut).unwrap_or(u64::MAX);
-            "The catalog holds {} entries past the host's limit of {}; they are left out",
+            "Left out {} entries of the catalog: they are past the host's limit of {}",
             encoded.cut,
             torchsnap_gadget_ui::limits::MAX_CATALOG_ENTRIES
         );
@@ -100,7 +100,9 @@ pub(crate) fn sync<G: Gadget>() {
     if let Some(reason) = refusal
         && last_refusal.as_ref() != Some(&reason)
     {
-        crate::warn!("The host refused the catalog and keeps the entries it had: {reason}");
+        crate::warn!(
+            "Could not publish the catalog, so the host keeps the entries it had: {reason}"
+        );
     }
 }
 

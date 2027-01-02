@@ -273,7 +273,7 @@ fn a_job_the_pool_lost_shows_its_sentence_and_the_background_task_text(cx: &mut 
         .read_with(cx, |model, _| model.error().map(ToString::to_string));
     assert_eq!(
         shown.as_deref(),
-        Some("Failed to uninstall the gadget: a background task failed")
+        Some("Could not uninstall the gadget: a background task failed")
     );
     assert!(rig.fake.calls().is_empty(), "the lost job never ran");
 }
@@ -298,7 +298,7 @@ fn an_uninstall_of_a_failed_load_the_pool_lost_shows_its_sentence_and_can_be_tri
     });
     assert_eq!(
         shown.as_deref(),
-        Some("Failed to uninstall the gadget: a background task failed")
+        Some("Could not uninstall the gadget: a background task failed")
     );
     assert!(!running, "the button comes back");
     assert!(rig.fake.calls().is_empty(), "the lost job never ran");

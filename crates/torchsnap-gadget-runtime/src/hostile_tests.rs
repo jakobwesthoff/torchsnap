@@ -368,7 +368,7 @@ fn a_catalog_over_the_cap_is_refused_and_the_gadget_is_told() {
             .iter()
             .any(|record| record.target == "gadget.catalog"
                 && record.level == Level::Warn
-                && record.message.contains("refused the catalog tree")),
+                && record.message.contains("Refused the catalog")),
         "the refusal is on the console: {:?}",
         gadget_records(&collector)
     );

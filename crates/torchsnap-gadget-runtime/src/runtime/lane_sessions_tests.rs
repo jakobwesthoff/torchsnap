@@ -1149,7 +1149,11 @@ fn an_empty_excerpt_writes_one_cut_record_per_query() {
     let mut sessions = one_open();
     let first = empty(&mut sessions, 0);
     assert_eq!(first.len(), 1, "{first:?}");
-    assert!(first[0].contains("came back empty"), "{}", first[0]);
+    assert!(
+        first[0].starts_with("Got an empty excerpt of "),
+        "{}",
+        first[0]
+    );
     assert!(empty(&mut sessions, 50).is_empty(), "once per query");
 
     sessions.send(SessionId(1), query("x"), None);

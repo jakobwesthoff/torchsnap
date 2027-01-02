@@ -623,7 +623,7 @@ pub struct BatchError {
 impl std::fmt::Display for BatchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.row {
-            Some(row) => write!(f, "row {row} of the batch: {}", self.error),
+            Some(row) => write!(f, "run row {row} of the batch: {}", self.error),
             None => write!(f, "{}", self.error),
         }
     }

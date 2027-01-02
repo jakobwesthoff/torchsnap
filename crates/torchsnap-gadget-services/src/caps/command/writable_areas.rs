@@ -176,8 +176,8 @@ pub(super) fn check_rule_locations(
             ),
             Containment::Undetermined(reason) => {
                 notes.borrow_mut().push(format!(
-                    "Command rule {rule_index}: {field} \"{}\" is checked when a call uses it, \
-                     since it cannot be resolved now: {reason}",
+                    "Left the check of command rule {rule_index}, {field} \"{}\", to the call \
+                     that uses it, since it cannot be resolved now: {reason}",
                     path.display()
                 ));
                 Ok(())

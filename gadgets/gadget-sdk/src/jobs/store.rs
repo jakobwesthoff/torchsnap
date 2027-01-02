@@ -57,7 +57,9 @@ pub(super) fn load(db: &SqlHandle, key: &str) -> Result<Option<Stored>, SqlError
     };
     let decoded = decode(&row);
     if decoded.is_none() {
-        crate::warn!("The status row of the job {key} is not one this SDK reads");
+        crate::warn!(
+            "Could not read the status row of the job {key}: this SDK does not know its form"
+        );
     }
     Ok(decoded)
 }

@@ -667,7 +667,7 @@ fn a_favicon_that_names_no_cache_file_is_dropped_with_a_warning() {
         assert_eq!(
             warnings,
             vec![format!(
-                "Favicon `{text}` is no favicon of the host cache. Dropping icon."
+                "Dropped an icon: the favicon `{text}` is no favicon of the host cache"
             )]
         );
     }

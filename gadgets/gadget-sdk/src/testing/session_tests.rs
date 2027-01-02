@@ -630,7 +630,7 @@ fn a_picture_of_a_blob_that_is_not_stored_is_warned_about_once() {
         .collect();
     assert_eq!(
         warnings,
-        ["A picture shows the placeholder: its blob \"pic\" is not stored"]
+        ["Showed the placeholder for a picture: its blob \"pic\" is not stored"]
     );
 }
 

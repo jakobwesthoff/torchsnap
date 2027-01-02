@@ -2348,7 +2348,9 @@ fn a_view_that_never_settles_writes_one_warning_at_two_hundred_wakes_of_itself()
     let warns = rig.fake.warns.lock().unwrap().clone();
     assert_eq!(warns.len(), 1, "{warns:?}");
     assert!(
-        warns[0].contains("asked to be called again 200 times in a row"),
+        warns[0].contains(
+            "Noticed that a view of the gadget asked to be called again 200 times in a row"
+        ),
         "{warns:?}"
     );
 }

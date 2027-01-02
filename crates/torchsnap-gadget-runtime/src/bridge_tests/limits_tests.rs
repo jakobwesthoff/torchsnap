@@ -116,7 +116,8 @@ fn a_disable_cuts_a_looping_action_once_the_idle_wait_is_over() {
     assert!(
         warned
             .iter()
-            .any(|message| message.contains("did not stop in time")),
+            .any(|message| message
+                .contains("Turned the gadget off although it did not stop in time")),
         "{warned:?}"
     );
 }
@@ -735,12 +736,12 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
     assert!(
         lane_warnings
             .iter()
-            .any(|message| message.starts_with("An action answered after")
+            .any(|message| message.starts_with("Finished an action after")
                 && message.ends_with("applied: fail, rerun-query; dropped: open-settings")),
         "{lane_warnings:?}"
     );
     // The line belongs to the operation of the call that answered late.
-    let line = record_saying(&collector, "gadget.lane", "An action answered after");
+    let line = record_saying(&collector, "gadget.lane", "Finished an action after");
     assert!(last_update_op(&collector).is_some());
     assert_eq!(line.op, last_update_op(&collector));
     bridge.disable();
