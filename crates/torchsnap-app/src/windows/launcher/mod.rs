@@ -9,11 +9,10 @@
 use std::sync::Arc;
 
 use gpui::{App, WeakEntity};
-use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 use torchsnap_ui::layout::SearchRow;
 
 use crate::components::ResultRow;
-use crate::ports::launcher::{Action, InlineView, SourcedEntry};
+use crate::ports::launcher::InlineView;
 use crate::windows::launcher::components::LauncherFooter;
 use results::PAGE_SIZE;
 
@@ -29,6 +28,7 @@ pub mod lifecycle;
 mod mascot_lifecycle;
 pub mod placement;
 pub mod results;
+mod run_action;
 #[cfg(test)]
 mod screenshots;
 pub mod slots;
@@ -105,58 +105,6 @@ struct ShownInline {
 enum Stop {
     Inline,
     Row,
-}
-
-/// What an action runs on: a row, or the inline view in the showing the
-/// key press meant.
-#[derive(Debug, Clone)]
-enum Address {
-    Row {
-        entry: EntryRef,
-    },
-    Inline {
-        owner: GadgetId,
-        key: String,
-        serial: u64,
-    },
-}
-
-/// A row or the inline view, as far as running one of its actions goes.
-#[derive(Debug, Clone)]
-struct Runnable {
-    address: Address,
-    /// What the footer names it by when its action fails.
-    title: String,
-    actions: Vec<Action>,
-    /// The row as the user saw it, which a click carries from the frame
-    /// that drew it.
-    shown: Option<SourcedEntry>,
-}
-
-impl Runnable {
-    fn row(entry: &SourcedEntry) -> Self {
-        Self {
-            address: Address::Row {
-                entry: entry.entry_ref(),
-            },
-            title: entry.title.clone(),
-            actions: entry.actions.clone(),
-            shown: Some(entry.clone()),
-        }
-    }
-
-    fn inline(view: &InlineView) -> Self {
-        Self {
-            address: Address::Inline {
-                owner: view.owner.clone(),
-                key: view.key.clone(),
-                serial: view.serial,
-            },
-            title: view.title.clone(),
-            actions: view.actions.clone(),
-            shown: None,
-        }
-    }
 }
 
 /// How the footer's line asks for attention.

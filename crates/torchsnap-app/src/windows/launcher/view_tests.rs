@@ -24,7 +24,7 @@ use crate::windows::launcher::bindings;
 use crate::windows::launcher::window;
 
 use crate::models::settings::SaveState;
-use crate::ports::launcher::{Action, ViewRequest};
+use crate::ports::launcher::{Action, ActionAnswer, ViewRequest};
 use crate::shell::spec::OpenRequest;
 use crate::test_support::launcher::{FakeLauncher, results};
 use crate::test_support::mascot_set::dir_store;

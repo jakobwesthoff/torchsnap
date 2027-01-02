@@ -26,7 +26,7 @@ use torchsnap_base::error::SharedError;
 use torchsnap_ui::theme::Theme;
 
 use super::*;
-use crate::ports::launcher::{Action, NothingRan, ViewRequest};
+use crate::ports::launcher::{Action, ActionAnswer, NothingRan, ViewRequest};
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::test_support::gate::FullImagePool;

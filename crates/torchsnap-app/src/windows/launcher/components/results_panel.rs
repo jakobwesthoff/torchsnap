@@ -30,8 +30,9 @@ use crate::windows::launcher::components::LauncherFooter;
 use crate::windows::launcher::gadget_view::inline_owner::InlineOwner;
 use crate::windows::launcher::icon_cache::{IconKey, IconState};
 use crate::windows::launcher::results::{Hovered, ROW_HEIGHT};
+use crate::windows::launcher::run_action::Runnable;
 use crate::windows::launcher::{
-    FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, lifecycle, notify_after_draw,
+    FooterLevel, FooterLine, Launcher, ShownInline, Stop, lifecycle, notify_after_draw,
 };
 
 /// What the card shows while a query has results: under a hairline the
