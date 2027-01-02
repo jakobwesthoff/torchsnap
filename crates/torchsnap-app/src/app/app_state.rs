@@ -21,12 +21,12 @@ use gpui::{App, Entity, Global};
 use torchsnap_base::error::Chain;
 use torchsnap_platform::Platform;
 
+use crate::app::tray;
 use crate::bridge::main_thread::MainThread;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::shell::registry;
-use crate::tray;
 
 /// Work to run once before the process quits.
 pub type Shutdown = Box<dyn FnOnce()>;

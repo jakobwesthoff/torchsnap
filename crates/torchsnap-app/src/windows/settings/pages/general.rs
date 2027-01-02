@@ -50,7 +50,8 @@ use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
 
-use crate::app_state::{self, AppState};
+use crate::app::app_state::{self, AppState};
+use crate::app::tray::QUIT_LABEL;
 use crate::components::shortcut_section::{DESKTOP_SHORTCUT, ShortcutSection, ShortcutSpec};
 use crate::models::login_item::LoginItemModel;
 use crate::models::settings::SettingsModel;
@@ -60,7 +61,6 @@ use crate::services::opener_jobs::OpenerJobs;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::shortcuts;
-use crate::tray::QUIT_LABEL;
 use crate::windows::settings::components::page_frame::SettingsPage;
 
 use super::super::Settings;
@@ -419,7 +419,7 @@ impl Render for General {
             .description(DOCK_DESCRIPTION)
             .selector("general-show-in-dock")
             .on_change(move |enabled, _, cx| {
-                crate::dock::choose_show_in_dock(&settings, enabled, cx);
+                crate::app::dock::choose_show_in_dock(&settings, enabled, cx);
             })
         });
         let has_startup_row = login_row.is_some() || dock_row.is_some();

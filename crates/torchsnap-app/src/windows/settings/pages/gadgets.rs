@@ -42,7 +42,7 @@ use torchsnap_ui::overlay::tooltip::{Tooltip, TooltipButton};
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme::{self, IconStep};
 
-use crate::app_state;
+use crate::app::app_state;
 use crate::install;
 use crate::models::gadgets::{GadgetsModel, load_failure_text};
 use crate::models::install::InstallModel;

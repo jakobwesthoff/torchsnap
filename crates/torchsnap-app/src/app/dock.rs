@@ -19,12 +19,12 @@ use torchsnap_base::settings::keys::ShowInDock;
 use torchsnap_platform::{AppActivation, MainThreadPlatform};
 use torchsnap_ui::text::text_field;
 
-use crate::actions;
-use crate::app_state::AppState;
+use crate::app::actions;
+use crate::app::app_state::AppState;
+use crate::app::tray::{self, TrayView};
 use crate::models::settings::SettingsModel;
 use crate::shell::present;
 use crate::shell::surface::Surface;
-use crate::tray::{self, TrayView};
 
 // =========================================================
 // What the menus offer

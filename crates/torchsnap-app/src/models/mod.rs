@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use gpui::{App, AppContext as _};
 
-use crate::app_state::{AppState, Models};
+use crate::app::app_state::{AppState, Models};
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::settings::SettingsPort;
 

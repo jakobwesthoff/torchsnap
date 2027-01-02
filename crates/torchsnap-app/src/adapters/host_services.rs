@@ -267,7 +267,7 @@ impl ShellServices for GpuiHostServices {
     }
 
     fn quit(&self) {
-        self.main_thread.post(crate::app_state::quit);
+        self.main_thread.post(crate::app::app_state::quit);
     }
 
     fn show_settings(&self, gadget_id: Option<&GadgetId>) {

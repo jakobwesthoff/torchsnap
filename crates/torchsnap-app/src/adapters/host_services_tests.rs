@@ -283,8 +283,8 @@ fn the_launcher_shortcut_that_finishes_the_welcome_does_not_toggle_the_launcher(
             crate::models::launcher_session::LauncherSession::default()
         });
         let mut state =
-            crate::app_state::AppState::new(torchsnap_platform::Platform::unsupported());
-        state.models = Some(crate::app_state::Models {
+            crate::app::app_state::AppState::new(torchsnap_platform::Platform::unsupported());
+        state.models = Some(crate::app::app_state::Models {
             settings,
             gadgets,
             launcher_session,

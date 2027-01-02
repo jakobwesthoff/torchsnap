@@ -88,7 +88,7 @@ fn rig_scripted(
 ) -> Rig {
     let store = FakeSettings::new(stored.iter().cloned());
     let settings = cx.update(|cx| {
-        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+        crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         settings_model(store, cx)
     });
     let calls = FakeHostCalls::new();
@@ -866,7 +866,7 @@ fn every_text_field_binding_has_a_handler_in_a_settings_field(cx: &mut TestAppCo
         crate::shell::testing::assert_bindings_have_handlers(
             window,
             &field.focus_handle(cx),
-            &crate::keymap::text_field_keys().bindings(gpui::OperatingSystem::Mac),
+            &crate::app::keymap::text_field_keys().bindings(gpui::OperatingSystem::Mac),
             cx,
         )
     });

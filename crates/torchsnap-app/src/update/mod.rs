@@ -24,7 +24,7 @@ use torchsnap_updates::schedule::{
 use crate::adapters::update::{
     CoreUpdate, UnavailableBackend, UpdateParts, check_context, feed_backend,
 };
-use crate::app_state::{self, AppState};
+use crate::app::app_state::{self, AppState};
 use crate::bridge::call::BlockingPool;
 use crate::models::settings::SettingsModel;
 use crate::models::update::{UpdateModel, UpdateModelEvent};

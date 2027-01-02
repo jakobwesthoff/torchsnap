@@ -48,7 +48,7 @@ use super::launcher::CoreLauncher;
 use super::settings::CoreSettings;
 use super::shortcuts::CoreShortcuts;
 use super::system::PlatformAppLookup;
-use crate::app_state::Shutdown;
+use crate::app::app_state::Shutdown;
 use crate::bridge::main_thread::MainThread;
 use crate::ports::console::ConsolePort;
 use crate::ports::gadgets::GadgetsPort;
@@ -301,7 +301,7 @@ pub fn start(
     // so a review refuses the rules loading would refuse.
     let platform_paths = Arc::new(dirs.platform_paths());
     let own_dirs = dirs.own_dirs();
-    let command_profile = crate::platform::command_profile(&dirs.home_dir);
+    let command_profile = crate::app::platform::command_profile(&dirs.home_dir);
     let bundle = Arc::clone(&platform.bundle);
     let resource_dir = gadget_resource_dir(platform.resources.as_ref());
     let provenance = Arc::new(PlatformProvenance::new(Arc::clone(&platform.downloads)));
@@ -383,9 +383,9 @@ pub fn start(
     spawn_settings_dispatch(&settings, Arc::clone(&notifier), Arc::clone(&host));
     let control_host = GpuiControl::new(
         main_thread,
-        crate::platform::control_socket(),
+        crate::app::platform::control_socket(),
         app_data_dir.clone(),
-        crate::tray::tray_id(cx),
+        crate::app::tray::tray_id(cx),
         control_host::commands(cx),
     );
     let control =

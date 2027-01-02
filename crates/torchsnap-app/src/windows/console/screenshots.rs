@@ -138,11 +138,11 @@ fn console_image(appearance: WindowAppearance) -> RgbaImage {
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(jiff::tz::Offset::UTC));
-            crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+            crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["calculator", "clipboard", "emoji-picker"], cx);
-            let loaded = crate::app_state::models(cx).gadgets;
+            let loaded = crate::app::app_state::models(cx).gadgets;
             drop(gadgets);
             cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
         },
@@ -234,11 +234,11 @@ fn details_image(appearance: WindowAppearance, expanded: bool) -> RgbaImage {
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(jiff::tz::Offset::UTC));
-            crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+            crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["clipboard"], cx);
-            let loaded = crate::app_state::models(cx).gadgets;
+            let loaded = crate::app::app_state::models(cx).gadgets;
             drop(gadgets);
             cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
         },
@@ -306,11 +306,11 @@ fn midnight_image(appearance: WindowAppearance) -> RgbaImage {
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(jiff::tz::Offset::UTC));
-            crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+            crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["clipboard"], cx);
-            let loaded = crate::app_state::models(cx).gadgets;
+            let loaded = crate::app::app_state::models(cx).gadgets;
             drop(gadgets);
             cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
         },
@@ -365,11 +365,11 @@ fn narrowed_image(appearance: WindowAppearance) -> RgbaImage {
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(jiff::tz::Offset::UTC));
-            crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+            crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["calculator", "clipboard", "emoji-picker"], cx);
-            let loaded = crate::app_state::models(cx).gadgets;
+            let loaded = crate::app::app_state::models(cx).gadgets;
             drop(gadgets);
             cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
         },
@@ -496,11 +496,11 @@ fn threads_image(appearance: WindowAppearance, filter: Option<ThreadKey>) -> Rgb
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(jiff::tz::Offset::UTC));
-            crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+            crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["calculator", "clipboard"], cx);
-            let loaded = crate::app_state::models(cx).gadgets;
+            let loaded = crate::app::app_state::models(cx).gadgets;
             drop(gadgets);
             cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
         },

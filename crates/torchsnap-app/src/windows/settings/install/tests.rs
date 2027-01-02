@@ -19,7 +19,7 @@ use torchsnap_install::queue::RequestStateView;
 use torchsnap_install::review::build_review;
 use torchsnap_platform::Platform;
 
-use crate::app_state::{AppState, Models};
+use crate::app::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
@@ -88,7 +88,7 @@ fn open_over(
         let installs = install_model(install_port, cx);
         crate::install::provide(installs, cx);
         crate::windows::settings::init(cx);
-        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+        crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
     });
     let request = OpenRequest::Settings {
         section: Some("gadgets".to_owned()),

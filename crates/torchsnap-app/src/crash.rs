@@ -47,7 +47,7 @@
 //! Torchsnap 0.16.0 crashed
 //! time: 2026-11-15T23:10:04+01:00
 //! thread: main
-//! location: crates/torchsnap-app/src/start.rs:97:9
+//! location: crates/torchsnap-app/src/app/start.rs:97:9
 //! message: first line of the panic message
 //! more lines of the message, if any
 //!

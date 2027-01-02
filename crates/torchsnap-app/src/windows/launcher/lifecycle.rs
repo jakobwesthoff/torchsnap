@@ -31,7 +31,7 @@ use torchsnap_platform::MainThreadPlatform;
 use super::Launcher;
 use super::mascot_lifecycle;
 use super::snow;
-use crate::app_state::AppState;
+use crate::app::app_state::AppState;
 use crate::mascot::figure;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::LauncherSession;

@@ -19,7 +19,7 @@
 
 use gpui::{App, Entity};
 
-use crate::app_state;
+use crate::app::app_state;
 use crate::models::gadgets::GadgetsModel;
 
 mod components;

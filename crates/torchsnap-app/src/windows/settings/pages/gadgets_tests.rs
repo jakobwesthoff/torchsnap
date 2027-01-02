@@ -12,7 +12,7 @@ use torchsnap_gadget_manifest::Manifest;
 use torchsnap_platform::Platform as AppPlatform;
 
 use super::*;
-use crate::app_state::{AppState, Models};
+use crate::app::app_state::{AppState, Models};
 use crate::models::gadgets::{MIN_RETRY_DISPLAY_DURATION, SLOW_START};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::PortError;
@@ -333,7 +333,7 @@ fn app(
         crate::shortcuts::init(crate::test_support::shortcuts::FakeShortcuts::new([]), cx);
         crate::test_support::app::on_test_executor(cx);
         crate::windows::settings::init(cx);
-        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+        crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         settings
     });
     Rig {
@@ -1440,7 +1440,7 @@ fn a_retry_of_a_slow_start_shows_retrying_alone(cx: &mut TestAppContext) {
     pass(&mut cx, SLOW_START);
 
     cx.update(|_, cx| {
-        let gadgets = crate::app_state::models(cx).gadgets;
+        let gadgets = crate::app::app_state::models(cx).gadgets;
         gadgets.update(cx, |model, cx| model.retry_enable(&gid("calculator"), cx));
     });
     cx.run_until_parked();

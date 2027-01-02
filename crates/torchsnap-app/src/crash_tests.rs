@@ -38,7 +38,7 @@ fn a_report_has_the_documented_keys_in_order() {
         version: "0.16.0",
         time: "2026-11-15T23:10:04+01:00",
         thread: "main",
-        location: "src/start.rs:97:9",
+        location: "src/app/start.rs:97:9",
         message: "first\nsecond",
         backtrace: "frame 0",
         earlier: &[],
@@ -50,7 +50,7 @@ fn a_report_has_the_documented_keys_in_order() {
         "Torchsnap 0.16.0 crashed\n\
              time: 2026-11-15T23:10:04+01:00\n\
              thread: main\n\
-             location: src/start.rs:97:9\n\
+             location: src/app/start.rs:97:9\n\
              message: first\nsecond\n\
              \n\
              backtrace:\n\

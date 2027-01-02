@@ -18,14 +18,14 @@ use torchsnap_platform::{MainThreadPlatform, Tray, TrayEvent, TrayMenuItem};
 use torchsnap_ui::keys::host_os;
 use torchsnap_updates::state::Phase;
 
-use crate::app_state::{self, AppState};
-use crate::keymap;
+use crate::app::app_state::{self, AppState};
+use crate::app::keymap;
 use crate::models::settings::SettingsModel;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 
 /// The template icon, tinted by the menu bar (`just asset-tray-icon`).
-const ICON_PNG: &[u8] = include_bytes!("../../../assets/tray-icon/tray-icon-template.png");
+const ICON_PNG: &[u8] = include_bytes!("../../../../assets/tray-icon/tray-icon-template.png");
 
 /// The label "Check for Updates..." has while no update waits.
 const CHECK_LABEL: &str = "Check for Updates...";
@@ -103,7 +103,7 @@ pub fn menu() -> Vec<TrayMenuItem> {
     // show a key the keymap does not have; on a system without a Quit key
     // the item shows none.
     let quit_accelerator = keymap::app_keys()
-        .key_of::<crate::actions::Quit>(host_os())
+        .key_of::<crate::app::actions::Quit>(host_os())
         .map(keymap::accelerator);
     vec![
         item(OPEN_LAUNCHER, OPEN_LAUNCHER_LABEL, None),

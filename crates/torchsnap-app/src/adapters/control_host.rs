@@ -20,10 +20,10 @@ use torchsnap_base::error::Chain;
 use torchsnap_base::settings::keys::{ControlChannelEnabled, ControlChannelViewTrace, SettingKey};
 use torchsnap_base::settings::notifier::SettingsNotifier;
 
+use crate::app::tray::TrayId;
 use crate::bridge::main_thread::{BridgeError, MainThread};
 use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::{OpenRequest, ShellError, WindowId};
-use crate::tray::TrayId;
 
 // =========================================================
 // Commands registered by other models

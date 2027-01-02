@@ -172,7 +172,7 @@ fn prints_to_a_terminal(file: &syn::File) -> bool {
 
 /// The single-instance guard runs before the logger is installed, so
 /// its one `report` helper writes to stderr directly.
-const PRE_LOGGER_PATHS: &[&str] = &["src/single_instance.rs"];
+const PRE_LOGGER_PATHS: &[&str] = &["src/app/single_instance.rs"];
 
 #[test]
 fn no_gpui_crate_orders_a_window_out() {

@@ -89,9 +89,12 @@ impl Services {
     /// The services of the running app. Panics before the models exist,
     /// when no window can be open.
     fn from_app(cx: &mut App) -> Self {
-        let platform = cx.global::<crate::app_state::AppState>().platform.clone();
+        let platform = cx
+            .global::<crate::app::app_state::AppState>()
+            .platform
+            .clone();
         Self {
-            settings: crate::app_state::models(cx).settings,
+            settings: crate::app::app_state::models(cx).settings,
             opener: OpenerJobs::new(platform.opener, cx),
             host: wiring(cx),
         }

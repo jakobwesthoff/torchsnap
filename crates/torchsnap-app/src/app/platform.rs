@@ -19,10 +19,10 @@ use torchsnap_platform::{
 use torchsnap_ui::theme::Theme;
 
 use crate::adapters::host_services::HotkeyHandlers;
-use crate::app_state::AppState;
+use crate::app::app_state::AppState;
+use crate::app::single_instance;
+use crate::app::tray;
 use crate::bridge::main_thread::MainThread;
-use crate::single_instance;
-use crate::tray;
 
 /// The hotkey handlers the press sink runs, shared with the host
 /// services adapter that registers them.
@@ -134,7 +134,7 @@ fn announce_to_window_managers(activation: Rc<dyn AppActivation>, cx: &mut App) 
     activation.set_regular_activation(true);
     cx.spawn(async move |cx| {
         cx.background_executor().timer(REGULAR_DURATION).await;
-        cx.update(|cx| activation.set_regular_activation(crate::dock::shown(cx)));
+        cx.update(|cx| activation.set_regular_activation(crate::app::dock::shown(cx)));
     })
     .detach();
 }

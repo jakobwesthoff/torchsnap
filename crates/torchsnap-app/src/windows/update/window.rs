@@ -22,7 +22,7 @@ use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
 /// `update::init`.
 pub fn init(cx: &mut App) {
     let opener = cx
-        .global::<crate::app_state::AppState>()
+        .global::<crate::app::app_state::AppState>()
         .platform
         .opener
         .clone();

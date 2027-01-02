@@ -24,7 +24,7 @@ use torchsnap_base::settings::page::{
     ActionStyle, ChoiceOption, Condition, Item, Section, SettingsPage, Test, ValueFormat,
 };
 
-use crate::app_state;
+use crate::app::app_state;
 use crate::models::maintenance::{self, MaintenanceModel};
 use crate::ports::PortError;
 use crate::windows::settings::page_view::{PageSource, PageView, StatsTree, stats_tree};

@@ -43,7 +43,7 @@ fn console(dir: &tempfile::TempDir, enabled: bool) -> CoreConsole {
 const REPORT: &str = "Torchsnap 0.16.0 crashed\n\
         time: 2026-11-14T23:10:04+01:00\n\
         thread: main\n\
-        location: src/start.rs:97:9\n\
+        location: src/app/start.rs:97:9\n\
         message: index out of bounds\nsecond line\n\
         \n\
         backtrace:\nframe 0\n";
@@ -306,7 +306,7 @@ fn the_sink_keeps_the_stack_of_a_record_as_a_detail() {
     console.record_log(
         &log::Record::builder()
             .level(log::Level::Error)
-            .target("torchsnap_app::tray")
+            .target("torchsnap_app::app::tray")
             .args(format_args!("tray broke"))
             .build(),
         Some(Stack::capture_unbudgeted()),
@@ -328,7 +328,7 @@ fn the_sink_hands_log_records_to_the_collector() {
     console.record_log(
         &log::Record::builder()
             .level(log::Level::Warn)
-            .target("torchsnap_app::tray")
+            .target("torchsnap_app::app::tray")
             .args(format_args!("tray trouble"))
             .build(),
         None,

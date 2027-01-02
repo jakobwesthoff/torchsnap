@@ -21,7 +21,7 @@ use torchsnap_ui::theme;
 
 use super::components::sidebar;
 use super::{CONTEXT, Destination, gadget_state, install, routes};
-use crate::app_state;
+use crate::app::app_state;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::install::InstallRequestArrived;
 use crate::models::settings::{RETRYING_SAVE, SaveState, SettingsModel};

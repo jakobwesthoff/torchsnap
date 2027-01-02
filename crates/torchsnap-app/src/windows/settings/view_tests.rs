@@ -13,7 +13,7 @@ use torchsnap_platform::fake::Fake;
 use torchsnap_platform::{Features, Platform};
 
 use super::*;
-use crate::app_state::{AppState, Models};
+use crate::app::app_state::{AppState, Models};
 use crate::models::gadgets::MIN_RETRY_DISPLAY_DURATION;
 use crate::models::launcher_session::LauncherSession;
 use crate::shell::spec::{OpenRequest, WindowId, WindowSpec};
@@ -86,7 +86,7 @@ fn app_on_platform(
         crate::test_support::maintenance::install_stores(cx);
         crate::test_support::app::on_test_executor(cx);
         init(cx);
-        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+        crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
     });
     fake
 }
@@ -704,7 +704,7 @@ fn the_sidebar_asks_for_a_gadgets_image_icon(cx: &mut TestAppContext) {
 #[gpui::test]
 fn cmd_w_typed_in_the_open_settings_window_closes_it(cx: &mut TestAppContext) {
     app(cx, &[]);
-    cx.update(|cx| crate::keymap::install(gpui::OperatingSystem::Mac, cx));
+    cx.update(|cx| crate::app::keymap::install(gpui::OperatingSystem::Mac, cx));
     let (_, mut window) = open_at(cx, None);
     assert!(cx.update(|cx| registry::is_open(WindowId::Settings, cx)));
 
@@ -786,7 +786,7 @@ fn change_a_setting(cx: &mut VisualTestContext) {
 /// holds changes nothing, so a second change takes the other value.
 fn change_a_setting_to(value: bool, cx: &mut VisualTestContext) {
     cx.update(|_, cx| {
-        let settings = crate::app_state::models(cx).settings;
+        let settings = crate::app::app_state::models(cx).settings;
         settings.update(cx, |settings, cx| {
             settings.set_raw("frecency.enabled", serde_json::json!(value), cx);
         });
@@ -892,7 +892,7 @@ fn the_shortcut_row_keeps_its_own_message_while_the_banner_shows(cx: &mut TestAp
     let (_, mut cx) = open_at(cx, None);
     store.fail_saves();
     cx.update(|_, cx| {
-        let settings = crate::app_state::models(cx).settings;
+        let settings = crate::app::app_state::models(cx).settings;
         settings.update(cx, |settings, cx| {
             settings.set_raw("global_shortcut", serde_json::json!("Control+K"), cx);
         });
@@ -918,7 +918,7 @@ fn the_banner_clears_after_the_next_successful_save(cx: &mut TestAppContext) {
     store.heal_saves();
 
     cx.update(|_, cx| {
-        let settings = crate::app_state::models(cx).settings;
+        let settings = crate::app::app_state::models(cx).settings;
         settings.update(cx, |settings, cx| {
             settings.set_raw("frecency.enabled", serde_json::json!(true), cx);
         });
@@ -980,7 +980,7 @@ fn a_window_opened_after_the_failure_shows_the_banner_at_once(cx: &mut TestAppCo
     app_over(cx, &[], store.clone());
     store.fail_saves();
     cx.update(|cx| {
-        let settings = crate::app_state::models(cx).settings;
+        let settings = crate::app::app_state::models(cx).settings;
         settings.update(cx, |settings, cx| {
             settings.set_raw("frecency.enabled", serde_json::json!(false), cx);
         });

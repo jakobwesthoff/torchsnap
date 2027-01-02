@@ -22,7 +22,7 @@ use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
 
 use super::{WINDOW_SIZE, Welcome, keys, lifecycle};
-use crate::app_state::{AppState, Models};
+use crate::app::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
 use crate::test_support::screenshots::check_both;

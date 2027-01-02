@@ -212,7 +212,7 @@ pub(super) fn launcher_over(
     cx: &mut TestAppContext,
 ) -> (Entity<Launcher>, &mut VisualTestContext) {
     cx.update(|cx| {
-        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+        crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = crate::windows::launcher::view::tests::test_settings(cx);
         let services = LauncherServices::without_gadgets(port, launcher_session, settings, cx)
@@ -807,7 +807,7 @@ pub(super) fn shown_launcher(
     let fake = torchsnap_platform::fake::Fake::new();
     fake.main_thread().install();
     cx.update(|cx| {
-        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+        crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = crate::windows::launcher::view::tests::test_settings(cx);
         let services =

@@ -96,7 +96,7 @@ impl WindowSpec for Launcher {
     /// The system's Reduce motion setting is read before the window is
     /// built, as the fade of this show depends on it.
     fn before_open(cx: &mut App) {
-        crate::platform::sync_reduce_motion(cx);
+        crate::app::platform::sync_reduce_motion(cx);
     }
 
     fn build((): Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {

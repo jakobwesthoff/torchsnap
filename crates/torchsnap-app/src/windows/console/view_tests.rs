@@ -29,7 +29,7 @@ fn open_on(
     cx.update(|cx| {
         crate::test_support::gadgets::install_models(&[], cx);
         init(port, cx);
-        crate::keymap::bind(os, cx);
+        crate::app::keymap::bind(os, cx);
     });
     crate::shell::testing::open(OpenRequest::Console, cx)
 }
@@ -430,7 +430,7 @@ fn every_text_field_binding_has_a_handler_in_the_filter(cx: &mut TestAppContext)
         crate::shell::testing::assert_bindings_have_handlers(
             window,
             &focus,
-            &crate::keymap::text_field_keys().bindings(gpui::OperatingSystem::Mac),
+            &crate::app::keymap::text_field_keys().bindings(gpui::OperatingSystem::Mac),
             cx,
         )
     });

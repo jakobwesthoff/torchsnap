@@ -12,7 +12,7 @@ use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 use torchsnap_platform::{Features, Platform};
 
 use super::*;
-use crate::app_state::{AppState, Models};
+use crate::app::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::gadgets::GadgetDescription;
 use crate::shell::registry;

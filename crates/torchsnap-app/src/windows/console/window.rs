@@ -9,7 +9,7 @@ use std::sync::Arc;
 use gpui::{App, Context, Global, Window, WindowOptions};
 
 use super::{ConsoleWindow, MINIMUM_SIZE, WINDOW_SIZE};
-use crate::app_state;
+use crate::app::app_state;
 use crate::ports::console::ConsolePort;
 use crate::shell::chrome::auxiliary_options;
 use crate::shell::registry;

@@ -8,7 +8,7 @@ use std::rc::Rc;
 use gpui::{Context, IntoElement, Render, TestAppContext, Window, WindowOptions, div};
 
 use super::*;
-use crate::app_state::AppState;
+use crate::app::app_state::AppState;
 use crate::shell::spec::{Presentation, WindowSpec};
 use crate::test_support::update::{FakeUpdate, install_model};
 use torchsnap_platform::Platform;

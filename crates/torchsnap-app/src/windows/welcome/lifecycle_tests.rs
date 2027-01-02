@@ -11,7 +11,7 @@ use serde_json::json;
 use torchsnap_platform::Platform;
 
 use super::*;
-use crate::app_state::{AppState, Models};
+use crate::app::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
 use crate::shell::registry::LauncherControl;
 use crate::shell::spec::{Presentation, WindowSpec};
@@ -308,7 +308,7 @@ fn cmd_w_leaves_the_welcome_open(cx: &mut TestAppContext) {
         Some(WindowId::Welcome),
         "the welcome is the active window, so Cmd+W reaches it"
     );
-    cx.update(crate::actions::close_active_window);
+    cx.update(crate::app::actions::close_active_window);
     assert!(is_open(cx));
 }
 

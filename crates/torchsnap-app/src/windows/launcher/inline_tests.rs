@@ -269,7 +269,7 @@ fn launcher<'a>(
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     cx.update(|cx| {
-        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+        crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = super::tests::test_settings(cx);
         let services =

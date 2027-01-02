@@ -11,7 +11,7 @@ use torchsnap_platform::fake::Fake;
 use torchsnap_updates::state::{Available, FailedStep, Phase};
 
 use super::*;
-use crate::app_state::{AppState, Models};
+use crate::app::app_state::{AppState, Models};
 use crate::bridge::call::BlockingPool;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
@@ -128,7 +128,7 @@ fn the_menu_has_its_items_in_order(cx: &mut TestAppContext) {
         .collect();
     // The Quit key is the one the host's key table binds; `keymap_tests`
     // checks the macOS key's accelerator.
-    let quit = match keymap::app_keys().key_of::<crate::actions::Quit>(host_os()) {
+    let quit = match keymap::app_keys().key_of::<crate::app::actions::Quit>(host_os()) {
         Some(keys) => format!("Quit Torchsnap [{}]", keymap::accelerator(keys)),
         None => "Quit Torchsnap".to_owned(),
     };

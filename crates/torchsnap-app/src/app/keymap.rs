@@ -15,7 +15,7 @@ use torchsnap_ui_kit::Slot;
 use torchsnap_ui::keys::{KeySystem, host_os};
 use torchsnap_ui::text::text_field;
 
-use crate::actions::{CloseWindow, HideApp, HideOthers, Minimize, OpenSettings, Quit};
+use crate::app::actions::{CloseWindow, HideApp, HideOthers, Minimize, OpenSettings, Quit};
 use crate::windows;
 use crate::windows::launcher::slots;
 
@@ -87,7 +87,7 @@ pub fn bind(os: OperatingSystem, cx: &mut App) {
 
 /// Installs the bindings of `os` and the `app` action handlers.
 pub fn install(os: OperatingSystem, cx: &mut App) {
-    crate::actions::init(cx);
+    crate::app::actions::init(cx);
     bind(os, cx);
 }
 

@@ -7,9 +7,9 @@ use serde_json::json;
 use torchsnap_platform::fake::Fake;
 
 use super::*;
+use crate::app::tray::tray_id;
 use crate::bridge::main_thread::Recorder;
 use crate::shell::spec::{Presentation, WindowSpec};
-use crate::tray::tray_id;
 
 /// A settings window stand-in that reports the section it was given.
 struct Win {

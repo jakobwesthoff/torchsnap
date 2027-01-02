@@ -108,7 +108,7 @@ fn the_startup_phase_ends_in_the_switch_on_when_the_dock_is_shown(cx: &mut TestA
             cx,
         );
         announce_to_window_managers(fake.main_thread().activation, cx);
-        crate::dock::start(fake.main_thread().activation, settings, cx);
+        crate::app::dock::start(fake.main_thread().activation, settings, cx);
     });
 
     cx.executor().advance_clock(REGULAR_DURATION);
@@ -130,7 +130,7 @@ fn switching_the_dock_on_during_the_startup_phase_keeps_the_app_regular(cx: &mut
     let settings = cx.update(|cx| {
         let settings = settings_model(FakeSettings::new([]), cx);
         announce_to_window_managers(fake.main_thread().activation, cx);
-        crate::dock::start(fake.main_thread().activation, settings.clone(), cx);
+        crate::app::dock::start(fake.main_thread().activation, settings.clone(), cx);
         settings
     });
     cx.executor().advance_clock(REGULAR_DURATION / 2);

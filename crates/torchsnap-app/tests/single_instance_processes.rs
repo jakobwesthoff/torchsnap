@@ -28,10 +28,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use torchsnap_app::adapters::install::CoreInstall;
+use torchsnap_app::app::single_instance::{self, LaunchAction};
 use torchsnap_app::bridge::open_intake;
 use torchsnap_app::install::attach_intake_to;
 use torchsnap_app::ports::install::InstallPort;
-use torchsnap_app::single_instance::{self, LaunchAction};
 use torchsnap_install::RegisteredGadgets;
 use torchsnap_install::provenance::NoProvenance;
 use torchsnap_platform::ForwardedLaunch;

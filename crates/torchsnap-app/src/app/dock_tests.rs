@@ -12,7 +12,7 @@ use torchsnap_platform::fake::Fake;
 use torchsnap_updates::state::{Available, Phase};
 
 use super::*;
-use crate::app_state::{AppState, Models};
+use crate::app::app_state::{AppState, Models};
 use crate::bridge::call::BlockingPool;
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::update::UpdatePort;

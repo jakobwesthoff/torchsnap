@@ -23,7 +23,7 @@ use torchsnap_base::settings::keys::{
 };
 use torchsnap_updates::welcome::{Finish, WELCOME_REVISION, WelcomeState, welcome_due};
 
-use crate::app_state;
+use crate::app::app_state;
 use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, WindowId};
 

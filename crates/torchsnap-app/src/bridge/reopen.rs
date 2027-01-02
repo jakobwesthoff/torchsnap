@@ -23,7 +23,7 @@ fn handle_reopen(cx: &mut App) {
     let Some(main_thread) = cx.try_global::<MainThread>() else {
         return;
     };
-    main_thread.post(crate::actions::show_launcher);
+    main_thread.post(crate::app::actions::show_launcher);
 }
 
 #[cfg(test)]

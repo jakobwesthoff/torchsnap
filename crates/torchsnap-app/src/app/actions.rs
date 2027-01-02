@@ -12,7 +12,7 @@
 
 use gpui::{App, actions};
 
-use crate::app_state;
+use crate::app::app_state;
 use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, WindowId};
 
@@ -67,17 +67,17 @@ pub fn init(cx: &mut App) {
     // The keys of these three stay bound while the menu bar is gone, so the
     // handlers refuse instead.
     cx.on_action(|_: &HideApp, cx| {
-        if crate::dock::menu_actions_enabled(cx) {
+        if crate::app::dock::menu_actions_enabled(cx) {
             cx.hide();
         }
     });
     cx.on_action(|_: &HideOthers, cx| {
-        if crate::dock::menu_actions_enabled(cx) {
+        if crate::app::dock::menu_actions_enabled(cx) {
             cx.hide_other_apps();
         }
     });
     cx.on_action(|_: &ShowAll, cx| {
-        if crate::dock::menu_actions_enabled(cx) {
+        if crate::app::dock::menu_actions_enabled(cx) {
             cx.unhide_other_apps();
         }
     });

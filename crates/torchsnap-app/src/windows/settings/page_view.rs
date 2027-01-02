@@ -38,7 +38,7 @@ use torchsnap_ui::prelude::*;
 use torchsnap_ui::text::text_field::TextField;
 use torchsnap_ui::theme::{self};
 
-use crate::app_state::AppState;
+use crate::app::app_state::AppState;
 use crate::ports::PortError;
 use crate::ports::gadgets::GadgetsPort;
 pub use crate::ports::gadgets::StatsTree;

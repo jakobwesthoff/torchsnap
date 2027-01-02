@@ -662,7 +662,7 @@ fn stack_kind(level: ConsoleLevel) -> StackKind {
 
 /// The target of the record of a start. The log file takes it at every
 /// level but off, so the file names the version it was written by.
-const START_TARGET: &str = "torchsnap_app::start";
+const START_TARGET: &str = "torchsnap_app::app::start";
 
 /// The target of the record the panic hook writes.
 const PANIC_TARGET: &str = "torchsnap_app::crash";

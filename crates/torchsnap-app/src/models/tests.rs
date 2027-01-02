@@ -16,7 +16,7 @@ fn init_models(cx: &mut TestAppContext) -> Option<PathBuf> {
     cx.update(|cx| {
         cx.set_global(AppState::new(Platform::unsupported()));
         init(FakeSettings::new([]), FakeGadgets::new(Vec::new()), cx);
-        let session = crate::app_state::models(cx).launcher_session;
+        let session = crate::app::app_state::models(cx).launcher_session;
         session
             .read(cx)
             .settings_recovery()
@@ -37,7 +37,7 @@ fn a_successful_save_makes_a_dismissed_save_failure_show_again(cx: &mut TestAppC
     cx.update(|cx| {
         cx.set_global(AppState::new(Platform::unsupported()));
         init(FakeSettings::new([]), FakeGadgets::new(Vec::new()), cx);
-        let models = crate::app_state::models(cx);
+        let models = crate::app::app_state::models(cx);
         models.launcher_session.update(cx, |session, cx| {
             session.set_save_failure_dismissed(true, cx)
         });
@@ -46,7 +46,7 @@ fn a_successful_save_makes_a_dismissed_save_failure_show_again(cx: &mut TestAppC
             .update(cx, |_, cx| cx.emit(settings::SettingsSaved));
     });
     let dismissed = cx.update(|cx| {
-        crate::app_state::models(cx)
+        crate::app::app_state::models(cx)
             .launcher_session
             .read(cx)
             .save_failure_dismissed()
@@ -65,7 +65,7 @@ fn a_gadget_that_no_longer_fails_leaves_the_dismissed_ones_without_a_launcher(
     cx.update(|cx| {
         cx.set_global(AppState::new(Platform::unsupported()));
         init(FakeSettings::new([]), handle, cx);
-        let session = crate::app_state::models(cx).launcher_session;
+        let session = crate::app::app_state::models(cx).launcher_session;
         session.update(cx, |session, cx| {
             let keys = ["calculator", "bangs", "crash:weather"];
             session.set_dismissed_gadgets(keys.map(str::to_owned).to_vec(), cx);
@@ -76,7 +76,7 @@ fn a_gadget_that_no_longer_fails_leaves_the_dismissed_ones_without_a_launcher(
     cx.run_until_parked();
     let dismissed = |cx: &mut TestAppContext| {
         cx.update(|cx| {
-            let session = crate::app_state::models(cx).launcher_session;
+            let session = crate::app::app_state::models(cx).launcher_session;
             session.read(cx).dismissed_gadgets().to_vec()
         })
     };

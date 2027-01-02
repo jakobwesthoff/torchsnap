@@ -38,7 +38,7 @@ returns a `PlatformError` that names the trait method, such as
 ## Making a change
 
 The app builds the platform once at start, in
-`crates/torchsnap-app/src/platform.rs`. On macOS that looks like this:
+`crates/torchsnap-app/src/app/platform.rs`. On macOS that looks like this:
 
 ```rust
 let platform = torchsnap_platform::macos::platform(&sinks);

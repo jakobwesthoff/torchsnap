@@ -37,7 +37,7 @@ use super::super::pages::gadgets::StartOpenPermissions;
 use super::super::pages::general::{self, GeneralHost};
 use super::super::{Settings, WINDOW_SIZE, keys};
 use super::{FixedLogFile, page_overflow};
-use crate::app_state::{AppState, Models};
+use crate::app::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
 use crate::test_support::docs_window::{TrafficLights, write_framed_samples};
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model};

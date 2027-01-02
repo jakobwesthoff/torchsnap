@@ -39,7 +39,7 @@ use super::{
     SHADOW_PADDING, ShownInline, Stop, announce, confirm, escape, full_page_card, gadget_effects,
     gadget_view, keys, lifecycle, notify_after_draw, placement, snow,
 };
-use crate::app_state::AppState;
+use crate::app::app_state::AppState;
 use crate::components::{LauncherMascot, search_row};
 use crate::mascot::figure;
 use crate::models::gadgets::GadgetsModel;

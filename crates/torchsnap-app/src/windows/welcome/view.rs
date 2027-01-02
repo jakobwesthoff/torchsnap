@@ -37,7 +37,7 @@ use super::components::preview;
 use super::model::{Page, WelcomeModel};
 use super::words;
 use super::{CONTEXT, lifecycle};
-use crate::app_state::{self, AppState};
+use crate::app::app_state::{self, AppState};
 use crate::components::shortcut_section::{
     DESKTOP_SHORTCUT, ShortcutSection, ShortcutSpec, problem_sentence,
 };

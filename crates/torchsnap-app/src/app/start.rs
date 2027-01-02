@@ -27,7 +27,8 @@ use torchsnap_platform::{Alert, AlertLevel, Alerts, MainThreadPlatform};
 use torchsnap_updates::welcome::WelcomeState;
 
 use crate::adapters;
-use crate::app_state::{self, AppState};
+use crate::app::app_state::{self, AppState};
+use crate::app::{dock, keymap, platform, single_instance, tray};
 use crate::bridge::main_thread::{self, MainThread};
 use crate::ports::console::ConsolePort;
 use crate::ports::gadgets::GadgetsPort;
@@ -35,9 +36,7 @@ use crate::ports::install::InstallPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
-use crate::{
-    dock, install, keymap, models, platform, shortcuts, single_instance, tray, update, windows,
-};
+use crate::{install, models, shortcuts, update, windows};
 
 /// One method per step of the start, in the order [`run`] calls them.
 pub trait StartSteps {

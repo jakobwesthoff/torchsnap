@@ -17,7 +17,7 @@ use torchsnap_ui::theme::{Metrics, Theme};
 use torchsnap_updates::welcome::{WELCOME_REVISION, WelcomeState};
 
 use super::*;
-use crate::app_state::{AppState, Models};
+use crate::app::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
 use crate::shell::registry::LauncherControl;
 use crate::shell::spec::{OpenRequest, WindowId, WindowSpec};

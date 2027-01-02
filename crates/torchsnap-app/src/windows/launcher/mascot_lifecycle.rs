@@ -34,7 +34,7 @@ use torchsnap_base::time::local_time;
 use torchsnap_platform::{MainThreadPlatform, MascotStore};
 
 use super::Launcher;
-use crate::app_state::models;
+use crate::app::app_state::models;
 use crate::mascot::data::{self, MascotData, ORIGINAL};
 use crate::mascot::figure::{self, MascotInfo, MascotMode};
 use crate::models::launcher_session::LauncherSession;

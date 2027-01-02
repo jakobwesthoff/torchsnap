@@ -186,7 +186,7 @@ fn guard_reporting(
 
 /// The guard for this process, over the real endpoint.
 pub fn guard() -> Option<i32> {
-    let service = match crate::platform::single_instance() {
+    let service = match crate::app::platform::single_instance() {
         Ok(service) => service,
         Err(error) => {
             report(&format!(

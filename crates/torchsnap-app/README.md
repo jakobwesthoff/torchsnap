@@ -9,8 +9,9 @@ for.
 ## How it fits together
 
 The app starts in `src/main.rs`, which sets up a few things before GPUI
-runs. Once GPUI is up, `start::run` takes over and works through the rest
-of the start, one function per step.
+runs. Once GPUI is up, `app::start::run` takes over and works through the rest
+of the start, one function per step. `src/app/` holds what belongs to the
+process as a whole, such as the start order, the tray and the Dock.
 
 There are five windows: `Launcher`, `Settings`, `Console`, `Update` and
 `Welcome` (`WindowId` in `src/shell/spec.rs`). Each one lives in its own
@@ -62,7 +63,7 @@ screenshot tests included.
 
 ## Further reading
 
-- `src/start.rs` walks through the start order step by step.
+- `src/app/start.rs` walks through the start order step by step.
 - `src/bridge/` holds the two crossings between core's threads and the UI.
 - "Threads, ports and adapters" in
   [docs/development.md](../../docs/development.md#threads-ports-and-adapters)

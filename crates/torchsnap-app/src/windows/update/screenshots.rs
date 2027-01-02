@@ -21,7 +21,7 @@ use torchsnap_updates::release_notes::ReleaseNotes;
 use torchsnap_updates::state::{Available, FailedStep, Phase};
 
 use super::{UpdateWindow, WINDOW_SIZE, init_with, keys};
-use crate::app_state::AppState;
+use crate::app::app_state::AppState;
 use crate::test_support::screenshots::check_both;
 use crate::test_support::update::{FakeUpdate, install_model};
 

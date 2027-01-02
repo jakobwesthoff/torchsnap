@@ -31,7 +31,7 @@ use torchsnap_ui_kit::Primitive;
 use super::pages::developer;
 use super::pages::general::{self, GeneralHost};
 use super::{Settings, WINDOW_SIZE, keys};
-use crate::app_state::{AppState, Models};
+use crate::app::app_state::{AppState, Models};
 use crate::models::gadgets::SLOW_START;
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::gadgets::GadgetDescription;
@@ -336,7 +336,7 @@ fn settings_scene(
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Settings>| {
             if save_fails {
                 cx.update(|cx| {
-                    let settings = crate::app_state::models(cx).settings;
+                    let settings = crate::app::app_state::models(cx).settings;
                     settings.update(cx, |settings, cx| {
                         settings.set_raw("frecency.enabled", serde_json::json!(false), cx);
                         settings.flush(cx);
@@ -397,7 +397,7 @@ fn settings_retrying(appearance: WindowAppearance) -> RgbaImage {
             cx.new(|cx| Settings::new(Some("general".to_owned()), gadgets, window, cx))
         },
         move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
-            let settings = cx.update(|cx| crate::app_state::models(cx).settings);
+            let settings = cx.update(|cx| crate::app::app_state::models(cx).settings);
             cx.update(|cx| {
                 settings.update(cx, |settings, cx| {
                     settings.set_raw("frecency.enabled", serde_json::json!(false), cx);

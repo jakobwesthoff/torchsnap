@@ -34,13 +34,13 @@ use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::theme;
 
-use crate::app_state::{self, AppState};
+use crate::app::app_state::{self, AppState};
+use crate::app::single_instance;
 use crate::components::shortcut_section::{ShortcutSection, ShortcutSpec, desktop_command};
 use crate::install;
 use crate::models::gadgets::{GadgetsModel, prefix_conflict_text};
 use crate::services::key_source::PlatformKeySource;
 use crate::shortcuts;
-use crate::single_instance;
 use crate::windows::settings::Settings;
 use crate::windows::settings::components::page_frame::SettingsPage;
 use crate::windows::settings::gadget_state::{

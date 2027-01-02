@@ -375,7 +375,7 @@ fn the_tray_menu_opens_the_launcher_with_its_mascot(cx: &mut TestAppContext) {
         .install();
     cx.update(|cx| {
         install_with_mascots(cx);
-        crate::tray::handle(
+        crate::app::tray::handle(
             torchsnap_platform::TrayEvent::MenuItem {
                 id: "open-launcher".to_owned(),
             },
@@ -569,9 +569,9 @@ fn the_launcher_opened_from_the_tray_follows_the_systems_reduce_motion(cx: &mut 
     fake.main_thread().install();
     fake.state().reduce_motion = true;
     cx.update(|cx| {
-        cx.set_global(crate::app_state::AppState::new(fake.platform()));
+        cx.set_global(crate::app::app_state::AppState::new(fake.platform()));
         install_with_mascots(cx);
-        crate::tray::handle(
+        crate::app::tray::handle(
             torchsnap_platform::TrayEvent::MenuItem {
                 id: "open-launcher".to_owned(),
             },

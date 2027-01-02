@@ -119,7 +119,7 @@ fn a_logger_with_collection_off_forwards_nothing() {
     let (logger, sink) = collecting_logger();
     logger.collecting.store(false, Ordering::Relaxed);
 
-    write(&logger, Level::Error, "torchsnap_app::tray", "ignored");
+    write(&logger, Level::Error, "torchsnap_app::app::tray", "ignored");
 
     assert!(sink.seen().is_empty());
 }
@@ -129,7 +129,12 @@ fn a_logger_without_a_sink_neither_collects_nor_panics() {
     let logger = Logger::new(false);
     logger.collecting.store(true, Ordering::Relaxed);
 
-    write(&logger, Level::Error, "torchsnap_app::tray", "early record");
+    write(
+        &logger,
+        Level::Error,
+        "torchsnap_app::app::tray",
+        "early record",
+    );
 
     assert!(!logger.collecting());
     assert!(
@@ -216,7 +221,7 @@ fn the_file_follows_the_choice_for_own_crates_and_never_goes_below_warn_for_depe
     for chosen in levels {
         for level in levels {
             assert_eq!(
-                file_takes(chosen, level, "torchsnap_app::tray"),
+                file_takes(chosen, level, "torchsnap_app::app::tray"),
                 level <= chosen,
                 "own, chosen {chosen}, record {level}"
             );
@@ -238,12 +243,17 @@ fn a_debug_record_of_an_own_crate_is_written_at_level_debug_and_one_of_a_depende
     write(
         &logger,
         Level::Debug,
-        "torchsnap_app::tray",
+        "torchsnap_app::app::tray",
         "before the choice",
     );
     logger.set_file_level(Level::Debug);
 
-    write(&logger, Level::Debug, "torchsnap_app::tray", "own debug");
+    write(
+        &logger,
+        Level::Debug,
+        "torchsnap_app::app::tray",
+        "own debug",
+    );
     write(
         &logger,
         Level::Debug,
@@ -251,11 +261,16 @@ fn a_debug_record_of_an_own_crate_is_written_at_level_debug_and_one_of_a_depende
         "dependency debug",
     );
     write(&logger, Level::Warn, "wgpu_core::device", "dependency warn");
-    write(&logger, Level::Trace, "torchsnap_app::tray", "own trace");
+    write(
+        &logger,
+        Level::Trace,
+        "torchsnap_app::app::tray",
+        "own trace",
+    );
 
     let text = flushed_file(&logger, &path);
     assert!(
-        text.contains("DEBUG torchsnap_app::tray: own debug"),
+        text.contains("DEBUG torchsnap_app::app::tray: own debug"),
         "{text}"
     );
     assert!(
@@ -295,7 +310,7 @@ fn with_the_file_off_nothing_is_written_and_no_file_is_created() {
     logger.attach_file(file_sink(&path));
     logger.set_file_level(None);
 
-    write(&logger, Level::Error, "torchsnap_app::tray", "failed");
+    write(&logger, Level::Error, "torchsnap_app::app::tray", "failed");
     logger.panic_record("boom", "src/x.rs:1:1", None);
 
     assert_eq!(flushed_file(&logger, &path), "");
@@ -327,7 +342,7 @@ fn the_record_of_the_start_reaches_the_file_at_every_level_but_off() {
 
         let text = flushed_file(&logger, &path);
         assert_eq!(
-            text.contains("INFO torchsnap_app::start: Started Torchsnap 1.2.3"),
+            text.contains("INFO torchsnap_app::app::start: Started Torchsnap 1.2.3"),
             written,
             "{chosen:?}: {text}"
         );
@@ -347,11 +362,16 @@ fn switching_the_file_off_and_on_again_keeps_appending_to_the_same_file() {
     let logger = Logger::new(false);
     logger.attach_file(file_sink(&path));
 
-    write(&logger, Level::Error, "torchsnap_app::tray", "before");
+    write(&logger, Level::Error, "torchsnap_app::app::tray", "before");
     logger.set_file_level(None);
-    write(&logger, Level::Error, "torchsnap_app::tray", "while off");
+    write(
+        &logger,
+        Level::Error,
+        "torchsnap_app::app::tray",
+        "while off",
+    );
     logger.set_file_level(Level::Warn);
-    write(&logger, Level::Error, "torchsnap_app::tray", "after");
+    write(&logger, Level::Error, "torchsnap_app::app::tray", "after");
 
     let text = flushed_file(&logger, &path);
     assert!(text.contains("before"), "{text}");
@@ -765,13 +785,13 @@ fn flushed_file(logger: &Logger, path: &std::path::Path) -> String {
 fn a_stderr_line_names_level_target_and_message() {
     let record = Record::builder()
         .level(Level::Warn)
-        .target("torchsnap_app::tray")
+        .target("torchsnap_app::app::tray")
         .args(format_args!("the tray cannot start"))
         .build();
 
     assert_eq!(
         format_line(&record),
-        "torchsnap WARN torchsnap_app::tray: the tray cannot start"
+        "torchsnap WARN torchsnap_app::app::tray: the tray cannot start"
     );
 }
 
@@ -1129,8 +1149,7 @@ fn a_closure_of_ours_in_its_call_once_shim_starts_the_stack() {
 
 #[test]
 fn a_closure_of_ours_in_its_call_mut_shim_starts_the_stack() {
-    let shim =
-        "<torchsnap_app::start::run::{closure#0} as core::ops::function::FnMut<(u32,)>>::call_mut";
+    let shim = "<torchsnap_app::app::start::run::{closure#0} as core::ops::function::FnMut<(u32,)>>::call_mut";
     let stack = file_stack(&log_stack_below_a_shim(shim));
     assert_first_frame(&stack, shim);
 }
@@ -1140,7 +1159,7 @@ fn a_shim_of_std_stays_machinery_below_the_log_anchor() {
     for shim in [
         "<fn() -> () as core::ops::function::FnOnce<()>>::call_once",
         "<alloc::boxed::Box<dyn core::ops::function::FnOnce<()>> as core::ops::function::FnOnce<()>>::call_once",
-        "<core::panic::unwind_safe::AssertUnwindSafe<torchsnap_app::start::run::{closure#0}> as core::ops::function::FnOnce<()>>::call_once",
+        "<core::panic::unwind_safe::AssertUnwindSafe<torchsnap_app::app::start::run::{closure#0}> as core::ops::function::FnOnce<()>>::call_once",
     ] {
         let stack = file_stack(&log_stack_below_a_shim(shim));
         assert_first_frame(&stack, "the_logging_test (");
@@ -1166,8 +1185,7 @@ fn a_shim_of_the_hook_closure_stays_machinery_above_the_panicking_code() {
 
 #[test]
 fn a_shim_of_ours_above_the_topmost_anchor_is_dropped() {
-    let shim =
-        "<torchsnap_app::start::run::{closure#0} as core::ops::function::FnOnce<()>>::call_once";
+    let shim = "<torchsnap_app::app::start::run::{closure#0} as core::ops::function::FnOnce<()>>::call_once";
     let stack = file_stack(&backtrace_of(&[
         (shim, format!("{STD}/core/src/ops/function.rs:250:5")),
         (
@@ -1908,7 +1926,7 @@ fn a_collecting_logger_captures_errors_and_warnings_and_nothing_below() {
         "info",
     );
     write(&logger, Level::Warn, "wasmtime", "dependency warn");
-    write(&logger, Level::Error, "torchsnap_app::tray", "error");
+    write(&logger, Level::Error, "torchsnap_app::app::tray", "error");
 
     assert_eq!(sink.stacks(), [false, false, true, true]);
 }
@@ -1928,11 +1946,21 @@ fn a_logger_with_only_a_file_captures_errors_and_own_warnings_but_not_dependency
         before,
         "a dependency warning captures nothing"
     );
-    write(&logger, Level::Warn, "torchsnap_app::tray", "a warning");
+    write(
+        &logger,
+        Level::Warn,
+        "torchsnap_app::app::tray",
+        "a warning",
+    );
     // The writer resolves the warning's stack, and a capture declines
     // while any thread resolves, so the error waits for it.
     logger.flush();
-    write(&logger, Level::Error, "torchsnap_app::tray", "an error");
+    write(
+        &logger,
+        Level::Error,
+        "torchsnap_app::app::tray",
+        "an error",
+    );
 
     let text = flushed_file(&logger, &path);
     let lines: Vec<_> = text.lines().collect();
@@ -1949,11 +1977,21 @@ fn with_the_console_on_the_file_gets_the_stacks_of_warnings_and_errors() {
     let (logger, sink) = collecting_logger();
     logger.attach_file(file_sink(&path));
 
-    write(&logger, Level::Warn, "torchsnap_app::tray", "a warning");
+    write(
+        &logger,
+        Level::Warn,
+        "torchsnap_app::app::tray",
+        "a warning",
+    );
     // The writer resolves the first stack, and a capture declines while
     // any thread resolves, so the second record waits for it.
     logger.flush();
-    write(&logger, Level::Error, "torchsnap_app::tray", "an error");
+    write(
+        &logger,
+        Level::Error,
+        "torchsnap_app::app::tray",
+        "an error",
+    );
 
     assert_eq!(sink.stacks(), [true, true]);
     let text = flushed_file(&logger, &path);
@@ -1970,11 +2008,16 @@ fn a_warning_of_a_torchsnap_target_ends_with_a_stack_in_the_file_with_the_consol
     let logger = Logger::new(false);
     logger.attach_file(file_sink(&path));
 
-    write(&logger, Level::Warn, "torchsnap_app::tray", "a warning");
+    write(
+        &logger,
+        Level::Warn,
+        "torchsnap_app::app::tray",
+        "a warning",
+    );
 
     let text = flushed_file(&logger, &path);
     assert!(
-        text.contains("WARN torchsnap_app::tray: a warning stack="),
+        text.contains("WARN torchsnap_app::app::tray: a warning stack="),
         "{text}"
     );
 }
@@ -2032,7 +2075,7 @@ fn a_logger_nobody_listens_to_captures_nothing() {
     let logger = Logger::new(false);
     let before = Stack::captured_by_this_thread();
 
-    write(&logger, Level::Error, "torchsnap_app::tray", "unheard");
+    write(&logger, Level::Error, "torchsnap_app::app::tray", "unheard");
 
     assert_eq!(Stack::captured_by_this_thread(), before);
 }
@@ -2043,7 +2086,7 @@ fn a_burst_of_errors_captures_its_budget_and_then_declines() {
     let (logger, sink) = collecting_logger();
 
     for _ in 0..200 {
-        write(&logger, Level::Error, "torchsnap_app::tray", "burst");
+        write(&logger, Level::Error, "torchsnap_app::app::tray", "burst");
     }
 
     let stacks = sink.stacks();
@@ -2123,14 +2166,14 @@ fn a_comma_separated_thread_value_is_the_same_line() {
 fn a_thread_value_that_is_no_key_stays_the_field_it_was() {
     let record = Record::builder()
         .level(Level::Warn)
-        .target("torchsnap_app::tray")
+        .target("torchsnap_app::app::tray")
         .args(format_args!("slow"))
         .key_values(&[("thread", "main worker")])
         .build();
 
     assert_eq!(
         file_line("2026-11-18T10:00:00+01:00", &record, None),
-        "2026-11-18T10:00:00+01:00 WARN torchsnap_app::tray: slow thread=\"main worker\""
+        "2026-11-18T10:00:00+01:00 WARN torchsnap_app::app::tray: slow thread=\"main worker\""
     );
 }
 

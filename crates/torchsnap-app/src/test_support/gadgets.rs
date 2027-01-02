@@ -19,7 +19,7 @@ use gpui::{App, AppContext as _, Entity};
 
 use torchsnap_platform::Platform;
 
-use crate::app_state::{AppState, Models};
+use crate::app::app_state::{AppState, Models};
 use crate::bridge::call::BlockingPool;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::LauncherSession;
@@ -100,7 +100,7 @@ pub struct FakeGadgets {
 /// Makes the app's gadgets model read the list and the skipped gadgets
 /// again, after a test changed what the fake lists.
 pub fn reread_list(cx: &mut gpui::App) {
-    let gadgets = crate::app_state::models(cx).gadgets;
+    let gadgets = crate::app::app_state::models(cx).gadgets;
     gadgets.update(cx, |model, cx| model.reread_list(cx));
 }
 

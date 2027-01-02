@@ -176,7 +176,7 @@ fn launcher_on(
     cx: &mut TestAppContext,
 ) -> (Entity<Launcher>, &mut VisualTestContext) {
     cx.update(|cx| {
-        crate::keymap::bind(os, cx);
+        crate::app::keymap::bind(os, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = crate::test_support::settings::settings_model(store, cx);
         let services = LauncherServices::without_gadgets(backend, launcher_session, settings, cx)
@@ -455,7 +455,7 @@ fn cmd_comma_runs_the_open_settings_slot_and_else_opens_the_settings(cx: &mut Te
     let (launcher, cx) = launcher(backend.clone(), cx);
     let opened: Rc<std::cell::RefCell<Vec<OpenRequest>>> = Rc::default();
     cx.update(|_, cx| {
-        crate::actions::init(cx);
+        crate::app::actions::init(cx);
         let record = opened.clone();
         crate::shell::registry::register_opener(
             crate::shell::spec::WindowId::Settings,
@@ -575,7 +575,7 @@ fn cmd_backspace_deletes_the_entry_only_when_it_has_a_delete_slot(cx: &mut TestA
 
 /// The app binds every key once, in the keymap step.
 fn bind_keys_as_the_app_starts(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::keymap::install(gpui::OperatingSystem::Mac, cx));
+    cx.update(|cx| crate::app::keymap::install(gpui::OperatingSystem::Mac, cx));
 }
 
 #[gpui::test]
@@ -988,7 +988,7 @@ fn launcher_with_store<'a>(
     let backend = backend(entries(&[("one", &[])]));
     let handle = fake.clone();
     cx.update(|cx| {
-        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+        crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         if let Some(moved_to) = recovery {
             launcher_session.update(cx, |session, cx| {
@@ -1973,7 +1973,7 @@ fn typing_never_resizes_the_window(cx: &mut TestAppContext) {
         .map(|(index, title)| entry(index, title, &[Slot::Primary]))
         .collect();
     let (launcher, cx) = cx.add_window_view(|window, cx| {
-        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+        crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
         let services = LauncherServices::without_gadgets(
@@ -2808,7 +2808,7 @@ fn open_launcher(
     let fake = torchsnap_platform::fake::Fake::new();
     fake.main_thread().install();
     cx.update(|cx| {
-        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+        crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
         let services = LauncherServices::without_gadgets(backend, launcher_session, settings, cx)
@@ -3001,7 +3001,7 @@ pub(in crate::windows::launcher) fn launcher_with_rows<'a>(
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     cx.update(|cx| {
-        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+        crate::app::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
         let services =
@@ -3672,7 +3672,7 @@ fn every_launcher_binding_has_a_handler(cx: &mut TestAppContext) {
         // from the key.
         for binding in bindings(gpui::OperatingSystem::Mac, cx)
             .into_iter()
-            .chain(crate::keymap::text_field_keys().bindings(gpui::OperatingSystem::Mac))
+            .chain(crate::app::keymap::text_field_keys().bindings(gpui::OperatingSystem::Mac))
             .filter(|binding| !binding.action().as_any().is::<gpui::NoAction>())
         {
             assert!(
@@ -3686,7 +3686,7 @@ fn every_launcher_binding_has_a_handler(cx: &mut TestAppContext) {
 
 #[test]
 fn the_five_readline_keys_are_bound_in_the_input() {
-    let keys: Vec<(String, String)> = crate::keymap::text_field_keys()
+    let keys: Vec<(String, String)> = crate::app::keymap::text_field_keys()
         .bindings(gpui::OperatingSystem::Mac)
         .iter()
         .filter(|binding| binding.keystrokes()[0].inner().modifiers.control)

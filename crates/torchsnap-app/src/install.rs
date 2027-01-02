@@ -17,12 +17,12 @@ use torchsnap_install::InstallOrigin;
 use torchsnap_platform::ForwardedLaunch;
 
 use crate::adapters::install::run_startup;
+use crate::app::single_instance::{self, LaunchAction};
 use crate::bridge::open_intake::{self, OpenIntake};
 use crate::models::install::{InstallModel, RestartStarted};
 use crate::ports::install::InstallPort;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
-use crate::single_instance::{self, LaunchAction};
 use crate::windows::settings::Destination;
 
 struct Install(Entity<InstallModel>);
@@ -51,7 +51,7 @@ pub fn startup(cx: &mut App) {
 /// once a restart is on its way.
 pub fn init(port: Arc<dyn InstallPort>, cx: &mut App) {
     let model = cx.new(|cx| InstallModel::new(port, cx));
-    quit_on_restart(&model, crate::app_state::quit, cx);
+    quit_on_restart(&model, crate::app::app_state::quit, cx);
     provide(model, cx);
 }
 

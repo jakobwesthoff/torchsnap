@@ -215,7 +215,7 @@ fn the_quit_hides_every_window_and_deactivates_the_tray_before_it_waits_for_the_
     crate::shell::testing::open(OpenRequest::Settings { section: None }, cx)
         .expect("the window opens");
     cx.update(|cx| {
-        crate::tray::install(rig.fake.main_thread().tray, cx);
+        crate::app::tray::install(rig.fake.main_thread().tray, cx);
 
         // The windows that are open count as shown until the quit closes
         // them; the observer keeps the count the wait finds.
