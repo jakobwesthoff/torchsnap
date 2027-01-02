@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use torchsnap_gadget_services::host_api::entry_icon::EntryIcon;
+use torchsnap_gadget_services::host_api::entry_icon::{EntryIcon, GadgetAssetPath};
 use torchsnap_gadget_services::images::icons::IconCache;
 
 /// An icon the host's icon cache in `dir` encoded.
@@ -25,4 +25,15 @@ pub fn cached_icon(dir: &Path) -> EntryIcon {
         )
         .expect("the icon is cached");
     EntryIcon::Cached(cached)
+}
+
+/// The icon file at `path` of the App Launcher gadget. It stands for a file
+/// below `/`, so a test needs no icon cache.
+pub fn app_icon(path: &Path) -> EntryIcon {
+    let below_root = path.strip_prefix("/").unwrap_or(path);
+    EntryIcon::GadgetFile {
+        gadget: super::ids::gid("app-torchsnap-launcher"),
+        path: GadgetAssetPath::parse(&below_root.to_string_lossy())
+            .expect("an app's path has no scheme or `..`"),
+    }
 }

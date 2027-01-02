@@ -8,13 +8,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::test_support::ids::gid;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_base::blob::{Blob, BlobError, ReadBounds};
-use torchsnap_platform::fake::Fake;
 use torchsnap_ui::image::Fit;
 use torchsnap_ui_kit::primitives::ImageSource;
 
 use super::*;
 use crate::test_support::gate::FullImagePool;
-use crate::test_support::mock_launcher::MockLauncher;
+use crate::test_support::launcher::FakeLauncher;
 use crate::test_support::pools::{Counting, counted_executor_jobs};
 
 /// A PNG of `side` by `side` clear pixels.
@@ -36,8 +35,8 @@ fn shaded_png(side: u32, shade: u8) -> Arc<[u8]> {
     bytes.into()
 }
 
-fn port() -> Arc<MockLauncher> {
-    Arc::new(MockLauncher::new(Fake::new().platform()))
+fn port() -> Arc<FakeLauncher> {
+    Arc::new(FakeLauncher)
 }
 
 /// Jobs that decode on the test's executor, whose order the test runs.

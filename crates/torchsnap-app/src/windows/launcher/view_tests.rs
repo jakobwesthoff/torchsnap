@@ -2350,7 +2350,7 @@ fn icons_are_decoded_at_the_side_a_row_draws_them(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_row_shows_its_asset_icon_s_picture_once_it_is_decoded(cx: &mut TestAppContext) {
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
-    let icon = crate::test_support::mock_launcher::app_icon(std::path::Path::new("app.png"));
+    let icon = crate::test_support::icons::app_icon(std::path::Path::new("app.png"));
     let picture = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(
         image::RgbaImage::new(1, 1),
     )]));
@@ -2379,7 +2379,7 @@ fn a_row_shows_its_asset_icon_s_picture_once_it_is_decoded(cx: &mut TestAppConte
 fn a_row_without_a_picture_to_show_shows_the_fallback_heroicon(cx: &mut TestAppContext) {
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
     let fallback = RowIcon::Hero(torchsnap_ui::assets::FALLBACK_ICON_NAME.into());
-    let failed = crate::test_support::mock_launcher::app_icon(std::path::Path::new("broken.png"));
+    let failed = crate::test_support::icons::app_icon(std::path::Path::new("broken.png"));
     launcher.update_in(cx, |launcher, window, cx| {
         let pixels = icon_pixel_size(window);
         let key = IconKey::new(failed.clone(), pixels);
@@ -2394,7 +2394,7 @@ fn a_row_without_a_picture_to_show_shows_the_fallback_heroicon(cx: &mut TestAppC
 
 #[gpui::test]
 fn icons_are_requested_on_a_change_and_not_by_render(cx: &mut TestAppContext) {
-    let icon = crate::test_support::mock_launcher::app_icon(std::path::Path::new("app.png"));
+    let icon = crate::test_support::icons::app_icon(std::path::Path::new("app.png"));
     let mut with_icon = entry(0, "app", &[]);
     with_icon.icon = Some(icon.clone());
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
@@ -3416,9 +3416,9 @@ fn the_snapshot_names_each_entrys_icon_and_filled_slots(cx: &mut TestAppContext)
         ("alpha mood", &[]),
         ("alpha plain", &[]),
     ]);
-    with_icons[0].icon = Some(crate::test_support::mock_launcher::app_icon(
-        std::path::Path::new("/cache/icons/alpha.webp"),
-    ));
+    with_icons[0].icon = Some(crate::test_support::icons::app_icon(std::path::Path::new(
+        "/cache/icons/alpha.webp",
+    )));
     with_icons[1].icon = Some(EntryIcon::Hero("cog-6-tooth".into()));
     with_icons[2].icon = Some(EntryIcon::Emoji("x".into()));
     let (_window, _fake) = open_launcher(backend(with_icons), cx);
@@ -4152,9 +4152,9 @@ fn a_refresh_that_only_brings_a_picture_does_not_hold_the_action_back(cx: &mut T
     let port = Arc::new(HeldSearches::default());
     let (_launcher, vcx) = launcher_with_rows(&port, cx);
     let mut rows = entries(&[("alpha", &[Slot::Primary]), ("beta", &[Slot::Primary])]);
-    rows[0].icon = Some(crate::test_support::mock_launcher::app_icon(
-        std::path::Path::new("alpha.png"),
-    ));
+    rows[0].icon = Some(crate::test_support::icons::app_icon(std::path::Path::new(
+        "alpha.png",
+    )));
 
     send(
         &port,

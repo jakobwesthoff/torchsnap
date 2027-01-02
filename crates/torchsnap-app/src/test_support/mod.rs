@@ -23,12 +23,12 @@ pub mod icons;
 pub mod ids;
 pub mod install;
 pub mod interaction;
+pub mod launcher;
 #[cfg(test)]
 pub mod local_services;
 pub mod log_capture;
 pub mod maintenance;
 pub mod mascot_set;
-pub mod mock_launcher;
 pub mod pools;
 pub mod probe_opener;
 pub mod repository_gadgets;

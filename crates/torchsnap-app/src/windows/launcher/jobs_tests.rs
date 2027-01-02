@@ -295,7 +295,7 @@ async fn a_panicking_icon_read_leaves_the_fallback_icon(cx: &mut TestAppContext)
         .icon_panics = true;
     setup(port, false, cx);
     let handle = open(cx);
-    let icon = crate::test_support::mock_launcher::app_icon(std::path::Path::new("app.png"));
+    let icon = crate::test_support::icons::app_icon(std::path::Path::new("app.png"));
     let key = cx.update(|cx| {
         handle
             .update(cx, |_, window, _| {
@@ -349,7 +349,7 @@ async fn an_icon_the_pool_refused_is_requested_again_once_it_has_room(cx: &mut T
         cx,
     );
     let handle = open(cx);
-    let icon = crate::test_support::mock_launcher::app_icon(std::path::Path::new("app.png"));
+    let icon = crate::test_support::icons::app_icon(std::path::Path::new("app.png"));
     let key = cx.update(|cx| {
         handle
             .update(cx, |_, window, _| {
@@ -423,7 +423,7 @@ async fn a_row_that_leaves_the_view_drops_its_icon_task_and_loads_again_when_it_
         cx,
     );
     let handle = open(cx);
-    let icon = crate::test_support::mock_launcher::app_icon(std::path::Path::new("app.png"));
+    let icon = crate::test_support::icons::app_icon(std::path::Path::new("app.png"));
     let key = cx.update(|cx| {
         handle
             .update(cx, |_, window, _| {
@@ -487,11 +487,11 @@ async fn a_key_the_cache_evicted_leaves_the_ask_again_set_and_a_loading_one_stay
             .update(cx, |launcher, window, cx| {
                 let size = icon_pixel_size(window);
                 let evicted = IconKey::new(
-                    crate::test_support::mock_launcher::app_icon(std::path::Path::new("gone.png")),
+                    crate::test_support::icons::app_icon(std::path::Path::new("gone.png")),
                     size,
                 );
                 let loading = IconKey::new(
-                    crate::test_support::mock_launcher::app_icon(std::path::Path::new("left.png")),
+                    crate::test_support::icons::app_icon(std::path::Path::new("left.png")),
                     size,
                 );
                 // `loading` is in the cache as loading with no task, as a
@@ -794,9 +794,9 @@ fn a_closed_launcher_starts_no_pending_icon_load(cx: &mut TestAppContext) {
     setup(port.clone(), true, cx);
     let handle = open(cx);
     let mut with_icon = action_entry();
-    with_icon.icon = Some(crate::test_support::mock_launcher::app_icon(
-        std::path::Path::new("app.png"),
-    ));
+    with_icon.icon = Some(crate::test_support::icons::app_icon(std::path::Path::new(
+        "app.png",
+    )));
     cx.update(|cx| {
         handle
             .update(cx, |launcher, _, cx| {

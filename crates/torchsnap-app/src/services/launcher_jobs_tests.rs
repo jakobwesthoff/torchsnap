@@ -233,7 +233,7 @@ fn png(edge: u32) -> Vec<u8> {
 
 /// A picture whose file a gadget chose.
 fn icon_file(path: &str) -> EntryIcon {
-    crate::test_support::mock_launcher::app_icon(std::path::Path::new(path))
+    crate::test_support::icons::app_icon(std::path::Path::new(path))
 }
 
 fn request(n: u32) -> EntryIcon {

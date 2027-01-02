@@ -1554,12 +1554,12 @@ fn icon_kind_entries() -> Vec<SourcedEntry> {
         (
             "Camera roll",
             "A picture",
-            crate::test_support::mock_launcher::app_icon(std::path::Path::new(GRADIENT_ICON)),
+            crate::test_support::icons::app_icon(std::path::Path::new(GRADIENT_ICON)),
         ),
         (
             "Cache cleaner",
             "A picture that does not load",
-            crate::test_support::mock_launcher::app_icon(std::path::Path::new("missing.png")),
+            crate::test_support::icons::app_icon(std::path::Path::new("missing.png")),
         ),
         (
             "Captain's log of the long voyage around the cape, with every stop and every storm on the way",

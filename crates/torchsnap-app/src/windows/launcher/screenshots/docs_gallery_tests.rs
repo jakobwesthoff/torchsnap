@@ -169,9 +169,9 @@ fn row_of(title: &str) -> SourcedEntry {
         id: title.into(),
         title: title.into(),
         subtitle: None,
-        icon: Some(crate::test_support::mock_launcher::app_icon(
-            std::path::Path::new(&format!("{title}.png")),
-        )),
+        icon: Some(crate::test_support::icons::app_icon(std::path::Path::new(
+            &format!("{title}.png"),
+        ))),
         score: 1,
         title_positions: Vec::new(),
         subtitle_positions: Vec::new(),
