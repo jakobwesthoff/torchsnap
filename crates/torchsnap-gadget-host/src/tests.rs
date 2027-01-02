@@ -3,13 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::entry_store::EntryStore;
-use crate::search_refresh::RefreshHub;
-use crate::{
-    BundledDevIds, GadgetHost, GadgetSlot, LoadFailure, QUIT_TIMEOUT, Route, SlotChange, SlotLinks,
-    Unresolved, build_slot, deliver_setting_change, disable_slots, disable_slots_within,
-    find_dispatch_target, find_prefix_match, prefix_claims, process_gadget_response, records_use,
-    resolve_and_record_use, route_of, route_setting_key,
+use crate::gadget_host::{
+    BundledDevIds, GadgetSlot, QUIT_TIMEOUT, SlotChange, SlotLinks, Unresolved, build_slot,
+    deliver_setting_change, disable_slots, disable_slots_within, find_dispatch_target,
+    find_prefix_match, prefix_claims, process_gadget_response, records_use, resolve_and_record_use,
+    route_of, route_setting_key,
 };
+use crate::search_refresh::RefreshHub;
+use crate::{GadgetHost, LoadFailure, Route};
 use global_hotkey::hotkey::HotKey as Shortcut;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

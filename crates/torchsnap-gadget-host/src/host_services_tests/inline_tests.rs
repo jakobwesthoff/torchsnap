@@ -6,7 +6,8 @@
 
 use super::super::tests::{MockGadget, rows_only};
 use super::support::*;
-use crate::{GadgetHost, SlotChange};
+use crate::GadgetHost;
+use crate::gadget_host::SlotChange;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};

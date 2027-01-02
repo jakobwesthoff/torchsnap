@@ -5,8 +5,9 @@
 //! Shortcut registration and presses.
 
 use super::support::*;
-use crate::run_shortcut_reactor;
-use crate::{GadgetHost, LAUNCHER_SHORTCUT_LABEL};
+use crate::GadgetHost;
+use crate::gadget_host::LAUNCHER_SHORTCUT_LABEL;
+use crate::gadget_host::run_shortcut_reactor;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;

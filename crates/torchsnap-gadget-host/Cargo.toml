@@ -6,11 +6,6 @@ license = "MPL-2.0"
 publish = false
 description = "The gadget host: registration and lifecycle of all gadgets, settings dispatch, shortcuts, search routing and actions"
 
-# For this commit only: `lib.rs` is renamed first, so its history goes on in
-# the file of the host.
-[lib]
-path = "src/gadget_host.rs"
-
 [dependencies]
 torchsnap-base = { path = "../torchsnap-base" }
 torchsnap-gadget-services = { path = "../torchsnap-gadget-services" }

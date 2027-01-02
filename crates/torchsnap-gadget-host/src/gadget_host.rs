@@ -3,25 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // =========================================================
-// Gadget Host
-//
-// Central authority for the gadget lifecycle. Owns all gadget
-// references and is the single entry point for:
-//
-// - Registration (register)
-// - Settings initialization (Phase 1: synchronous defaults)
-// - Parallel gadget enable (Phase 2: tokio spawn_blocking)
-// - Host-managed enable/disable via `enabled.<id>` keys
-// - Restart of a crashed gadget
-// - Settings change dispatch via CoalescingDispatcher
-// - Global shortcut registration and reactive re-registration
-// - Search routing (catalog matching + prefix matching)
-// - Action execution and message routing
-// - Shutdown (disable all gadgets)
-//
-// Shared as `Arc<GadgetHost>`, no Mutex needed
-// since all fields are either immutable after init or use
-// interior mutability (AtomicBool, watch channels).
+// The gadget host: what it holds, how it is built and how gadgets get in
 // =========================================================
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -69,31 +51,13 @@ use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
-use effects::EffectHandler;
-use lifecycle::{apply_enabled_setting, retry_with, start_anew, start_gadget};
-use restart::{AfterCrash, CrashLimit};
-use search_refresh::{RefreshHub, Searched};
-
-mod discovery;
-mod effects;
-mod entry_store;
-/// Loads the gadgets of the search roots into a [`GadgetHost`].
-pub mod gadget_loader;
-mod inline_pool;
-mod lifecycle;
-mod restart;
-mod search_refresh;
-pub mod settings_dispatch;
-mod shortcuts;
-
-use entry_store::{EntryStore, InlineUnresolved};
-use inline_pool::InlinePool;
-use shortcuts::{ShortcutPlan, ShortcutProblems, ShortcutRequest, plan_shortcuts};
-
-#[cfg(test)]
-mod error_texts;
-#[cfg(test)]
-mod page_error_texts;
+use crate::effects::EffectHandler;
+use crate::entry_store::{EntryStore, InlineUnresolved};
+use crate::inline_pool::InlinePool;
+use crate::lifecycle::{apply_enabled_setting, retry_with, start_anew, start_gadget};
+use crate::restart::{AfterCrash, CrashLimit};
+use crate::search_refresh::{RefreshHub, Searched};
+use crate::shortcuts::{ShortcutPlan, ShortcutProblems, ShortcutRequest, plan_shortcuts};
 
 // =========================================================
 // ProvisioningContext — host-internal
@@ -161,7 +125,7 @@ enum RowOrder {
 /// The inline view on screen for the search of `generation`, and what
 /// decides which one that is.
 #[derive(Default)]
-struct InlineState {
+pub(crate) struct InlineState {
     generation: Option<SearchGeneration>,
     pool: InlinePool,
     /// The winner the launcher was last told about, with its serial.
@@ -177,7 +141,7 @@ struct InlineState {
 /// Construct the gadget `gadget_id` with `make` and wrap it in a slot
 /// that reports to the host through `links`. `make` gets the gadget's own
 /// links to the host, which exist before the gadget does.
-fn build_slot(
+pub(crate) fn build_slot(
     gadget_id: &GadgetId,
     source_kind: GadgetSourceKind,
     links: SlotLinks,
@@ -289,7 +253,7 @@ enum ShortcutTarget {
 
 /// Name Settings gives the launcher shortcut; shown when a gadget
 /// shortcut collides with it.
-const LAUNCHER_SHORTCUT_LABEL: &str = "Global Shortcut";
+pub(crate) const LAUNCHER_SHORTCUT_LABEL: &str = "Global Shortcut";
 
 // =========================================================
 // GadgetSlot — per-gadget state managed by the host
@@ -297,30 +261,30 @@ const LAUNCHER_SHORTCUT_LABEL: &str = "Global Shortcut";
 
 /// What a slot reports to and writes through on the host that owns it.
 #[derive(Clone)]
-struct SlotLinks {
+pub(crate) struct SlotLinks {
     /// What is wrong with each gadget, and the announcement that a gadget
     /// started or stopped.
-    status: Arc<GadgetStatusStore>,
+    pub(crate) status: Arc<GadgetStatusStore>,
     /// Wakes the host's shortcut reactor after a switch change.
-    shortcut_signal: mpsc::Sender<()>,
+    pub(crate) shortcut_signal: mpsc::Sender<()>,
     /// Where a crash hands the gadget to the host, which queues its
     /// `SlotChange::Restart`.
-    restarts: mpsc::UnboundedSender<GadgetId>,
+    pub(crate) restarts: mpsc::UnboundedSender<GadgetId>,
     /// What the crashes of a gadget are counted by.
-    clock: Arc<dyn Clock>,
+    pub(crate) clock: Arc<dyn Clock>,
     /// The ids of `gadgets/bundled.toml`, shared with the host.
-    bundled_dev_ids: BundledDevIds,
+    pub(crate) bundled_dev_ids: BundledDevIds,
     /// The search on screen, where a gadget that stops takes its inline
     /// view back.
-    refresh: Arc<RefreshHub>,
+    pub(crate) refresh: Arc<RefreshHub>,
     /// Where the effects of the gadget's background calls go.
-    effects: Arc<dyn GadgetEffectSink>,
+    pub(crate) effects: Arc<dyn GadgetEffectSink>,
 }
 
 /// The ids of `gadgets/bundled.toml` a debug build reads: a development
 /// gadget with one of them ships with the app. The loader writes the list
 /// once it registered the slots, so the slots share it with the host.
-type BundledDevIds = Arc<std::sync::RwLock<Vec<GadgetId>>>;
+pub(crate) type BundledDevIds = Arc<std::sync::RwLock<Vec<GadgetId>>>;
 
 /// The next place in the order gadgets start in, shared by all slots. Only
 /// the order of two values matters, so one counter for the process serves
@@ -330,45 +294,45 @@ static NEXT_START: AtomicU64 = AtomicU64::new(1);
 /// Wraps a gadget with host-managed lifecycle state. The host owns the
 /// enabled flag and the settings dispatcher, so a gadget never manages its
 /// own enabled state.
-struct GadgetSlot {
-    gadget: Arc<dyn Gadget>,
+pub(crate) struct GadgetSlot {
+    pub(crate) gadget: Arc<dyn Gadget>,
 
     /// Where this gadget was loaded from. Surfaced to the
     /// Gadgets settings page so it can badge each
     /// entry and gate uninstall to `User` only.
-    source_kind: GadgetSourceKind,
+    pub(crate) source_kind: GadgetSourceKind,
 
     /// Host-owned enabled flag. Checked before including the
     /// gadget in search results, shortcut registration, etc.
     /// Updated by the host when `enabled.<id>` changes in the
     /// settings store. Shared via Arc so `enable()` tasks can
     /// self-disable on failure without blocking the host.
-    enabled: Arc<AtomicBool>,
+    pub(crate) enabled: Arc<AtomicBool>,
 
     /// Serializes and deduplicates settings change dispatch for
     /// this gadget. Both `enabled.<id>` changes and
     /// `gadgets.<id>.*` changes queue here, keyed by their kind, and
     /// `apply_queued` drains them all with one handler.
-    dispatcher: CoalescingDispatcher<SlotChange>,
+    pub(crate) dispatcher: CoalescingDispatcher<SlotChange>,
 
     /// What is wrong with each gadget. The slot holds the store so the
     /// handler does not depend on which caller drains the dispatcher.
-    status: Arc<GadgetStatusStore>,
+    pub(crate) status: Arc<GadgetStatusStore>,
 
     /// Wakes the host's shortcut reactor after a switch change.
-    shortcut_signal: mpsc::Sender<()>,
+    pub(crate) shortcut_signal: mpsc::Sender<()>,
 
     /// Whether the gadget's `enable()` returned and no `disable()` or crash
     /// followed. `enabled` only says it is meant to run, and is already
     /// set before the first start, so `running` decides whether a start
     /// or a `disable()` is due.
-    running: Arc<AtomicBool>,
+    pub(crate) running: Arc<AtomicBool>,
 
     /// Set by a crash that asks for a restart: the instance is gone, whatever
     /// `running` says, since a start the crash hit may set it afterwards. A
     /// change of the switch that finds the gadget not running clears it, as
     /// the switch then decides what runs.
-    restart_due: Arc<AtomicBool>,
+    pub(crate) restart_due: Arc<AtomicBool>,
 
     /// The crashes that count towards turning the gadget off.
     crashes: Arc<CrashLimit>,
@@ -376,7 +340,7 @@ struct GadgetSlot {
     /// Where this gadget stands in the order the running gadgets started
     /// in, 0 while it does not run. Two gadgets that claim the same
     /// prefix: the one that started first keeps it.
-    start_order: AtomicU64,
+    pub(crate) start_order: AtomicU64,
 
     /// The place a launch reserved for this gadget in slot order, 0 when
     /// none is reserved. `start_order` takes it when the start succeeds,
@@ -391,7 +355,7 @@ struct GadgetSlot {
 
     /// Set once the app exits: changes that arrive from then on are
     /// dropped, and a crash is no longer recorded.
-    shutting_down: Arc<AtomicBool>,
+    pub(crate) shutting_down: Arc<AtomicBool>,
 
     /// Where a panic of the host in a call of the gadget that handles a
     /// setting is recorded.
@@ -420,7 +384,7 @@ impl GadgetSlot {
 
     /// Whether this gadget is currently active. The host owns
     /// this flag — gadgets never manage their own enabled state.
-    fn is_active(&self) -> bool {
+    pub(crate) fn is_active(&self) -> bool {
         self.enabled.load(Ordering::Relaxed)
     }
 
@@ -429,7 +393,7 @@ impl GadgetSlot {
     /// keeps its place. A gadget that does not run gives up the place a
     /// launch reserved for it, and its inline view leaves the screen: it
     /// was turned off, crashed, or a start that a search reached failed.
-    fn note_start(&self) {
+    pub(crate) fn note_start(&self) {
         if !self.running.load(Ordering::SeqCst) {
             self.refresh.withdraw(self.gadget.id());
             self.launch_rank.store(0, Ordering::SeqCst);
@@ -457,7 +421,7 @@ impl GadgetSlot {
 
     /// Starts the gadget as a launch does, on the caller's thread.
     #[cfg(test)]
-    fn start(&self) {
+    pub(crate) fn start(&self) {
         self.submit(SlotChange::Start, serde_json::Value::Null);
     }
 
@@ -475,7 +439,7 @@ impl GadgetSlot {
     /// Deliver a change to this gadget and apply it on the caller's thread.
     /// When another caller is draining this slot's dispatcher, this returns
     /// at once and that caller applies the change after the ones before it.
-    fn submit(&self, change: SlotChange, value: serde_json::Value) {
+    pub(crate) fn submit(&self, change: SlotChange, value: serde_json::Value) {
         self.enqueue(change, value);
         self.apply_queued();
     }
@@ -663,7 +627,7 @@ fn crash_hook(
 
 /// What a settings key changes for the gadget it belongs to.
 #[derive(Debug, PartialEq, Eq)]
-enum SlotChange {
+pub(crate) enum SlotChange {
     /// The first start of a gadget whose switch was on at launch.
     Start,
     /// The start of a gadget after a crash, which the crash hook asks for.
@@ -679,7 +643,7 @@ enum SlotChange {
 /// The gadget id a settings key belongs to and what it changes there;
 /// `None` for keys outside the gadget namespaces and for keys whose id
 /// breaks the id rule, which no gadget holds.
-fn route_setting_key(key: &str) -> Option<(GadgetId, SlotChange)> {
+pub(crate) fn route_setting_key(key: &str) -> Option<(GadgetId, SlotChange)> {
     let (gadget_id, kind) = parse_gadget_key(key)?;
     let change = match kind {
         GadgetKey::Enabled => SlotChange::Enabled,
@@ -734,9 +698,9 @@ impl LoadFailure {
 }
 
 pub struct GadgetHost {
-    slots: Vec<GadgetSlot>,
-    store: Arc<dyn SettingsStore>,
-    frecency: Arc<FrecencyStore>,
+    pub(crate) slots: Vec<GadgetSlot>,
+    pub(crate) store: Arc<dyn SettingsStore>,
+    pub(crate) frecency: Arc<FrecencyStore>,
     /// The calls into the operating system that the capabilities of a
     /// gadget use.
     system: Arc<dyn SystemServices>,
@@ -745,7 +709,7 @@ pub struct GadgetHost {
     shell: Arc<dyn ShellServices>,
     /// The one watch of the clipboard that the gadgets share.
     clipboard_watch: Arc<ClipboardWatchService>,
-    entry_store: EntryStore,
+    pub(crate) entry_store: EntryStore,
 
     watched_keys: HashSet<String>,
     shortcut_signal_tx: mpsc::Sender<()>,
@@ -753,7 +717,7 @@ pub struct GadgetHost {
     /// Where the crash hooks ask for a restart, taken by
     /// [`Self::start_gadgets`].
     restart_tx: mpsc::UnboundedSender<GadgetId>,
-    restart_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<GadgetId>>>,
+    pub(crate) restart_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<GadgetId>>>,
     shortcut_problems: ShortcutProblems,
     /// The shortcuts of the last registration the host answered, by
     /// settings key. After a registration the host did not answer, it is
@@ -761,11 +725,11 @@ pub struct GadgetHost {
     last_registered: std::sync::Mutex<BTreeMap<String, Shortcut>>,
     /// What is wrong with each gadget, as Settings and the launcher
     /// notice show it.
-    status: Arc<GadgetStatusStore>,
+    pub(crate) status: Arc<GadgetStatusStore>,
     /// The search on screen and when a gadget may refresh its part of it.
-    refresh: Arc<RefreshHub>,
+    pub(crate) refresh: Arc<RefreshHub>,
     /// Which gadget's inline view the launcher shows.
-    inline: std::sync::Mutex<InlineState>,
+    pub(crate) inline: std::sync::Mutex<InlineState>,
     /// The serial of the next inline view sent. It only grows, across
     /// searches, so a serial names one showing for the life of the host.
     next_inline_serial: std::sync::atomic::AtomicU64,
@@ -791,7 +755,7 @@ pub struct GadgetHost {
 
 /// What `register_all_shortcuts` reports to the reactor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Registration {
+pub(crate) enum Registration {
     /// The host answered, refusals included.
     Answered,
     /// The host could not carry the registration out, so what the OS
@@ -808,7 +772,7 @@ enum Registration {
 /// tasks. After a registration the host did not answer, one more runs
 /// without a signal, since the unanswered one may have been applied
 /// after all. That retry is not retried; the next signal starts over.
-async fn run_shortcut_reactor(host: Arc<GadgetHost>, mut signals: mpsc::Receiver<()>) {
+pub(crate) async fn run_shortcut_reactor(host: Arc<GadgetHost>, mut signals: mpsc::Receiver<()>) {
     let mut retry_pending = false;
     loop {
         if !retry_pending && signals.recv().await.is_none() {
@@ -939,7 +903,10 @@ impl GadgetHost {
     }
 
     #[cfg(test)]
-    fn set_notes_clock(&mut self, clock: Arc<dyn torchsnap_gadget_runtime::runtime::clock::Clock>) {
+    pub(crate) fn set_notes_clock(
+        &mut self,
+        clock: Arc<dyn torchsnap_gadget_runtime::runtime::clock::Clock>,
+    ) {
         self.notes = GadgetNotes::new(clock);
     }
 
@@ -980,7 +947,7 @@ impl GadgetHost {
     /// must reach the launcher in that order, or the launcher shows a view
     /// the host no longer holds. The sink is a channel send that does not
     /// wait.
-    fn update_inline(
+    pub(crate) fn update_inline(
         &self,
         generation: SearchGeneration,
         source: &GadgetId,
@@ -1634,7 +1601,7 @@ impl GadgetHost {
         &self.load_failures
     }
 
-    fn slot_links(&self) -> SlotLinks {
+    pub(crate) fn slot_links(&self) -> SlotLinks {
         SlotLinks {
             status: Arc::clone(&self.status),
             shortcut_signal: self.shortcut_signal_tx.clone(),
@@ -1647,7 +1614,7 @@ impl GadgetHost {
     }
 
     /// What carries out the effects of the gadgets' calls.
-    fn effects(&self) -> EffectHandler {
+    pub(crate) fn effects(&self) -> EffectHandler {
         EffectHandler {
             shell: Arc::clone(&self.shell),
             status: Arc::clone(&self.status),
@@ -1672,7 +1639,7 @@ impl GadgetHost {
         )
     }
 
-    fn register_all_shortcuts(&self) -> Registration {
+    pub(crate) fn register_all_shortcuts(&self) -> Registration {
         // Plan before unregistering: a missing, invalid or duplicate
         // combo is found here and costs only its own shortcut.
         let ShortcutPlan {
@@ -2342,7 +2309,7 @@ impl GadgetHost {
     /// entry's texts are its title and its keywords: each scores on its
     /// own and the best wins; when none holds every word of the query,
     /// the texts joined score once more.
-    fn search_catalogs_static(
+    pub(crate) fn search_catalogs_static(
         console: &Log,
         gadgets: &[Arc<dyn Gadget>],
         frecency: &FrecencyStore,
@@ -2635,13 +2602,13 @@ impl GadgetHost {
 /// A panic in a call of one gadget, which only a bug of the host can cause,
 /// is caught and recorded, and the quit goes on with the rest: left to
 /// unwind, it would skip the `disable()` of every gadget after it.
-fn disable_slots(slots: &[GadgetSlot]) {
+pub(crate) fn disable_slots(slots: &[GadgetSlot]) {
     disable_slots_within(slots, QUIT_TIMEOUT);
 }
 
 /// `disable_slots` with `quit_wait` as the time the calls still running get
 /// before they are cut.
-fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
+pub(crate) fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
     for slot in slots {
         slot.shutting_down.store(true, Ordering::SeqCst);
     }
@@ -2753,7 +2720,8 @@ fn quit_call(slot: &GadgetSlot, call: &str, work: impl FnOnce()) {
 /// How long a quitting app waits for the calls gadgets still run before it
 /// cuts them: the time every gadget has to tear down, however it is turned
 /// off.
-const QUIT_TIMEOUT: std::time::Duration = torchsnap_gadget_runtime::runtime::limits::TEARDOWN_LIMIT;
+pub(crate) const QUIT_TIMEOUT: std::time::Duration =
+    torchsnap_gadget_runtime::runtime::limits::TEARDOWN_LIMIT;
 
 /// The place of the slot a settings key belongs to and the change it is
 /// there. A key of no registered gadget has none.
@@ -2765,7 +2733,7 @@ fn slot_change(slots: &[GadgetSlot], key: &str) -> Option<(usize, SlotChange)> {
 
 /// Hand a settings change to the slot of the gadget its key belongs
 /// to and apply it there.
-fn deliver_setting_change(slots: &[GadgetSlot], key: &str, value: serde_json::Value) {
+pub(crate) fn deliver_setting_change(slots: &[GadgetSlot], key: &str, value: serde_json::Value) {
     if let Some((index, change)) = slot_change(slots, key) {
         slots[index].submit(change, value);
     }
@@ -2789,7 +2757,7 @@ pub(crate) enum Unresolved {
 /// a key with one of the gadget's rows. Only a view that asks for it
 /// records, only an item's action counts, and opening its settings
 /// inspects the item rather than using it.
-fn view_frecency_key(
+pub(crate) fn view_frecency_key(
     activated: &torchsnap_gadget_services::host_api::views::Activated,
     slot: Slot,
     records: bool,
@@ -2805,7 +2773,7 @@ fn view_frecency_key(
 /// `view:` belongs to the items of views, which are recorded as
 /// `view:<view>:<key>`, so a row whose key starts with it would count for
 /// the item of a view of that name.
-fn records_use(item_id: &ItemId) -> bool {
+pub(crate) fn records_use(item_id: &ItemId) -> bool {
     !torchsnap_gadget_services::host_api::frecency::is_view_item(item_id.as_str())
 }
 
@@ -2814,7 +2782,7 @@ fn records_use(item_id: &ItemId) -> bool {
 /// the command, so a use counts even when the action fails. An
 /// unresolved action ran nothing, and opening an entry's settings
 /// inspects it rather than using it, so neither is recorded.
-fn resolve_and_record_use(
+pub(crate) fn resolve_and_record_use(
     store: &EntryStore,
     frecency: &FrecencyStore,
     entry: &EntryRef,
@@ -2872,7 +2840,10 @@ impl FrecencyTarget for UsedHit<'_> {
 
 /// The rows of a `GadgetResponse`, each tagged with the gadget that
 /// answered.
-fn process_gadget_response(response: GadgetResponse, source: &GadgetId) -> Vec<SourcedEntry> {
+pub(crate) fn process_gadget_response(
+    response: GadgetResponse,
+    source: &GadgetId,
+) -> Vec<SourcedEntry> {
     response
         .results
         .unwrap_or_default()
@@ -2918,7 +2889,7 @@ fn best_prefix(slots: &[GadgetSlot], query: &str) -> Option<(usize, String, Pref
 /// Find the gadget whose prefix is the longest match for `query`, whether
 /// the prefix leads to its `search` or to one of its views. Returns `None`
 /// when no prefix matches.
-fn find_prefix_match<'a>(
+pub(crate) fn find_prefix_match<'a>(
     slots: &'a [GadgetSlot],
     query: &str,
 ) -> Option<(&'a Arc<dyn Gadget>, String)> {
@@ -2926,7 +2897,7 @@ fn find_prefix_match<'a>(
 }
 
 /// Where `query` goes.
-fn route_of(slots: &[GadgetSlot], query: &str) -> Route {
+pub(crate) fn route_of(slots: &[GadgetSlot], query: &str) -> Route {
     match best_prefix(slots, query) {
         None => Route::Plain,
         Some((owner, prefix, PrefixTarget::Search)) => Route::Search {
@@ -3000,7 +2971,7 @@ fn prefix_owners(
 
 /// The prefixes the gadget `id` claims while it runs, its search prefixes
 /// first, each with the gadget that owns it instead when this one lost it.
-fn prefix_claims(slots: &[GadgetSlot], id: &GadgetId) -> Vec<PrefixClaim> {
+pub(crate) fn prefix_claims(slots: &[GadgetSlot], id: &GadgetId) -> Vec<PrefixClaim> {
     let Some(own) = slots.iter().position(|slot| slot.gadget.id() == id) else {
         return Vec::new();
     };
@@ -3038,7 +3009,7 @@ fn prefix_claims(slots: &[GadgetSlot], id: &GadgetId) -> Vec<PrefixClaim> {
 /// Find the slot that `execute` and the settings page items dispatch to.
 /// A disabled gadget is refused here, so a call that races a disable
 /// never reaches a gadget whose runtime state is torn down.
-fn find_dispatch_target<'a>(
+pub(crate) fn find_dispatch_target<'a>(
     slots: &'a [GadgetSlot],
     source: &GadgetId,
 ) -> anyhow::Result<&'a GadgetSlot> {
@@ -3051,18 +3022,3 @@ fn find_dispatch_target<'a>(
     }
     Ok(slot)
 }
-
-// =========================================================
-// Tests
-// =========================================================
-
-#[cfg(test)]
-#[path = "tests.rs"]
-pub(crate) mod tests;
-
-// =========================================================
-// Tests: what the host asks of its services
-// =========================================================
-
-#[cfg(test)]
-mod host_services_tests;

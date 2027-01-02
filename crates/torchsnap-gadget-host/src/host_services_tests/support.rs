@@ -5,7 +5,8 @@
 //! The helpers and doubles that several modules of these tests share.
 
 use super::super::tests::{rows_of, rows_only, scored_entry};
-use crate::{GadgetHost, ProvisioningContext, SlotLinks, build_slot};
+use crate::gadget_host::{SlotLinks, build_slot};
+use crate::{GadgetHost, ProvisioningContext};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex};

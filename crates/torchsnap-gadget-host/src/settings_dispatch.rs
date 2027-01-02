@@ -107,7 +107,7 @@ fn guarded(what: &str, key: &str, work: impl FnOnce()) {
         // A key of a gadget shows the record at that gadget in the
         // console; the message names the key for the log file. A
         // `None` as key-value would read as the gadget "null".
-        match super::route_setting_key(key) {
+        match crate::gadget_host::route_setting_key(key) {
             Some((gadget, _)) => log::error!(
                 gadget = gadget.as_str(), setting:% = key, reason:% = message;
                 "Could not handle the change of `{key}`, as {what} panicked: {message}"

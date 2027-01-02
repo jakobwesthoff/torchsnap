@@ -8,7 +8,8 @@
 use super::super::tests::MockGadget;
 use super::built_gadget::{collecting_fixture, fixture_source, register_on};
 use super::support::*;
-use crate::{GadgetHost, view_frecency_key};
+use crate::GadgetHost;
+use crate::gadget_host::view_frecency_key;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use torchsnap_gadget_manifest::test_support::gid;

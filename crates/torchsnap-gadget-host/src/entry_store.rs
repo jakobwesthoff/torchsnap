@@ -34,7 +34,7 @@ use torchsnap_ui_kit::{Actions, Slot};
 
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 
-use crate::Unresolved;
+use crate::gadget_host::Unresolved;
 use torchsnap_gadget_services::host_api::commands::types::{Hits, ResultSource};
 use torchsnap_gadget_services::host_api::search_order::SearchGeneration;
 
