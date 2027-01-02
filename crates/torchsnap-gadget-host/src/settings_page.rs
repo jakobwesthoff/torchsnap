@@ -41,3 +41,7 @@ impl GadgetHost {
             .settings_action(item, stamp)
     }
 }
+
+#[cfg(test)]
+#[path = "settings_page_tests.rs"]
+mod tests;

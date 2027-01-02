@@ -214,3 +214,7 @@ pub(crate) fn view_frecency_key(
     let key = activated.item_key.as_ref()?;
     Some(ItemId::new(format!("view:{}:{key}", activated.view)))
 }
+
+#[cfg(test)]
+#[path = "views_tests.rs"]
+mod tests;

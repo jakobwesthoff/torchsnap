@@ -44,7 +44,3 @@ mod page_error_texts;
 mod built_gadget_tests;
 #[cfg(test)]
 mod test_support;
-
-// What the host asks of its services.
-#[cfg(test)]
-mod host_services_tests;

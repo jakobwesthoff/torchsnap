@@ -263,3 +263,180 @@ fn switching_a_crashed_gadget_on_clears_the_note_and_starts_it_again() {
     assert_eq!(f.enables(), 1);
     assert!(f.status.crashes().is_empty());
 }
+
+mod through_a_host {
+    use crate::test_support::host_fixture::registered_from;
+    use crate::test_support::host_fixture::*;
+    use std::sync::Arc;
+    use torchsnap_gadget_manifest::test_support::gid;
+    use torchsnap_gadget_services::gadget_source::source::DirectorySource;
+    use torchsnap_gadget_services::host_api::clipboard::{
+        ClipContent, ClipboardChange, ContentOrigin,
+    };
+
+    #[test]
+    fn a_registered_gadget_that_crashes_is_off_noted_by_the_host_and_keeps_its_switch() {
+        let mut fixture = fixture();
+        let probe = register_crasher(&mut fixture);
+        fixture
+            .store
+            .set("enabled.crasher", serde_json::json!(true));
+
+        probe.use_up_restarts();
+        assert!(probe.crash("wasm trap: unreachable"));
+
+        assert_eq!(
+            fixture
+                .host
+                .status
+                .crashes()
+                .get("crasher")
+                .map(String::as_str),
+            Some("wasm trap: unreachable")
+        );
+        assert!(!fixture.host.slots.iter().any(|slot| slot.is_active()));
+        assert_eq!(
+            fixture.store.get("enabled.crasher"),
+            Some(serde_json::json!(true))
+        );
+        assert!(fixture.host.status.enable_failures().is_empty());
+    }
+
+    #[test]
+    fn a_crashed_gadget_is_started_again_by_the_host() {
+        let mut fixture = fixture();
+        let probe = register_crasher(&mut fixture);
+        fixture
+            .store
+            .set("enabled.crasher", serde_json::json!(true));
+        let _host = started(fixture);
+        let wait = std::time::Duration::from_secs(10);
+        probe
+            .enabled
+            .recv_timeout(wait)
+            .expect("the launch starts it");
+
+        assert!(!probe.crash("wasm trap: unreachable"));
+
+        probe.enabled.recv_timeout(wait).expect("it starts again");
+    }
+
+    #[test]
+    fn a_gadget_that_crashed_is_started_again_when_the_host_starts_again() {
+        let mut first = fixture();
+        let crashed = register_crasher(&mut first);
+        first.store.set("enabled.crasher", serde_json::json!(true));
+        crashed.use_up_restarts();
+        assert!(crashed.crash("wasm trap: unreachable"));
+
+        // The next run reads the settings file, saved as any later change
+        // would save it.
+        let Fixture {
+            dir, host, store, ..
+        } = first;
+        store.save().expect("the settings file can be written");
+        drop((host, store));
+        let mut second = fixture_in(dir);
+        let again = register_crasher(&mut second);
+        let _host = started(second);
+
+        again
+            .enabled
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the launch starts it again");
+        again.use_up_restarts();
+        assert!(
+            again.crash("wasm trap: unreachable"),
+            "four crashes turn it off in this run too"
+        );
+    }
+
+    #[test]
+    fn a_retry_after_the_fourth_crash_starts_the_gadget_and_counts_from_zero() {
+        let mut fixture = fixture();
+        let probe = register_crasher(&mut fixture);
+        fixture
+            .store
+            .set("enabled.crasher", serde_json::json!(true));
+        probe.use_up_restarts();
+        assert!(probe.crash("wasm trap: unreachable"));
+
+        fixture
+            .host
+            .retry_enable(&gid("crasher"))
+            .expect("the switch is still on");
+
+        assert_eq!(probe.enables(), 1);
+        assert!(fixture.host.status.crashes().is_empty());
+        for _ in 0..3 {
+            assert!(
+                !probe.crash("wasm trap: unreachable"),
+                "it is started again"
+            );
+        }
+        assert!(probe.crash("wasm trap: unreachable"));
+    }
+
+    // ---- a gadget that hears of copies ----------------------
+
+    /// The committed fixture that reports what it hears of the clipboard.
+    const CLIPBOARD_FIXTURE: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../torchsnap-gadget-runtime/tests/fixtures/clipboard-watch-gadget"
+    );
+
+    /// Ends a test that hangs; never reached otherwise.
+    const HANGING: std::time::Duration = std::time::Duration::from_secs(10);
+
+    #[test]
+    fn a_crashed_gadget_that_was_started_again_hears_the_next_copy() {
+        let source = DirectorySource::open(CLIPBOARD_FIXTURE).expect("the fixture opens");
+        let (mut fixture, _collector) = registered_from(Arc::new(source));
+        // Wires the sink that takes what the gadget reports.
+        fixture.host.initialize();
+        let services = Arc::clone(&fixture.services);
+        let host = TestHost {
+            host: Arc::new(fixture.host),
+            dir: fixture.dir,
+        };
+        host.start_gadgets();
+        assert!(services.wait_until_watching(true, HANGING));
+
+        let copy = |text: &str| {
+            services.copy(ClipboardChange {
+                contents: vec![ClipContent::Text(text.to_owned())],
+                origin: ContentOrigin::default(),
+            });
+        };
+        let id = gid("clipboard-watch-gadget");
+        let mut statuses = host.status.subscribe();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .expect("a runtime");
+
+        host.settings_action(&id, "trap", None)
+            .expect("the action runs");
+        copy("fatal");
+        // The gadget reports each copy it takes. Until it was started again,
+        // nobody subscribes, so the copy is made until one is heard of.
+        let give_up = std::time::Instant::now() + HANGING;
+        loop {
+            copy("after");
+            let heard = runtime.block_on(async {
+                let reported = statuses.wait_for(|statuses| {
+                    statuses
+                        .get(&id)
+                        .is_some_and(|status| status.problem.as_deref() == Some("Text=after;"))
+                });
+                tokio::time::timeout(std::time::Duration::from_millis(50), reported)
+                    .await
+                    .is_ok()
+            });
+            if heard {
+                break;
+            }
+            assert!(std::time::Instant::now() < give_up, "no copy was heard of");
+        }
+    }
+}

@@ -432,7 +432,7 @@ fn two_gadgets_get_separate_database_directories() {
 #[test]
 fn the_migrations_of_a_gadget_get_five_minutes() {
     assert_eq!(
-        super::super::MIGRATION_TIMEOUT,
+        crate::MIGRATION_TIMEOUT,
         std::time::Duration::from_secs(300)
     );
 }

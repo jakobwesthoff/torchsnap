@@ -2,9 +2,24 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::Route;
 use crate::search::run::process_gadget_response;
+use crate::test_support::host_fixture::*;
+use crate::test_support::mock_gadget::MockGadget;
 use crate::test_support::mock_gadget::{rows_only, scored_entry};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, LazyLock, Mutex};
+use torchsnap_base::console::Collector;
+use torchsnap_gadget_manifest::test_support::entry as address;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_manifest::{GadgetId, ItemId};
+use torchsnap_gadget_services::host_api::commands::types::{
+    ActionOutcome, CatalogEntry, GadgetResponse, InlineAnswer, SearchMessage,
+};
+use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
+use torchsnap_gadget_services::host_api::sinks::ResultSink;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_ui_kit::Actions;
 
 // =======================================================
 // process_gadget_response() tests
@@ -32,4 +47,573 @@ fn source_id_propagated_to_entries() {
     let response = rows_only(vec![scored_entry("x", 1)]);
     let entries = process_gadget_response(response, &gid("my-gadget"));
     assert_eq!(entries[0].source, "my-gadget");
+}
+
+/// A host with one running gadget `notes` that answers every search with
+/// a row, and the gadget.
+fn host_with_a_notes_gadget(gadget: MockGadget) -> (Fixture, Arc<MockGadget>) {
+    let mut fixture = fixture();
+    let gadget = Arc::new(gadget.with_search_response(rows_only(vec![scored_entry("row", 100)])));
+    fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+    fixture.host.initialize();
+    fixture.host.slots[0].running.store(true, Ordering::SeqCst);
+    (fixture, gadget)
+}
+
+// =========================================================
+// A gadget that panics while it is searched
+// =========================================================
+
+/// A started host over `gadgets`, all running, with the collector its
+/// console writes to.
+fn running_host(gadgets: Vec<MockGadget>) -> (Fixture, Collector) {
+    let mut fixture = fixture();
+    let collector = Collector::new(true);
+    fixture.host.set_console(collector.log());
+    for gadget in gadgets {
+        fixture.add_gadget(Arc::new(gadget));
+    }
+    fixture.host.initialize();
+    for slot in &fixture.host.slots {
+        slot.running.store(true, Ordering::SeqCst);
+    }
+    (fixture, collector)
+}
+
+/// The gadget and message of every error record about a search.
+fn search_errors(collector: &Collector) -> Vec<(Option<String>, String)> {
+    collector
+        .records()
+        .into_iter()
+        .filter(|record| {
+            record.target == "gadget.search"
+                && record.level == torchsnap_base::console::Level::Error
+        })
+        .map(|record| {
+            (
+                record.gadget.as_deref().map(str::to_owned),
+                record.message.to_string(),
+            )
+        })
+        .collect()
+}
+
+fn panic_record(gadget: &str, call: &str) -> (Option<String>, String) {
+    (
+        Some(gadget.to_owned()),
+        format!("Torchsnap panicked in a call of the gadget, {call}(): gadget bug in {call}"),
+    )
+}
+
+fn answering(id: &str) -> MockGadget {
+    MockGadget::new(id).with_search_response(rows_only(vec![scored_entry(id, 100)]))
+}
+
+#[test]
+fn a_panic_behind_a_prefix_ends_the_search_without_rows() {
+    let (fixture, collector) = running_host(vec![
+        answering("broken")
+            .with_prefixes(&["b "])
+            .panicking_from_search(1),
+    ]);
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("b milk", sink));
+
+    assert_eq!(titles(&received), ["results ", "done"]);
+    assert_eq!(
+        search_errors(&collector),
+        [panic_record("broken", "search")]
+    );
+}
+
+#[test]
+fn a_panic_of_one_gadget_keeps_the_rows_of_the_others() {
+    let (fixture, collector) = running_host(vec![
+        answering("broken")
+            .with_inline_permission()
+            .panicking_from_search(1),
+        answering("sound"),
+    ]);
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    assert_eq!(titles(&received), ["results ", "results sound", "done"]);
+    assert!(messages_of(&received).contains(&"inline none".to_owned()));
+    assert_eq!(
+        search_errors(&collector),
+        [panic_record("broken", "search")]
+    );
+}
+
+#[test]
+fn a_panic_in_entries_keeps_the_catalog_of_the_others() {
+    let catalog_entry = |title: &str| CatalogEntry {
+        id: ItemId::new(title),
+        title: title.to_owned(),
+        subtitle: None,
+        icon: None,
+        keywords: vec![],
+        actions: Actions::new(),
+    };
+    let (fixture, collector) = running_host(vec![
+        MockGadget::new("broken").panicking_in_entries(),
+        MockGadget::new("sound").with_catalog_entries(vec![catalog_entry("milk")]),
+    ]);
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    assert_eq!(titles(&received), ["results milk", "done"]);
+    assert_eq!(
+        search_errors(&collector),
+        [panic_record("broken", "entries")]
+    );
+}
+
+#[test]
+fn a_panic_in_a_refresh_leaves_the_shown_rows() {
+    let (fixture, collector) = running_host(vec![answering("broken").panicking_from_search(2)]);
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    torchsnap_base::runtime::block_on(fixture.host.refresh_run(&gadget_rows("broken")));
+
+    assert_eq!(titles(&received), ["results ", "results broken", "done"]);
+    assert_eq!(
+        search_errors(&collector),
+        [panic_record("broken", "search")]
+    );
+}
+
+// =========================================================
+// What a search answer without rows means
+// =========================================================
+
+/// The messages a search sends to the launcher when the one gadget
+/// answers `response`.
+fn messages_for_answer(response: GadgetResponse) -> Vec<String> {
+    let mut fixture = fixture();
+    fixture.add_gadget(
+        Arc::new(MockGadget::new("answerer").with_search_response(response)) as Arc<dyn Gadget>,
+    );
+    fixture.host.initialize();
+    let host = Arc::new(fixture.host);
+    host.refresh.bind(Arc::downgrade(&host));
+    host.slots[0].running.store(true, Ordering::SeqCst);
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(host.search("anything", sink));
+    titles(&received)
+}
+
+#[test]
+fn a_gadget_with_no_rows_tree_sends_no_batch() {
+    let messages = messages_for_answer(GadgetResponse {
+        inline: None,
+        results: None,
+    });
+    assert_eq!(messages, ["results ", "done"], "the catalog batch and done");
+}
+
+#[test]
+fn a_gadget_with_an_empty_rows_tree_sends_the_batch_that_evicts() {
+    let messages = messages_for_answer(rows_only(vec![]));
+    assert_eq!(messages, ["results ", "results ", "done"]);
+}
+
+#[test]
+fn a_gadget_with_rows_next_to_an_inline_answer_sends_its_rows() {
+    let messages = messages_for_answer(GadgetResponse {
+        inline: None,
+        results: Some(vec![entry_of("a")]),
+    });
+    assert_eq!(messages, ["results ", "results a", "done"]);
+}
+
+// =========================================================
+// The order of a gadget's search calls
+// =========================================================
+
+/// A gadget that claims `o:` and writes down the order of every search
+/// call it gets.
+struct OrderRecorder {
+    orders: Mutex<Vec<torchsnap_gadget_services::host_api::search_order::SearchOrder>>,
+}
+
+impl Gadget for OrderRecorder {
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("recorder"));
+        &ID
+    }
+
+    fn search_prefixes(&self) -> Arc<[String]> {
+        Arc::from(["o:".to_owned()])
+    }
+
+    fn search(
+        &self,
+        _query: &str,
+        _matched_prefix: Option<&str>,
+        order: torchsnap_gadget_services::host_api::search_order::SearchOrder,
+    ) -> Option<GadgetResponse> {
+        self.orders.lock().expect("not poisoned").push(order);
+        Some(rows_only(Vec::new()))
+    }
+
+    fn execute(&self, _command: &str, _stamp: Option<UserStamp>) -> anyhow::Result<ActionOutcome> {
+        Ok(ActionOutcome::none())
+    }
+}
+
+#[test]
+fn every_search_call_of_the_host_comes_later_in_its_order_than_the_one_before() {
+    let recorder = Arc::new(OrderRecorder {
+        orders: Mutex::default(),
+    });
+    let mut fixture = fixture();
+    fixture.add_gadget(Arc::clone(&recorder) as Arc<dyn Gadget>);
+    fixture.host.initialize();
+    let host = Arc::new(fixture.host);
+    host.refresh.bind(Arc::downgrade(&host));
+    host.slots[0].running.store(true, Ordering::SeqCst);
+
+    let _ = search_messages(&host, "plain");
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("recorder")));
+    let _ = search_messages(&host, "o:prefixed");
+    torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("recorder")));
+
+    let keys: Vec<_> = recorder
+        .orders
+        .lock()
+        .expect("not poisoned")
+        .iter()
+        .copied()
+        .collect();
+    assert_eq!(keys.len(), 4, "{keys:?}");
+    assert!(keys.windows(2).all(|pair| pair[0] < pair[1]), "{keys:?}");
+    assert_eq!(
+        keys[0].generation, keys[1].generation,
+        "a refresh belongs to its search"
+    );
+    assert_eq!(
+        keys[2].generation, keys[3].generation,
+        "a refresh belongs to its search"
+    );
+}
+
+// =========================================================
+// Who a search asks
+// =========================================================
+
+#[test]
+fn an_inline_answer_for_a_search_that_is_over_still_reports_a_closed_sink() {
+    let fixture = fixture();
+    let generation = fixture.host.entry_store.begin_search();
+    let closed: Arc<dyn ResultSink> = Arc::new(
+        |_message: SearchMessage| -> Result<(), torchsnap_gadget_services::host_api::sinks::SinkClosed> {
+            Err(torchsnap_gadget_services::host_api::sinks::SinkClosed)
+        },
+    );
+    let open: Arc<dyn ResultSink> = Arc::new(
+        |_message: SearchMessage| -> Result<(), torchsnap_gadget_services::host_api::sinks::SinkClosed> { Ok(()) },
+    );
+    let refused = |reason: &str| Some(InlineAnswer::Refused(reason.into()));
+
+    assert!(
+        fixture
+            .host
+            .update_inline(generation, &gid("a"), refused("too wide"), false, &*closed),
+        "the note for the refusal met the closed sink"
+    );
+    assert!(
+        !fixture
+            .host
+            .update_inline(generation, &gid("b"), refused("too wide"), false, &*open),
+        "an open sink stays open"
+    );
+}
+
+#[test]
+fn a_query_routed_to_a_view_calls_no_search() {
+    let mut fixture = fixture();
+    let gadget = Arc::new(
+        MockGadget::new("notes")
+            .with_prefixes(&["vs "])
+            .with_views(&[("list", Some("v "))])
+            .with_search_response(rows_only(vec![scored_entry("row", 100)])),
+    );
+    fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+    fixture.host.initialize();
+    fixture.host.slots[0].running.store(true, Ordering::SeqCst);
+
+    assert_eq!(
+        fixture.host.route("v milk"),
+        Route::View {
+            gadget: gid("notes"),
+            view: "list".into(),
+            prefix: "v ".into(),
+        }
+    );
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("v milk", Arc::clone(&sink)));
+    assert_eq!(gadget.searches(), 0);
+    assert_eq!(titles(&received), ["done"]);
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("vs milk", sink));
+    assert_eq!(gadget.searches(), 1);
+    assert_eq!(titles(&received), ["results row", "done"]);
+}
+
+#[test]
+fn the_root_search_asks_a_gadget_that_says_nothing_about_it() {
+    let (fixture, gadget) =
+        host_with_a_notes_gadget(MockGadget::new("notes").with_prefixes(&["n "]));
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    assert_eq!(gadget.searches(), 1);
+    assert_eq!(titles(&received), ["results ", "results row", "done"]);
+}
+
+#[test]
+fn the_root_search_leaves_a_gadget_whose_manifest_says_root_false() {
+    let (fixture, gadget) = host_with_a_notes_gadget(
+        MockGadget::new("notes")
+            .with_prefixes(&["n "])
+            .leaving_the_root_search(),
+    );
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    assert_eq!(
+        gadget.searches(),
+        0,
+        "no call for a keystroke without a prefix"
+    );
+    assert_eq!(titles(&received), ["results ", "done"]);
+}
+
+#[test]
+fn a_prefix_still_reaches_a_gadget_that_left_the_root_search() {
+    let (fixture, gadget) = host_with_a_notes_gadget(
+        MockGadget::new("notes")
+            .with_prefixes(&["n "])
+            .leaving_the_root_search(),
+    );
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("n milk", sink));
+
+    assert_eq!(gadget.searches(), 1);
+    assert_eq!(titles(&received), ["results row", "done"]);
+}
+
+#[test]
+fn behind_a_prefix_rows_of_equal_score_keep_the_gadgets_order_with_their_frecency_bonus() {
+    let mut fixture = fixture();
+    let gadget = Arc::new(
+        MockGadget::new("notes")
+            .with_prefixes(&["n "])
+            .with_search_response(rows_only(vec![
+                scored_entry("zeta", 0),
+                scored_entry("alpha", 0),
+                scored_entry("yak", 0),
+                scored_entry("beta", 0),
+            ])),
+    );
+    fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+    fixture.host.initialize();
+    fixture.host.slots[0].running.store(true, Ordering::SeqCst);
+    // One use each, moments ago, gives both the same bonus.
+    fixture.host.frecency.record(&address("notes", "yak"));
+    fixture.host.frecency.record(&address("notes", "beta"));
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("n milk", sink));
+
+    assert_eq!(titles(&received), ["results yak,beta,zeta,alpha", "done"]);
+}
+
+#[test]
+fn a_gadget_that_left_the_root_search_does_not_hold_back_the_others() {
+    let mut fixture = fixture();
+    let quiet = Arc::new(
+        MockGadget::new("quiet")
+            .with_inline_permission()
+            .leaving_the_root_search()
+            .with_search_response(rows_only(vec![scored_entry("quiet", 100)])),
+    );
+    let loud = Arc::new(
+        MockGadget::new("loud").with_search_response(rows_only(vec![scored_entry("loud", 100)])),
+    );
+    fixture.add_gadget(Arc::clone(&quiet) as Arc<dyn Gadget>);
+    fixture.add_gadget(Arc::clone(&loud) as Arc<dyn Gadget>);
+    fixture.host.initialize();
+    for slot in &fixture.host.slots {
+        slot.running.store(true, Ordering::SeqCst);
+    }
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    assert_eq!(quiet.searches(), 0);
+    assert_eq!(loud.searches(), 1);
+    assert!(titles(&received).contains(&"results loud".to_owned()));
+    assert!(
+        titles(&received).contains(&"done".to_owned()),
+        "the search ends although the left-out gadget may offer an inline view"
+    );
+}
+
+mod records {
+    use crate::test_support::host_fixture::*;
+    use crate::test_support::mock_gadget::{MockGadget, rows_only, scored_entry};
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+    use torchsnap_base::console::{Collector, Level};
+    use torchsnap_gadget_manifest::test_support::entry as address;
+    use torchsnap_gadget_manifest::test_support::gid;
+    use torchsnap_gadget_services::host_api::commands::types::ScoredEntry;
+    use torchsnap_ui_kit::{Actions, Slot};
+
+    /// A started host over `gadgets`, all running, with the collector its
+    /// console writes to.
+    fn host_of(gadgets: Vec<MockGadget>) -> (Fixture, Collector) {
+        let mut fixture = fixture();
+        let collector = Collector::new(true);
+        fixture.host.set_console(collector.log());
+        for gadget in gadgets {
+            fixture.add_gadget(Arc::new(gadget));
+        }
+        fixture.host.initialize();
+        for slot in &fixture.host.slots {
+            slot.running.store(true, Ordering::SeqCst);
+        }
+        (fixture, collector)
+    }
+
+    fn runnable(id: &str) -> ScoredEntry {
+        let mut row = scored_entry(id, 100);
+        row.actions = Actions::new().primary("Run", "run".to_owned());
+        row
+    }
+
+    fn answering(id: &str, row: ScoredEntry) -> MockGadget {
+        MockGadget::new(id).with_search_response(rows_only(vec![row]))
+    }
+
+    /// The level, message and fields of a record.
+    type Found = (Level, String, Vec<(String, String)>);
+
+    /// Every record of `target` that starts with `start`.
+    fn records(collector: &Collector, target: &str, start: &str) -> Vec<Found> {
+        collector
+            .records()
+            .iter()
+            .filter(|record| record.target == target && record.message.starts_with(start))
+            .map(|record| {
+                let fields = record
+                    .fields
+                    .iter()
+                    .map(|(key, value)| (key.to_string(), value.to_string()))
+                    .collect();
+                (record.level, record.message.to_string(), fields)
+            })
+            .collect()
+    }
+
+    fn fields(of: &[(&str, &str)]) -> Vec<(String, String)> {
+        of.iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn a_search_writes_the_typed_text_and_what_it_found() {
+        let (fixture, collector) = host_of(vec![
+            answering("a", runnable("a")),
+            answering("b", runnable("b")),
+        ]);
+
+        let (sink, _received, _arrived) = collecting_sink();
+        torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+        assert_eq!(
+            records(&collector, "host.search", ""),
+            [(
+                Level::Debug,
+                "Searched 2 gadgets".to_owned(),
+                fields(&[("query", "milk"), ("gadgets", "2"), ("rows", "2")])
+            )]
+        );
+    }
+
+    #[test]
+    fn a_search_behind_a_prefix_names_the_prefix_and_cuts_a_url() {
+        let (fixture, collector) = host_of(vec![
+            answering("a", runnable("a")).with_prefixes(&["b "]),
+            answering("other", runnable("other")),
+        ]);
+
+        let (sink, _received, _arrived) = collecting_sink();
+        torchsnap_base::runtime::block_on(fixture.host.search("b https://a.test/?key=1", sink));
+
+        assert_eq!(
+            records(&collector, "host.search", ""),
+            [(
+                Level::Debug,
+                "Searched 1 gadget".to_owned(),
+                fields(&[
+                    ("query", "\"b https://a.test/\""),
+                    ("prefix", "\"b \""),
+                    ("gadgets", "1"),
+                    ("rows", "1")
+                ])
+            )]
+        );
+    }
+
+    #[test]
+    fn an_empty_search_writes_no_record() {
+        let (fixture, collector) = host_of(vec![answering("a", runnable("a"))]);
+
+        let (sink, _received, _arrived) = collecting_sink();
+        torchsnap_base::runtime::block_on(fixture.host.search("", sink));
+
+        assert!(records(&collector, "host.search", "").is_empty());
+    }
+
+    #[test]
+    fn running_an_entry_names_its_title_without_the_query_of_a_url() {
+        let (fixture, collector) =
+            host_of(vec![answering("a", runnable("https://a.test/p?key=1"))]);
+        let (sink, _received, _arrived) = collecting_sink();
+        torchsnap_base::runtime::block_on(fixture.host.search("a", sink));
+
+        fixture
+            .host
+            .execute(&address("a", "https://a.test/p?key=1"), Slot::Primary, None)
+            .expect("runs");
+
+        assert_eq!(
+            records(&collector, "gadget.execute", "Ran "),
+            [(
+                Level::Debug,
+                "Ran the entry https://a.test/p".to_owned(),
+                fields(&[("entry", "https://a.test/p"), ("slot", "Primary")])
+            )]
+        );
+        assert_eq!(
+            collector
+                .records()
+                .iter()
+                .find(|record| record.message.starts_with("Ran "))
+                .and_then(|record| record.gadget.as_deref()),
+            Some(gid("a").as_str())
+        );
+    }
 }

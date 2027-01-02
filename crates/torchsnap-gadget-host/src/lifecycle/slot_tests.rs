@@ -601,3 +601,37 @@ fn a_failed_start_is_recorded_and_signals_the_reactor() {
     assert_eq!(f.status.enable_failures().len(), 1);
     assert_eq!(f.take_shortcut_signals(), 1);
 }
+
+mod through_a_host {
+    use crate::test_support::host_fixture::*;
+    use torchsnap_gadget_manifest::test_support::gid;
+
+    // =========================================================
+    // Crashes and starts of registered gadgets
+    // =========================================================
+
+    #[test]
+    fn every_gadget_gets_a_handle_for_the_hosts_notes_about_it() {
+        let mut fixture = fixture();
+        let probe = register_crasher(&mut fixture);
+        let notes = probe
+            .notes
+            .lock()
+            .expect("not poisoned")
+            .clone()
+            .expect("the host handed the gadget its notes");
+
+        notes.set(
+            torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall,
+            "Its calls are slow",
+        );
+        let shown: Vec<String> = torchsnap_gadget_services::host_api::gadget_status::notes_of(
+            &fixture.host.status,
+            &gid("crasher"),
+        )
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+        assert_eq!(shown, ["Its calls are slow"]);
+    }
+}

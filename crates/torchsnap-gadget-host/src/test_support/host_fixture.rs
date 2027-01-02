@@ -842,3 +842,38 @@ pub(crate) fn register_on(fixture: &mut Fixture, source: Arc<dyn GadgetSource + 
         )
         .expect("the gadget registers");
 }
+
+/// Runs `start` of a host over `fixture` the way the app does and
+/// returns the host.
+pub(crate) fn started(mut fixture: Fixture) -> TestHost {
+    fixture.host.initialize();
+    let host = Arc::new(fixture.host);
+    host.start_gadgets();
+    TestHost {
+        host,
+        dir: fixture.dir,
+    }
+}
+
+// =========================================================
+// User stamps
+// =========================================================
+
+pub(crate) fn stamp_of(
+    value: u64,
+    age: std::time::Duration,
+) -> torchsnap_gadget_services::host_api::user_stamp::UserStamp {
+    torchsnap_gadget_services::host_api::user_stamp::UserStamp {
+        value,
+        user_event_at: std::time::Instant::now()
+            .checked_sub(age)
+            .expect("the clock has run for longer than the age"),
+    }
+}
+
+pub(crate) fn start(fixture: &mut Fixture) {
+    fixture.host.initialize();
+    for slot in &fixture.host.slots {
+        slot.start();
+    }
+}

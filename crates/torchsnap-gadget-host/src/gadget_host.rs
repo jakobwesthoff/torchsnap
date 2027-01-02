@@ -380,3 +380,7 @@ impl GadgetHost {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "gadget_host_tests.rs"]
+mod tests;
