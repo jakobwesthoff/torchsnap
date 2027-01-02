@@ -41,7 +41,6 @@ pub(crate) use keys::DETAIL_OVERFLOW;
 pub use keys::bindings;
 pub use lifecycle::init;
 pub use view::Launcher;
-use view::{confirmation_footer, elided_host, reveal_in_finder};
 
 // =========================================================
 // Geometry

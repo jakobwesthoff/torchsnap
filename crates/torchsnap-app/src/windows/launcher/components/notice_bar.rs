@@ -18,7 +18,8 @@ use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::windows::launcher::components::LauncherNotice;
 use crate::windows::launcher::keys::CONTENT_FOCUS;
-use crate::windows::launcher::{Launcher, lifecycle, reveal_in_finder};
+use crate::windows::launcher::view::reveal_in_finder;
+use crate::windows::launcher::{Launcher, lifecycle};
 
 /// The most rows the notices take. Every row costs the results 40 points,
 /// and the number of gadgets has no bound.

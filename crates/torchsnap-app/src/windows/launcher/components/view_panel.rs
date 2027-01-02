@@ -31,9 +31,8 @@ use crate::views::owner::{self, IconPictures, Selection, ViewOwner};
 use crate::windows::launcher::components::LauncherFooter;
 use crate::windows::launcher::gadget_view::handler::LauncherHandler;
 use crate::windows::launcher::keys::{Cancel, ScrollDetail};
-use crate::windows::launcher::{
-    FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, slots,
-};
+use crate::windows::launcher::view::{confirmation_footer, elided_host};
+use crate::windows::launcher::{FooterLevel, FooterLine, Launcher, slots};
 
 /// What the card shows while a view is open: the view as tall as its
 /// content, at most the height the card leaves besides the search row and
