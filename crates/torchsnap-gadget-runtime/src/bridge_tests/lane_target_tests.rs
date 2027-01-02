@@ -458,6 +458,60 @@ fn a_late_answer_records_what_a_dropped_message_said() {
     );
 }
 
+/// The message and the field `name` of the one record of `target`.
+fn message_and_field(rig: &TargetRig, target: &str, name: &str) -> (String, String) {
+    let record = record_saying(&rig.collector, target, "");
+    let field = record
+        .fields
+        .iter()
+        .find_map(|(key, value)| match value {
+            torchsnap_base::console::Value::Text(text) if key == name => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the record has the text field {name}"));
+    (record.message.clone(), field)
+}
+
+#[test]
+fn a_late_failure_is_recorded_without_the_secrets_of_a_url_in_its_reason() {
+    let rig = target_rig("minimal-gadget", true);
+
+    rig.target.settle_late(
+        &[act("go")],
+        None,
+        Err("No answer from https://host.test/a?key=s3cret".into()),
+        std::time::Duration::from_secs(5),
+    );
+
+    assert_eq!(
+        message_and_field(&rig, "gadget.lane", "reason"),
+        (
+            "Could not finish an action after 5.0 s, when its caller had stopped waiting: \
+             No answer from https://host.test/a"
+                .to_owned(),
+            "No answer from https://host.test/a".to_owned()
+        )
+    );
+}
+
+#[test]
+fn a_background_failure_is_recorded_without_the_secrets_of_a_url_in_its_reason() {
+    let rig = target_rig("minimal-gadget", true);
+
+    rig.target.settle(
+        &[setting_event()],
+        None,
+        &Err("No answer from https://host.test/a?key=s3cret".into()),
+    );
+
+    let (message, error) = message_and_field(&rig, "gadget.lane", "error");
+    assert!(
+        message.ends_with(": No answer from https://host.test/a"),
+        "{message}"
+    );
+    assert_eq!(error, "No answer from https://host.test/a");
+}
+
 #[test]
 fn a_late_answer_with_nothing_to_apply_hands_nothing_on() {
     use crate::bindings::torchsnap::gadget::ui_types::Effect as Wit;

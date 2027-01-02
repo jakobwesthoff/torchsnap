@@ -7,6 +7,7 @@
 use super::super::*;
 use super::support::*;
 use crate::runtime::lane::{Event, Queued};
+use torchsnap_base::console::ToValue as _;
 use torchsnap_base::console::testing::collecting_console;
 use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 
@@ -351,4 +352,57 @@ fn the_first_update_of_a_gadget_that_asks_for_nothing_is_on_trace() {
         ]
     );
     Gadget::disable(&bridge);
+}
+
+/// The query-only gadget names the action and the statistics it does not
+/// know in the reason it gives, so a URL in either comes back in it.
+#[test]
+fn the_reason_a_gadget_gives_for_a_failure_is_recorded_without_the_secrets_of_a_url() {
+    const ASKED: &str = "https://user:pw@host.test/a?key=s3cret";
+    let (bridge, collector) = collecting_bridge("query-only-gadget");
+    let instance = bridge.current_instance().expect("enabled");
+
+    instance
+        .update(&[act(ASKED)])
+        .expect("the call does not trap")
+        .expect_err("the gadget knows no such action");
+    instance
+        .stats(ASKED)
+        .expect("the call does not trap")
+        .expect_err("the gadget has no such statistics");
+
+    for (target, reason) in [
+        ("gadget.update", "unknown command https://host.test/a"),
+        ("gadget.stats", "no stats for https://host.test/a"),
+    ] {
+        let record = record_saying(&collector, target, "Could not");
+        assert!(
+            record.message.ends_with(&format!(": {reason}")),
+            "{}",
+            record.message
+        );
+        let field = ("reason".to_owned(), reason.to_value());
+        assert!(record.fields.contains(&field), "{:?}", record.fields);
+    }
+}
+
+/// The trap of the action poisons the store, so the search fails.
+#[test]
+fn a_failed_search_records_the_typed_text_without_the_secrets_of_a_url() {
+    use torchsnap_gadget_services::host_api::search_order::SearchOrder;
+    let (bridge, collector) = collecting_bridge("trapping-calls-gadget");
+    let instance = bridge.current_instance().expect("enabled");
+    instance.update(&[act("trap")]).expect_err("the call traps");
+
+    instance
+        .search(
+            "open https://host.test/a?key=s3cret",
+            None,
+            SearchOrder::of_a_first_search(),
+        )
+        .expect_err("the poisoned store cannot answer");
+
+    let record = record_saying(&collector, "gadget.search", "Could not answer");
+    let typed = ("query".to_owned(), "open https://host.test/a".to_value());
+    assert!(record.fields.contains(&typed), "{:?}", record.fields);
 }

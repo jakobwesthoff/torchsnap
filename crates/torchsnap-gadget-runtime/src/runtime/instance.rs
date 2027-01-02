@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use wasmtime::Store;
 
 use crate::published_catalog::PublishedCatalog;
-use torchsnap_base::console::{Level, Log, Operation};
+use torchsnap_base::console::{Level, Log, Operation, urls_without_secrets};
 use torchsnap_gadget_services::host_api::gadget_contract::GadgetMessage;
 
 use super::epoch::{AbortSignal, CallTiming, RunningCall};
@@ -808,7 +808,10 @@ impl WasmGadgetInstance {
                 }
                 op.finish_at(level, format_args!("{done} {what}"));
             }
-            Ok(Err(message)) => op.fail(format_args!("Could not {attempted} {what}"), message),
+            Ok(Err(message)) => op.fail(
+                format_args!("Could not {attempted} {what}"),
+                &urls_without_secrets(message),
+            ),
             Err(error) => op.fail(format_args!("Could not {attempted} {what}"), error),
         }
         Traced { result, op: id }
@@ -873,7 +876,10 @@ impl WasmGadgetInstance {
         match &result {
             Ok(Ok(_)) => op.finish_at(Level::Debug, format!("Read the statistics \"{item}\"")),
             Ok(Err(message)) => {
-                op.fail(format!("Could not read the statistics \"{item}\""), message)
+                op.fail(
+                    format!("Could not read the statistics \"{item}\""),
+                    &urls_without_secrets(message),
+                );
             }
             Err(error) => op.fail(format!("Could not read the statistics \"{item}\""), error),
         }
@@ -1147,7 +1153,10 @@ impl WasmGadgetInstance {
         let view = ViewNamed(view);
         match result {
             Ok(Ok(_)) => op.finish_at(Level::Debug, format_args!("{done} {view}")),
-            Ok(Err(message)) => op.fail(format_args!("Could not {attempted} {view}"), message),
+            Ok(Err(message)) => op.fail(
+                format_args!("Could not {attempted} {view}"),
+                &urls_without_secrets(message),
+            ),
             Err(error) => op.fail(format_args!("Could not {attempted} {view}"), error),
         }
     }
@@ -1174,7 +1183,10 @@ impl WasmGadgetInstance {
         drop(call);
         match &result {
             Ok(()) => op.finish("Enabled the gadget"),
-            Err(error) => op.fail("Could not enable the gadget", error),
+            Err(error) => op.fail(
+                "Could not enable the gadget",
+                &urls_without_secrets(&format!("{error:#}")),
+            ),
         }
         result
     }
@@ -1254,7 +1266,7 @@ impl WasmGadgetInstance {
         }
 
         let op = self.console.op("gadget.search");
-        op.field("query", query);
+        op.field("query", urls_without_secrets(query));
         let mut call = self.begin_call(&op, GuestExport::Search);
 
         if overtaken() {

@@ -256,11 +256,12 @@ impl GuestTarget {
             .fold(self.console.with_op(op), |log, thread| {
                 log.with_thread(thread)
             });
+        let message = urls_without_secrets(message);
         torchsnap_base::record!(
             console,
             Warn,
             "gadget.lane",
-            error = message;
+            error = message.as_str();
             "Could not handle {described}: {message}"
         );
     }
@@ -608,10 +609,11 @@ impl LaneTarget for GuestTarget {
         let update = match result {
             Ok(guest) => guest.update,
             Err(message) => {
+                let message = urls_without_secrets(&message);
                 torchsnap_base::record!(
                     console,
                     Warn,
-                    "gadget.lane", seconds = seconds, reason = message.to_string();
+                    "gadget.lane", seconds = seconds, reason = message.as_str();
                     "Could not finish {what} after {seconds:.1} s, when its caller had \
                      stopped waiting: {message}"
                 );
