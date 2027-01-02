@@ -34,7 +34,7 @@ use crate::ports::launcher::{
     PostAction, Route, SearchHandle, SearchMessage, SearchSink, ViewAsk, ViewHandle, ViewInput,
     ViewSink,
 };
-use crate::shared::gadget_icon;
+use crate::services::gadget_icon;
 use crate::view_trace::{self, Detail, Step};
 
 pub struct CoreLauncher {

@@ -23,7 +23,6 @@ pub mod models;
 pub mod platform;
 pub mod ports;
 pub mod services;
-pub mod shared;
 pub mod shell;
 pub mod shortcuts;
 pub mod single_instance;

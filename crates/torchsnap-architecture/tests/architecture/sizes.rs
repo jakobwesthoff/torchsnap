@@ -114,12 +114,11 @@ const TEXT_SIZE: &[&str] = &["text_size"];
 const ROUNDED: &[&str] = &["rounded"];
 
 #[test]
-fn corner_radii_in_the_ui_components_windows_and_shared_name_a_step() {
+fn corner_radii_in_the_ui_components_and_windows_name_a_step() {
     let ui = crate_dir("torchsnap-ui").join("src");
     let (in_ui, mut sites) = raw_sites_below(&ui, &["."], ROUNDED);
     let app = crate_dir("torchsnap-app").join("src");
-    let (in_app, in_app_sites) =
-        raw_sites_below(&app, &["windows", "components", "shared"], ROUNDED);
+    let (in_app, in_app_sites) = raw_sites_below(&app, &["windows", "components"], ROUNDED);
     sites.extend(in_app_sites);
     assert!(
         in_ui + in_app == 0,
@@ -129,12 +128,12 @@ fn corner_radii_in_the_ui_components_windows_and_shared_name_a_step() {
 }
 
 #[test]
-fn text_in_windows_and_shared_is_on_the_type_scale() {
+fn text_in_windows_and_components_is_on_the_type_scale() {
     let app = crate_dir("torchsnap-app").join("src");
-    let (total, sites) = raw_sites_below(&app, &["windows", "components", "shared"], TEXT_SIZE);
+    let (total, sites) = raw_sites_below(&app, &["windows", "components"], TEXT_SIZE);
     assert!(
         total == 0,
-        "{total} raw text sizes in windows and shared. Use `Label` or `text_scale` with a `TextSize`: {sites:#?}"
+        "{total} raw text sizes in windows and components. Use `Label` or `text_scale` with a `TextSize`: {sites:#?}"
     );
 }
 

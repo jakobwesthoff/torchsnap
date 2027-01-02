@@ -6,5 +6,6 @@
 //! [`super::pages`].
 
 pub mod emblem;
+pub(super) mod gadget_icon;
 pub(super) mod page_frame;
 pub(super) mod sidebar;

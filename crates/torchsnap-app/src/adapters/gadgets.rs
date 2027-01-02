@@ -25,7 +25,7 @@ use crate::ports::PortError;
 use crate::ports::activation::UserActivation;
 use crate::ports::gadgets::{GadgetDescription, GadgetsPort, StatsTree};
 use crate::ports::launcher::{OpenRefused, OpenView, ViewHandle, ViewSink};
-use crate::shared::gadget_icon;
+use crate::services::gadget_icon;
 use torchsnap_gadget_ui::Surface;
 
 pub struct CoreGadgets {

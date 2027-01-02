@@ -5,18 +5,6 @@
 use super::*;
 
 #[test]
-fn a_manifests_heroicon_names_a_heroicon() {
-    let icon = GadgetIcon::Hero("calculator".to_owned());
-    assert_eq!(picture(&icon), Picture::Hero("calculator"));
-}
-
-#[test]
-fn a_manifests_image_asset_names_an_image_file() {
-    let icon = GadgetIcon::Asset("assets/icon.webp".to_owned());
-    assert_eq!(picture(&icon), Picture::Image);
-}
-
-#[test]
 fn an_icon_with_an_unreadable_header_is_logged_with_the_cause() {
     let truncated_png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -36,24 +24,6 @@ fn an_icon_with_an_unreadable_header_is_logged_with_the_cause() {
 fn base64_of(bytes: &[u8]) -> String {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD.encode(bytes)
-}
-
-#[test]
-fn a_manifests_emoji_icon_names_a_character() {
-    let icon = GadgetIcon::Emoji("🧮".to_owned());
-    assert_eq!(picture(&icon), Picture::Emoji("🧮"));
-}
-
-#[test]
-fn an_emoji_icon_without_a_character_has_no_picture() {
-    let icon = GadgetIcon::Emoji(String::new());
-    assert_eq!(picture(&icon), Picture::Fallback);
-}
-
-#[test]
-fn a_manifests_data_url_names_an_image() {
-    let icon = GadgetIcon::Data("data:image/png;base64,AAAA".to_owned());
-    assert_eq!(picture(&icon), Picture::Image);
 }
 
 #[test]

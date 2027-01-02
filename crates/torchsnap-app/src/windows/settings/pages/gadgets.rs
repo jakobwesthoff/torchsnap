@@ -48,7 +48,7 @@ use crate::models::gadgets::{GadgetsModel, load_failure_text};
 use crate::models::install::InstallModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::gadgets::GadgetDescription;
-use crate::shared::gadget_icon::gadget_icon;
+use crate::windows::settings::components::gadget_icon::gadget_icon;
 use crate::windows::settings::components::page_frame::SettingsPage;
 use crate::windows::settings::gadget_state::{
     self, ALWAYS_ON_LABEL, ALWAYS_ON_REASON, enable_switch, pending_text, switch_disabled,

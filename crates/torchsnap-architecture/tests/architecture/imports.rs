@@ -182,7 +182,7 @@ fn no_window_imports_another_window_the_adapters_or_the_bridge() {
 }
 
 /// The folders of what several windows use.
-const SHARED_FOLDERS: &[&str] = &["src/components", "src/shared"];
+const SHARED_FOLDERS: &[&str] = &["src/components"];
 
 #[test]
 fn shared_folders_import_no_window_adapter_or_bridge() {
@@ -301,51 +301,6 @@ fn every_window_starts_from_the_window_root() {
         missing.is_empty(),
         "windows whose root is not `theme::window_root`: {missing:?}"
     );
-}
-
-/// The files of `src/shared` that name `crate::ports` or `crate::models`
-/// outside their tests, each with the reason. The list may only shrink: a
-/// new shared component takes plain data, as the ui crate's do.
-const SHARED_DOMAIN_FILES: &[(&str, &str)] = &[("gadget_icon.rs", "maps the gadget model's icons")];
-
-fn names_the_domain(file: &syn::File) -> bool {
-    paths_of(file)
-        .iter()
-        .any(|(_, path)| is_crate_path_into(path, &["ports", "models"]))
-}
-
-#[test]
-fn shared_names_no_port_or_model_beyond_the_allowlist() {
-    let shared = crate_dir("torchsnap-app").join("src/shared");
-    let mut violations = Vec::new();
-    for file in rust_files(&shared) {
-        if is_test_file_name(&file) {
-            continue;
-        }
-        let relative = file
-            .strip_prefix(&shared)
-            .expect("the file is under src/shared")
-            .to_string_lossy()
-            .into_owned();
-        let allowed = SHARED_DOMAIN_FILES
-            .iter()
-            .any(|(name, _)| *name == relative);
-        if names_the_domain(&parse_rust_file(&file)) && !allowed {
-            violations.push(relative);
-        }
-    }
-    assert!(violations.is_empty(), "{violations:#?}");
-}
-
-#[test]
-fn every_allowlisted_shared_file_still_names_the_domain() {
-    let shared = crate_dir("torchsnap-app").join("src/shared");
-    for (name, reason) in SHARED_DOMAIN_FILES {
-        assert!(
-            names_the_domain(&parse_rust_file(&shared.join(name))),
-            "{name} no longer names a port or model, so it leaves the list ({reason})"
-        );
-    }
 }
 
 /// Whether a path of `file` starts in the ui crate or in a GPUI crate
@@ -471,14 +426,14 @@ mod planted {
             ["1: crate::windows"]
         );
         assert_eq!(
-            shared_violations(&snippet("use crate::{adapters::core, shared::Row};")),
+            shared_violations(&snippet("use crate::{adapters::core, components::Row};")),
             ["1: crate::adapters"]
         );
         assert_eq!(
             shared_violations(&snippet("use crate::bridge::call;")),
             ["1: crate::bridge"]
         );
-        assert!(shared_violations(&snippet("use crate::shared::Row;")).is_empty());
+        assert!(shared_violations(&snippet("use crate::components::Row;")).is_empty());
     }
 
     #[test]
@@ -522,26 +477,6 @@ mod planted {
         assert!(!root(
             "// window_root(cx)\nfn view() {\n    let f = window_root;\n}"
         ));
-    }
-
-    #[test]
-    fn shared_naming_a_port_or_model_is_caught() {
-        assert!(names_the_domain(&snippet(
-            "use crate::ports::launcher::Action;"
-        )));
-        assert!(names_the_domain(&snippet(
-            "use crate::models::gadgets::GadgetsModel;"
-        )));
-        assert!(names_the_domain(&snippet(
-            "use crate::{models::gadgets::GadgetsModel};"
-        )));
-        assert!(names_the_domain(&snippet(
-            "fn f() -> crate::ports::launcher::Action {\n    todo()\n}"
-        )));
-        assert!(!names_the_domain(&snippet("use crate::shared::Row;")));
-        assert!(!names_the_domain(&snippet(
-            "/// See [`crate::models::gadgets`].\nfn f() {}"
-        )));
     }
 
     #[test]
