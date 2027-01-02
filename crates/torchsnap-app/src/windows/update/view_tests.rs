@@ -73,7 +73,7 @@ fn app(phase: Phase, cx: &mut TestAppContext) -> Rig {
         phase,
         platform,
         opener,
-        crate::models::app_pool::AppPool::test_executor(),
+        crate::services::app_pool::AppPool::test_executor(),
         cx,
     )
 }
@@ -90,7 +90,7 @@ fn app_with_opener(
         phase,
         platform,
         opener,
-        crate::models::app_pool::AppPool::core(),
+        crate::services::app_pool::AppPool::core(),
         cx,
     )
 }
@@ -99,7 +99,7 @@ fn app_on(
     phase: Phase,
     platform: Fake,
     opener: Arc<dyn Opener>,
-    pool: crate::models::app_pool::AppPool,
+    pool: crate::services::app_pool::AppPool,
     cx: &mut TestAppContext,
 ) -> Rig {
     let fake = FakeUpdate::new(phase);

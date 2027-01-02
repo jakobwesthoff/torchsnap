@@ -5,7 +5,6 @@
 //! The process-wide models. A model
 //! that lives with one window belongs to that window's module.
 
-pub mod app_pool;
 pub mod gadgets;
 pub mod install;
 pub mod launcher_session;

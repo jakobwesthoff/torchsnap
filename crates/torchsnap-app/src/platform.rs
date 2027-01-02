@@ -86,7 +86,7 @@ pub(crate) fn install_app_services(
 ) {
     cx.set_global(Hotkeys(handlers));
     cx.set_global(AppState::new(platform));
-    cx.set_global(crate::models::app_pool::AppPool::core());
+    cx.set_global(crate::services::app_pool::AppPool::core());
     cx.set_global(crate::shell::surface::Surface::gpui());
 }
 

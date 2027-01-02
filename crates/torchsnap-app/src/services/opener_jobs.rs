@@ -29,7 +29,7 @@ use torchsnap_gadget_services::host_api::host::OPEN_TIMEOUT;
 use torchsnap_platform::{OpenLimit, Opener, PlatformResult};
 
 use crate::bridge::call::BlockingPool;
-use crate::models::app_pool::AppPool;
+use crate::services::app_pool::AppPool;
 
 #[derive(Clone)]
 pub struct OpenerJobs {

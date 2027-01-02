@@ -197,7 +197,7 @@ fn the_start_installs_what_the_windows_and_models_read(cx: &mut TestAppContext) 
         assert!(cx.has_global::<AppState>());
         assert!(cx.has_global::<Hotkeys>());
         assert!(matches!(
-            crate::models::app_pool::AppPool::of(cx),
+            crate::services::app_pool::AppPool::of(cx),
             crate::bridge::call::BlockingPool::Core
         ));
         crate::shell::surface::Surface::of(cx).activate(cx);

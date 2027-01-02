@@ -17,7 +17,7 @@ use torchsnap_platform::{LoginItem, PlatformError};
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::main_thread::BridgeError;
-use crate::models::app_pool::AppPool;
+use crate::services::app_pool::AppPool;
 
 /// Where the state stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

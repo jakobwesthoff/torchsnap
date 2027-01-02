@@ -35,7 +35,7 @@ impl BlockingPool {
     pub const DEFERRED: Self = Self::Runner(&Deferred);
 }
 
-impl crate::models::app_pool::AppPool {
+impl crate::services::app_pool::AppPool {
     /// The app's calls run on GPUI's test executor.
     pub fn test_executor() -> Self {
         Self(BlockingPool::TEST_EXECUTOR)

@@ -8,7 +8,7 @@
 
 use gpui::App;
 
-use crate::models::app_pool::AppPool;
+use crate::services::app_pool::AppPool;
 use crate::shell::surface::Surface;
 
 /// A test whose blocking calls run on GPUI's test executor, whose order

@@ -6,11 +6,13 @@
 //! a window observes is a model, in [`crate::models`].
 //!
 //! [`launcher_jobs`] and [`opener_jobs`] run calls that may block or panic
-//! on a pool. [`icons`] decodes result icons, [`gadget_icon`] gadgets' icon
+//! on a pool, and [`app_pool`] hands out the app's pool for blocking calls.
+//! [`icons`] decodes result icons, [`gadget_icon`] gadgets' icon
 //! files, and [`decode_job`] bounds the wait for a picture. [`interaction`]
 //! counts the user's interactions, [`location`] tells roughly where the user
 //! is and [`key_source`] feeds the shortcut recorder.
 
+pub mod app_pool;
 pub mod decode_job;
 pub mod gadget_icon;
 pub mod icons;
