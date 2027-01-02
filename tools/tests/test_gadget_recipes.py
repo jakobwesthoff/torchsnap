@@ -30,6 +30,7 @@ class GadgetRecipesTest(unittest.TestCase):
         self.root = pathlib.Path(tempfile.mkdtemp(prefix="gadget-recipes-"))
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.calls = self.root / "calls.log"
+        self.flags = self.root / "flags.log"
         self.exit_code = 0
         # A crate without a manifest, like the SDK, is no gadget.
         for gadget in ("alpha", "beta"):
@@ -51,6 +52,7 @@ class GadgetRecipesTest(unittest.TestCase):
             "#!/bin/sh\n"
             f"if [ -s {BANG_DATA} ]; then data=present; else data=absent; fi\n"
             f'printf \'%s|%s\\n\' "$*" "$data" >> "{self.calls}"\n'
+            f'printf \'%s|%s\' "$CARGO_TARGET_WASM32_WASIP2_RUSTFLAGS" "$RUSTFLAGS" > "{self.flags}"\n'
             f"exit {self.exit_code}\n")
         stub.chmod(0o755)
         environment = {**os.environ, **(env or {}), "PATH": f"{stub.parent}:{os.environ['PATH']}"}
@@ -117,6 +119,41 @@ class EveryGadgetTest(GadgetRecipesTest):
                 self.calls.unlink(missing_ok=True)
                 self.assertNotEqual(self.just(recipe).returncode, 0)
                 self.assertEqual(self.tool_calls(), [call])
+
+
+class ReleaseGadgetsTest(GadgetRecipesTest):
+    """A release ships the gadgets with the same neutral paths as the
+    program (ADR 58)."""
+
+    def setUp(self):
+        super().setUp()
+        (self.root / "tools").symlink_to(REPO / "tools")
+        (self.root / "gadgets/bundled.toml").write_text('gadgets = ["alpha"]\n')
+        (self.root / "gadgets/alpha.torchsnap").write_bytes(b"archive")
+
+    def staged_with(self, recipe, **env):
+        """What cargo sees as the flags of the gadget target and of every target."""
+        environment = {"RUSTFLAGS": "", "CARGO_TARGET_WASM32_WASIP2_RUSTFLAGS": "", **env}
+        result = self.just(recipe, env=environment)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.tool_calls(), ["bundle gadgets/alpha"])
+        self.assertTrue((self.root / "target/bundled-gadgets/alpha.torchsnap").is_file())
+        return self.flags.read_text().split("|")
+
+    def test_the_gadgets_of_a_release_are_built_with_neutral_paths(self):
+        gadget_flags, _ = self.staged_with("stage-release-gadgets", HOME="/home/builder")
+        self.assertEqual(
+            gadget_flags.split(),
+            ["--remap-path-prefix=/home/builder=/home", f"--remap-path-prefix={self.root}=/torchsnap"])
+
+    def test_flags_for_every_target_do_not_hide_those_of_the_gadgets(self):
+        # Cargo takes RUSTFLAGS in place of the flags of a target.
+        _, flags = self.staged_with("stage-release-gadgets", RUSTFLAGS="-C debuginfo=0")
+        self.assertEqual(flags, "")
+
+    def test_the_gadgets_of_every_other_build_get_no_flags(self):
+        # Other flags would make cargo compile the gadgets again.
+        self.assertEqual(self.staged_with("stage-bundled-gadgets"), ["", ""])
 
 
 class BangDataTest(GadgetRecipesTest):

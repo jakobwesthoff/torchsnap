@@ -75,3 +75,8 @@ stage-acknowledgements:
 # Stage the gadgets, the mascot pack and the licence texts for the bundle
 [private]
 bundle-resources: stage-bundled-gadgets stage-mascot-pack stage-rust-licences stage-acknowledgements
+
+# The same for a release, whose gadgets are built without the paths of
+# this machine
+[private]
+release-resources: stage-release-gadgets stage-mascot-pack stage-rust-licences stage-acknowledgements

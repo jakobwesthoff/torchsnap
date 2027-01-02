@@ -18,7 +18,8 @@ every download if nothing was done about it.
 **A released program contains no path of the home directory or of the
 checkout it was built from.** This holds for macOS and for Linux. The
 recipe `just bundle`, which builds the programs for a release, tells the
-Rust compiler to replace both paths with neutral ones.
+Rust compiler to replace both paths with neutral ones. The gadgets that
+ship with Torchsnap are built with the same setting.
 
 **On macOS the release is also built outside the home directory.** The
 compiler for the graphics code and some build scripts write the path of
@@ -27,8 +28,9 @@ does not cover them. So the build uses a folder below `/private/tmp`. The
 variable `TORCHSNAP_RELEASE_TARGET_DIR` names another one.
 
 **The finished programs are searched for such paths.**
-`tools/verify-bundle --check-paths` fails when it finds one. A path that may
-stay would have to be listed in `packaging/macos/path-allowlist.txt`.
+`tools/verify-bundle --check-paths` fails when it finds one in a program or
+in a gadget that ships with it. A path that may stay would have to be listed
+in `packaging/macos/path-allowlist.txt`.
 
 ## Consequences
 

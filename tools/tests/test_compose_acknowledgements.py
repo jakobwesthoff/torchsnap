@@ -40,10 +40,10 @@ class PackagingFilesTest(unittest.TestCase):
             self.assertIn(name, shipped)
 
     def test_both_bundle_recipes_compose_it_after_the_crate_licences(self):
-        for recipe in ("bundle", "bundle-smoke"):
-            self.assertIn("bundle-resources", recipe_dependencies(MACOS_RECIPES, recipe), recipe)
-        resources = recipe_dependencies(BUNDLE_RECIPE, "bundle-resources")
-        self.assertLess(resources.index("stage-rust-licences"), resources.index("stage-acknowledgements"))
+        for recipe, resources in (("bundle", "release-resources"), ("bundle-smoke", "bundle-resources")):
+            self.assertIn(resources, recipe_dependencies(MACOS_RECIPES, recipe), recipe)
+            steps = recipe_dependencies(BUNDLE_RECIPE, resources)
+            self.assertLess(steps.index("stage-rust-licences"), steps.index("stage-acknowledgements"))
 
     def test_the_stage_recipe_writes_where_the_manifest_reads(self):
         path = re.search(r'ACKNOWLEDGEMENTS := "([^"]+)"', BUNDLE_RECIPE).group(1)

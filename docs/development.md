@@ -1449,8 +1449,9 @@ licences of the fonts and icons and the crate licences into one
   `tools/bundle-app` fills in the version and the minimum macOS version.
   A new key goes into the template.
 - `path-allowlist.txt` lists path prefixes that may appear in the release
-  binary. `tools/verify-bundle --check-paths` fails on any other path
-  below the home directory or the checkout.
+  binary and in the gadgets that ship with it. `tools/verify-bundle
+  --check-paths` fails on any other path below the home directory or the
+  checkout.
 
 `packaging/linux/` holds the Linux counterparts, such as the desktop
 entry and the icons.

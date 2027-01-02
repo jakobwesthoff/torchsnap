@@ -34,13 +34,13 @@
 # it compiles a component in the compile helper and runs the result.
 # Only this check runs code of the bundle.
 # With `--stapled`: `stapler validate` accepts the ticket.
-# With `--check-paths`: the strings of the executable and the helpers
-# hold no path below the home directory or the checkout, except paths
-# that start with an entry of `packaging/macos/path-allowlist.txt`. A
-# release binary carries the maintainer's home path into every download
-# otherwise. Nor do they hold
-# `TORCHSNAP_UPDATE_PUBKEY`, which only a build with core's
-# `test-update-trust` feature has (ADR 62).
+# With `--check-paths`: the strings of the executable and the helpers,
+# and the components in the gadget archives, hold no path below the home
+# directory or the checkout, except paths that start with an entry of
+# `packaging/macos/path-allowlist.txt`. A release carries the
+# maintainer's home path into every download otherwise. Nor do the
+# executables hold `TORCHSNAP_UPDATE_PUBKEY`, which only a build with
+# core's `test-update-trust` feature has (ADR 62).
 #
 # With `--platform linux` it checks the install prefix that
 # `tools/bundle-app --platform linux` assembles, `torchsnap/`:
@@ -472,7 +472,7 @@ def check_stapled(app):
 
 
 # =========================================================
-# Build-machine paths in the binary
+# Build-machine paths in the executables and the gadgets
 # =========================================================
 
 # The variable name exists only in builds with `test-update-trust`, which
@@ -480,10 +480,27 @@ def check_stapled(app):
 UPDATE_TRUST_MARKER = "TORCHSNAP_UPDATE_PUBKEY"
 
 
-def check_paths(binary, home, checkout, allowlist, path_start=False):
-    """With `path_start`, a prefix only counts where a path begins: the
-    container checks against `/src` and `/root`, which also occur inside
-    other paths (`library/std/src/..`, `accessible/root`)."""
+def check_paths(executables, resources, args, path_start=False):
+    """Check `executables` and the components in the gadget archives of
+    `resources`. With `path_start`, a prefix only counts where a path
+    begins: the container checks against `/src` and `/root`, which also
+    occur inside other paths (`library/std/src/..`, `accessible/root`)."""
+    for binary in executables:
+        check_executable_paths(binary, args, path_start)
+    for archive_path in sorted((resources / "gadgets").glob("*.torchsnap")):
+        try:
+            with zipfile.ZipFile(archive_path) as archive:
+                for entry in archive.namelist():
+                    if entry.endswith(".wasm"):
+                        # Code that is no text becomes U+FFFD, and the
+                        # texts between it stay as they are.
+                        text = archive.read(entry).decode("utf-8", errors="replace")
+                        check_text_for_paths(f"{archive_path.name} ({entry})", text, args, path_start)
+        except zipfile.BadZipFile as error:
+            fail(f"{archive_path.name} is unreadable: {error}")
+
+
+def check_executable_paths(binary, args, path_start):
     if not binary.is_file():
         return
     name = binary.name
@@ -493,11 +510,15 @@ def check_paths(binary, home, checkout, allowlist, path_start=False):
         f"{name} is no test-update-trust build",
         f"{name} holds {UPDATE_TRUST_MARKER}: it was built with the updater's test-update-trust feature",
     )
-    allowed = read_list(allowlist) if allowlist else []
+    check_text_for_paths(name, strings, args, path_start)
+
+
+def check_text_for_paths(name, content, args, path_start):
+    allowed = read_list(args.allowlist) if args.allowlist else []
     leaks = set()
-    for prefix in {p.rstrip("/") for p in (home, checkout) if p}:
+    for prefix in {p.rstrip("/") for p in (args.home, args.checkout) if p}:
         start = r"(?<![\w./-])" if path_start else ""
-        for match in re.finditer(start + re.escape(prefix) + r"[\w./@+~-]*", strings):
+        for match in re.finditer(start + re.escape(prefix) + r"[\w./@+~-]*", content):
             text = match.group(0)
             if not any(text.startswith(a) for a in allowed):
                 leaks.add(text[:200])
@@ -624,8 +645,8 @@ def verify_linux(args):
     if args.check_helpers:
         check_helpers_run(prefix / "bin" / EXECUTABLE)
     if args.check_paths:
-        for name in [EXECUTABLE, *sorted(helpers)]:
-            check_paths(prefix / "bin" / name, args.home, args.checkout, args.allowlist, path_start=True)
+        executables = [prefix / "bin" / name for name in [EXECUTABLE, *sorted(helpers)]]
+        check_paths(executables, prefix / "share/torchsnap", args, path_start=True)
     return report(prefix)
 
 
@@ -684,8 +705,8 @@ def main():
     if args.check_helpers:
         check_helpers_run(app / "Contents/MacOS" / EXECUTABLE)
     if args.check_paths:
-        for name in [EXECUTABLE, *sorted(helpers)]:
-            check_paths(app / "Contents/MacOS" / name, args.home, args.checkout, args.allowlist)
+        executables = [app / "Contents/MacOS" / name for name in [EXECUTABLE, *sorted(helpers)]]
+        check_paths(executables, resources, args)
 
     return report(app)
 

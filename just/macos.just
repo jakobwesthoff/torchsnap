@@ -14,14 +14,15 @@ BUNDLE_OUT := "target/bundle"
 # shader compile and the build scripts write their working paths into
 # the binary, and a path below $HOME would reach every download.
 # `--remap-path-prefix` takes the home directory and the checkout out
-# of the paths rustc embeds. `tools/verify-bundle --check-paths` fails
+# of the paths rustc embeds, and `stage-release-gadgets` does the same
+# for the gadgets. `tools/verify-bundle --check-paths` fails
 # on whatever remains, minus `packaging/macos/path-allowlist.txt`.
 # `/private/tmp` is emptied by the system from time to time, and the
 # next release build then compiles everything again.
 
 # Build the release binary and assemble Torchsnap.app (macOS)
 [macos]
-bundle: bundle-resources
+bundle: release-resources
     #!/usr/bin/env bash
     set -euo pipefail
 

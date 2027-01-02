@@ -131,6 +131,25 @@ stage-bundled-gadgets:
     done
     tools/stage-bundled-archives "$stage" "${archives[@]}"
 
+# A release ships the gadgets with the paths of the build machine replaced,
+# as `bundle` does it for the program (ADR 58). The flags go to the
+# gadgets' target alone: RUSTFLAGS would also rebuild `cargo torchsnap`
+# and everything it shares with the app in `target/`. Cargo ignores the
+# flags of a target when RUSTFLAGS is set, so it is cleared here. Only a
+# release uses them, as cargo compiles the gadgets again whenever the
+# flags change.
+
+# Stage the gadgets of a release, built without the paths of this machine
+[private]
+stage-release-gadgets:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # The checkout may lie below $HOME, so its remap comes last: rustc
+    # applies the last matching prefix.
+    export CARGO_TARGET_WASM32_WASIP2_RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$PWD=/torchsnap"
+    unset RUSTFLAGS
+    "{{ just_executable() }}" --justfile "{{ justfile() }}" --working-directory . stage-bundled-gadgets
+
 # Each fixture is a standalone wasm32-wasip2 crate under
 # `crates/torchsnap-gadget-runtime/tests/fixtures/`; this recipe compiles them and copies the
 # `.wasm` artifact to the gadget root directory (next to the fixture's

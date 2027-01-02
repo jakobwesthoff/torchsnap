@@ -48,9 +48,9 @@ class PackagingFilesTest(unittest.TestCase):
 
     def test_both_bundle_recipes_generate_the_file_before_assembling(self):
         # Dependencies run before the recipe's own lines, which assemble.
-        for recipe in ("bundle", "bundle-smoke"):
-            self.assertIn("bundle-resources", recipe_dependencies(MACOS_RECIPES, recipe), recipe)
-        self.assertIn("stage-rust-licences", recipe_dependencies(BUNDLE_RECIPE, "bundle-resources"))
+        for recipe, resources in (("bundle", "release-resources"), ("bundle-smoke", "bundle-resources")):
+            self.assertIn(resources, recipe_dependencies(MACOS_RECIPES, recipe), recipe)
+            self.assertIn("stage-rust-licences", recipe_dependencies(BUNDLE_RECIPE, resources))
 
     def test_the_generation_fetches_the_crates_of_every_platform_first(self):
         # The run is offline and reads licence texts from the cargo registry,

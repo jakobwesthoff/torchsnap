@@ -15,6 +15,8 @@ import subprocess
 import sys
 import unittest
 
+from bundle_fixtures import recipe_dependencies
+
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 RECIPE = (REPO / "just/bundle.just").read_text()
 MACOS = (REPO / "just/macos.just").read_text()
@@ -102,8 +104,14 @@ class BundleRecipeTest(unittest.TestCase):
         self.assertIn("--pubkey-file packaging/updater/pubkey.txt", body)
 
     def test_both_linux_recipes_stage_the_resources_first(self):
-        for recipe in ("bundle", "bundle-smoke"):
-            self.assertIn("bundle-resources", re.search(rf"(?m)^{recipe}:([^\n]*)", LINUX).group(1))
+        for recipe, resources in (("bundle", "release-resources"), ("bundle-smoke", "bundle-resources")):
+            self.assertIn(resources, re.search(rf"(?m)^{recipe}:([^\n]*)", LINUX).group(1))
+
+    def test_a_release_takes_every_resource_and_its_own_gadgets(self):
+        resources = recipe_dependencies(RECIPE, "bundle-resources")
+        self.assertEqual(
+            recipe_dependencies(RECIPE, "release-resources"),
+            ["stage-release-gadgets" if name == "stage-bundled-gadgets" else name for name in resources])
 
 
 @unittest.skipUnless(sys.platform == "linux" and shutil.which("just"), "needs a Linux host with just")

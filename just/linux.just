@@ -20,7 +20,7 @@
 
 # Build the release binary and assemble the install prefix (Linux)
 [linux]
-bundle: bundle-resources
+bundle: release-resources
     #!/usr/bin/env bash
     set -euo pipefail
 

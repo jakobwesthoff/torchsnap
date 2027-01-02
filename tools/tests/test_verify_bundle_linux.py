@@ -256,6 +256,26 @@ class VerifyLinuxTest(fx.LinuxBundleCase):
         result = self.verify("--check-paths", "--checkout", "/src", "--home", "/root")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def place_gadget(self, wasm):
+        fx.write_gadget_archive(
+            self.prefix / "share/torchsnap/gadgets/leaking.torchsnap",
+            {"manifest.toml": "[gadget]\n", "gadget.wasm": wasm},
+        )
+
+    def test_a_build_path_in_a_gadget_archive_fails_check_paths(self):
+        self.assemble_ok()
+        # A component holds its texts one after the other, without an end mark.
+        self.place_gadget("\0asm called at /home/builder/.cargo/registry/src/serde/de.rsindex\0")
+        result = self.verify("--check-paths", "--checkout", "/work/checkout", "--home", "/home/builder")
+        self.assert_fails_naming(result, "/home/builder/.cargo/registry/src/serde/de.rs")
+        self.assertIn("leaking.torchsnap", result.stdout + result.stderr)
+
+    def test_a_gadget_archive_with_neutral_paths_passes_check_paths(self):
+        self.assemble_ok()
+        self.place_gadget("\0asm /home/.cargo/registry/src/serde/de.rs /torchsnap/gadgets/x/src/lib.rs\0")
+        result = self.verify("--check-paths", "--checkout", "/work/checkout", "--home", "/home/builder")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_clean_executables_pass_check_paths(self):
         self.assemble_ok()
         result = self.verify("--check-paths", "--checkout", "/work/checkout", "--home", "/nonexistent-home")
