@@ -3,7 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // =========================================================
-// Global shortcut planning
+// Global shortcuts
+//
+// A reactor task registers the launcher's shortcut and those of the
+// gadgets again whenever they may have changed, and a press is handed
+// to the shortcut's target. Where the app registers no keys, a user
+// triggers a gadget's shortcut by its name.
 //
 // Before touching the OS registration, the host decides which
 // shortcuts it can register at all. Every shortcut is checked on its

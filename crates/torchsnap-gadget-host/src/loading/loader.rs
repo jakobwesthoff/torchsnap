@@ -19,10 +19,9 @@ use torchsnap_gadget_services::host_api::gadget_name::{
 // =========================================================
 // Gadget Loader
 //
-// Scans every configured search root (see
-// `torchsnap_gadget_services::gadget_source::discovery`) for gadget archives and directory-form
-// gadgets, instantiates each one once, and registers it with
-// the `GadgetHost` tagged with its `GadgetSourceKind`.
+// Scans every configured search root (see `discovery.rs`) for gadget
+// archives and directory-form gadgets, instantiates each one once, and
+// registers it with the `GadgetHost` tagged with its `GadgetSourceKind`.
 //
 // Cross-root collision rule: the first root that offers a gadget
 // id owns it, whether or not that copy loads. A copy that fails

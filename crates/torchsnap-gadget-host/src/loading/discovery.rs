@@ -32,7 +32,7 @@
 // `just build-gadget` writes, and an archive beside it is
 // whatever `just bundle-gadget` packed last. Collisions
 // *across* roots are handled by the caller
-// (`load_gadgets` in `gadget_loader.rs`): the earlier
+// (`load_gadgets` in `loader.rs`): the earlier
 // root wins and a warning is logged.
 // =========================================================
 
