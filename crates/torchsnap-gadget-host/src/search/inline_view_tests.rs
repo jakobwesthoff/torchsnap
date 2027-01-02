@@ -116,6 +116,63 @@ fn taking_an_offer_back_lets_the_next_best_win() {
 }
 
 // =========================================================
+// The command of the inline view on screen
+// =========================================================
+
+/// The inline view of a search that shows `(owner, key, serial)`, whose
+/// primary action runs `command`.
+fn showing(owner: &str, key: &str, serial: u64, command: &str) -> InlineChoice {
+    let mut shown = offer(owner, key, 1);
+    shown.actions = Actions::new().primary("Do", command.to_owned());
+    InlineChoice {
+        shown: Some((serial, Arc::new(shown))),
+        ..InlineChoice::default()
+    }
+}
+
+#[test]
+fn the_command_of_a_filled_inline_slot_is_found_by_owner_key_and_serial() {
+    let inline = showing("calc", "answer", 7, "copy");
+    assert_eq!(
+        inline.command(&gid("calc"), "answer", 7, Slot::Primary),
+        Ok("copy".to_owned())
+    );
+}
+
+#[test]
+fn an_empty_slot_is_named_apart_from_a_stale_inline() {
+    let inline = showing("calc", "answer", 7, "copy");
+    assert_eq!(
+        inline.command(&gid("calc"), "answer", 7, Slot::Secondary),
+        Err(InlineUnresolved::EmptySlot)
+    );
+}
+
+#[test]
+fn another_serial_key_or_owner_finds_nothing() {
+    let inline = showing("calc", "answer", 7, "copy");
+    for (owner, key, serial) in [
+        ("calc", "answer", 6),
+        ("calc", "other", 7),
+        ("other", "answer", 7),
+    ] {
+        assert_eq!(
+            inline.command(&gid(owner), key, serial, Slot::Primary),
+            Err(InlineUnresolved::Stale),
+            "{owner} {key} {serial}"
+        );
+    }
+}
+
+#[test]
+fn without_a_view_on_screen_no_command_is_found() {
+    assert_eq!(
+        InlineChoice::default().command(&gid("calc"), "answer", 7, Slot::Primary),
+        Err(InlineUnresolved::Stale)
+    );
+}
+
+// =========================================================
 // Inline views
 // =========================================================
 
@@ -681,7 +738,7 @@ fn a_withdrawn_inline_runs_nothing_for_a_key_press_still_on_its_way() {
 }
 
 /// A sink that notes, for each inline message, whether `host` held its
-/// inline lock while the message went out.
+/// lock of its search while the message went out.
 fn lock_watching_sink(host: &Arc<GadgetHost>) -> (Arc<dyn ResultSink>, Arc<Mutex<Vec<String>>>) {
     let seen: Arc<Mutex<Vec<String>>> = Arc::default();
     let kept = Arc::clone(&seen);
@@ -691,10 +748,7 @@ fn lock_watching_sink(host: &Arc<GadgetHost>) -> (Arc<dyn ResultSink>, Arc<Mutex
             if let SearchMessage::Inline(view) = &message
                 && let Some(host) = host.upgrade()
             {
-                let held = matches!(
-                    host.inline.try_lock(),
-                    Err(std::sync::TryLockError::WouldBlock)
-                );
+                let held = host.current.is_locked();
                 let name = view
                     .as_ref()
                     .map_or("none".to_owned(), |view| view.offer.key.clone());
@@ -882,7 +936,7 @@ fn a_withdrawal_into_a_closed_sink_ends_the_search() {
     );
     torchsnap_base::runtime::block_on(host.search("q", sink));
     assert!(
-        host.refresh.ticket(&gadget_rows("b")).is_some(),
+        host.current.ticket(&gadget_rows("b")).is_some(),
         "the search is on screen"
     );
     open.store(false, Ordering::SeqCst);
@@ -890,7 +944,7 @@ fn a_withdrawal_into_a_closed_sink_ends_the_search() {
     host.apply_setting_change("enabled.a", serde_json::json!(false));
 
     assert!(
-        host.refresh.ticket(&gadget_rows("b")).is_none(),
+        host.current.ticket(&gadget_rows("b")).is_none(),
         "the search ended"
     );
 }

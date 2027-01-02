@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::test_support::host_fixture::*;
-use crate::test_support::mock_gadget::{MockGadget, keep_answer, scored_entry};
+use crate::test_support::mock_gadget::{MockGadget, keep_answer, scored_entry, unheard_sink};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use torchsnap_base::console::Collector;
@@ -62,10 +62,10 @@ fn execute_with(
     ));
     let collector = Collector::new(true);
     fixture.host.set_console(collector.log());
-    let generation = fixture.host.entry_store.begin_search();
+    let generation = fixture.host.current.begin(unheard_sink());
     let mut entry = scored_entry("e1", 1);
     entry.actions = Actions::new().primary("Do", "do-it".to_string());
-    keep_answer(&fixture.host.entry_store, generation, "gadget-a", entry);
+    keep_answer(&fixture.host.current, generation, "gadget-a", entry);
 
     let answer = fixture
         .host
@@ -500,10 +500,10 @@ fn executed_fixture_after(outcome: ActionOutcome, prepare: impl FnOnce(&Fixture)
     fixture.add_gadget(Arc::new(
         MockGadget::new("gadget-a").with_execute_response(outcome),
     ));
-    let generation = fixture.host.entry_store.begin_search();
+    let generation = fixture.host.current.begin(unheard_sink());
     let mut entry = scored_entry("e1", 1);
     entry.actions = Actions::new().primary("Do", "do-it".to_string());
-    keep_answer(&fixture.host.entry_store, generation, "gadget-a", entry);
+    keep_answer(&fixture.host.current, generation, "gadget-a", entry);
     prepare(&fixture);
     fixture
         .host

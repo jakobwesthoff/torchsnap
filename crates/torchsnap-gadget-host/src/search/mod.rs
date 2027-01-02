@@ -5,14 +5,16 @@
 //! One search, from the query to `Done`, and what stays of it on screen.
 
 mod catalogs;
+mod current_search;
 mod entry_store;
 mod inline_view;
 pub(crate) mod prefixes;
 mod refresh;
 mod run;
 
-pub(crate) use entry_store::{EntryStore, InlineUnresolved, Unresolved};
-pub(crate) use inline_view::InlineState;
+pub(crate) use current_search::CurrentSearch;
+pub(crate) use entry_store::Unresolved;
+pub(crate) use inline_view::InlineUnresolved;
 pub use prefixes::Route;
 #[cfg(test)]
 pub(crate) use refresh::REFRESH_WINDOW;

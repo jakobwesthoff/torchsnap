@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::lifecycle::{BundledDevIds, GadgetSlot, SlotLinks, build_slot};
-use crate::search::{EntryStore, RefreshHub};
+use crate::search::{CurrentSearch, RefreshHub};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use tokio::sync::mpsc;
@@ -17,6 +17,7 @@ use torchsnap_gadget_services::host_api::commands::types::{
 };
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, HostLinks};
 use torchsnap_gadget_services::host_api::search_order::{SearchGeneration, SearchOrder};
+use torchsnap_gadget_services::host_api::sinks::ResultSink;
 use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
 use torchsnap_ui_kit::Actions;
 
@@ -283,23 +284,29 @@ pub(crate) fn scored_entry(id: &str, score: u32) -> ScoredEntry {
 
 // ---- the command of a row ---------------------------------
 
-pub(crate) fn store_with_entry(actions: Actions<String>) -> EntryStore {
-    let store = EntryStore::new();
-    let generation = store.begin_search();
+/// A sink whose launcher takes every message and does nothing with it.
+pub(crate) fn unheard_sink() -> Arc<dyn ResultSink> {
+    Arc::new(|_message| Ok(()))
+}
+
+/// A search on screen with one row, `e1` of `gadget-a`.
+pub(crate) fn search_with_entry(actions: Actions<String>) -> CurrentSearch {
+    let current = CurrentSearch::default();
+    let generation = current.begin(unheard_sink());
     let mut entry = scored_entry("e1", 1);
     entry.actions = actions;
-    keep_answer(&store, generation, "gadget-a", entry);
-    store
+    keep_answer(&current, generation, "gadget-a", entry);
+    current
 }
 
 /// Keeps `entry` as the answer of `gadget`.
 pub(crate) fn keep_answer(
-    store: &EntryStore,
+    current: &CurrentSearch,
     generation: SearchGeneration,
     gadget: &str,
     entry: ScoredEntry,
 ) {
-    store.insert(
+    current.insert(
         generation,
         ResultSource::Gadget { id: gid(gadget) },
         Arc::new(Hits::answered(vec![SourcedEntry::new(gid(gadget), entry)])),

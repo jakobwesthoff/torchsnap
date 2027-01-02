@@ -219,47 +219,6 @@ fn a_keystroke_guard_of_an_unknown_gadget_ends_quietly() {
     assert!(rig.gate.lock().is_empty(), "no state was made for it");
 }
 
-fn a_sink() -> Arc<dyn ResultSink> {
-    Arc::new(|_message| Ok(()))
-}
-
-/// What the answer of an older search says about a gadget is no part
-/// of the search on screen.
-#[test]
-fn an_answer_of_another_search_is_not_recorded() {
-    let hub = RefreshHub::new();
-    let store = crate::search::EntryStore::new();
-    let older = store.begin_search();
-    let newer = store.begin_search();
-    hub.begin(newer, a_sink());
-
-    hub.record(older, &rows_of("weather"), "paris", None);
-    assert!(hub.ticket(&rows_of("weather")).is_none());
-
-    hub.record(newer, &rows_of("weather"), "paris", Some("w"));
-    let (_, searched) = hub
-        .ticket(&rows_of("weather"))
-        .expect("the current search counts");
-    assert_eq!(
-        searched,
-        Searched {
-            query: "paris".to_owned(),
-            prefix: Some("w".to_owned()),
-        }
-    );
-}
-
-/// Without a search on screen, an answer has nothing to belong to.
-#[test]
-fn an_answer_without_a_search_on_screen_is_not_recorded() {
-    let hub = RefreshHub::new();
-    let generation = crate::search::EntryStore::new().begin_search();
-
-    hub.record(generation, &rows_of("weather"), "paris", None);
-
-    assert!(hub.ticket(&rows_of("weather")).is_none());
-}
-
 /// A gadget's refresh that has no host to run through, because none
 /// was bound or it is gone, uses up its window and runs nothing.
 #[test]
@@ -281,6 +240,7 @@ fn a_refresh_without_a_live_host_is_dropped() {
 mod through_a_host {
     use crate::search;
     use crate::test_support::host_fixture::*;
+    use crate::test_support::mock_gadget::unheard_sink;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use torchsnap_gadget_manifest::test_support::gid;
@@ -464,7 +424,7 @@ mod through_a_host {
     #[test]
     fn a_refresh_after_a_newer_search_began_is_dropped() {
         let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
-        host.entry_store.begin_search();
+        host.current.begin(unheard_sink());
 
         torchsnap_base::runtime::block_on(host.refresh_run(&gadget_rows("refresher")));
 
@@ -486,7 +446,7 @@ mod through_a_host {
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the refresh asks the gadget");
 
-        host.entry_store.begin_search();
+        host.current.begin(unheard_sink());
         release.send(()).expect("the search waits");
         refreshing.join().expect("the refresh ends");
 
@@ -711,7 +671,7 @@ mod through_a_host {
             ["refreshed catalogs weather later,weather now"]
         );
         assert_eq!(
-            host.entry_store.command(
+            host.current.command(
                 &EntryRef::new(gid("refresher"), ItemId::new("weather later")),
                 Slot::Primary
             ),
@@ -806,7 +766,7 @@ mod through_a_host {
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the refresh reads the catalog");
 
-        host.entry_store.begin_search();
+        host.current.begin(unheard_sink());
         release.send(()).expect("the read waits");
         refreshing.join().expect("the refresh ends");
 

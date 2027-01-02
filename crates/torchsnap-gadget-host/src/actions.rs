@@ -6,7 +6,7 @@
 
 use crate::GadgetHost;
 use crate::lifecycle::find_dispatch_target;
-use crate::search::{EntryStore, InlineUnresolved, Unresolved};
+use crate::search::{CurrentSearch, InlineUnresolved, Unresolved};
 use torchsnap_base::console::{Level, urls_without_secrets};
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_gadget_services::host_api::commands::types::ActionAnswer;
@@ -38,7 +38,7 @@ impl GadgetHost {
             gadget: source,
             item: item_id,
         } = entry;
-        let command = match resolve_and_record_use(&self.entry_store, &self.frecency, entry, slot) {
+        let command = match resolve_and_record_use(&self.current, &self.frecency, entry, slot) {
             Ok(command) => {
                 if slot != Slot::OpenSettings && !records_use(item_id) {
                     torchsnap_base::record!(
@@ -78,7 +78,7 @@ impl GadgetHost {
         let title = self
             .console
             .wants(Level::Debug)
-            .then(|| self.entry_store.title(entry))
+            .then(|| self.current.title(entry))
             .flatten();
         let answer = self.run_command(source, &command, stamp)?;
         if let Some(title) = title {
@@ -121,7 +121,7 @@ impl GadgetHost {
         slot: Slot,
         stamp: Option<UserStamp>,
     ) -> anyhow::Result<ActionAnswer> {
-        let command = match self.entry_store.inline_command(source, key, serial, slot) {
+        let command = match self.current.inline_command(source, key, serial, slot) {
             Ok(command) => command,
             Err(InlineUnresolved::Stale) => {
                 torchsnap_base::record!(
@@ -166,18 +166,18 @@ fn records_use(item_id: &ItemId) -> bool {
     !torchsnap_gadget_services::host_api::frecency::is_view_item(item_id.as_str())
 }
 
-/// Resolve the command in `slot` of the stored entry and record the
+/// Resolve the command in `slot` of the entry on screen and record the
 /// selection for frecency. Recording happens before the gadget runs
 /// the command, so a use counts even when the action fails. An
 /// unresolved action ran nothing, and opening an entry's settings
 /// inspects it rather than using it, so neither is recorded.
 fn resolve_and_record_use(
-    store: &EntryStore,
+    current: &CurrentSearch,
     frecency: &FrecencyStore,
     entry: &EntryRef,
     slot: Slot,
 ) -> Result<String, Unresolved> {
-    let command = store.command(entry, slot)?;
+    let command = current.command(entry, slot)?;
     if slot != Slot::OpenSettings && records_use(&entry.item) {
         frecency.record(entry);
     }

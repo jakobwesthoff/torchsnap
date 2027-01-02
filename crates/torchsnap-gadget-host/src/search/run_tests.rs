@@ -306,30 +306,50 @@ fn every_search_call_of_the_host_comes_later_in_its_order_than_the_one_before() 
 // =========================================================
 
 #[test]
-fn an_inline_answer_for_a_search_that_is_over_still_reports_a_closed_sink() {
+fn an_inline_answer_for_a_search_that_is_over_sends_nothing() {
     let fixture = fixture();
-    let generation = fixture.host.entry_store.begin_search();
+    let (older_sink, older, _older_arrived) = collecting_sink();
+    let (newer_sink, newer, _newer_arrived) = collecting_sink();
+    let generation = fixture.host.current.begin(older_sink);
+    fixture.host.current.begin(newer_sink);
+
+    fixture.host.update_inline(
+        generation,
+        &gid("a"),
+        Some(InlineAnswer::Refused("too wide".into())),
+        false,
+    );
+    fixture.host.finish_inline(generation);
+
+    assert!(messages_of(&older).is_empty());
+    assert!(messages_of(&newer).is_empty());
+}
+
+#[test]
+fn a_note_into_a_closed_sink_ends_the_search() {
+    let fixture = fixture();
+    let sent = Arc::new(Mutex::new(0));
+    let counted = Arc::clone(&sent);
     let closed: Arc<dyn ResultSink> = Arc::new(
-        |_message: SearchMessage| -> Result<(), torchsnap_gadget_services::host_api::sinks::SinkClosed> {
+        move |_message: SearchMessage| -> Result<(), torchsnap_gadget_services::host_api::sinks::SinkClosed> {
+            *counted.lock().expect("not poisoned") += 1;
             Err(torchsnap_gadget_services::host_api::sinks::SinkClosed)
         },
     );
-    let open: Arc<dyn ResultSink> = Arc::new(
-        |_message: SearchMessage| -> Result<(), torchsnap_gadget_services::host_api::sinks::SinkClosed> { Ok(()) },
-    );
-    let refused = |reason: &str| Some(InlineAnswer::Refused(reason.into()));
+    let generation = fixture.host.current.begin(closed);
 
-    assert!(
-        fixture
-            .host
-            .update_inline(generation, &gid("a"), refused("too wide"), false, &*closed),
-        "the note for the refusal met the closed sink"
+    fixture.host.update_inline(
+        generation,
+        &gid("a"),
+        Some(InlineAnswer::Refused("too wide".into())),
+        false,
     );
-    assert!(
-        !fixture
-            .host
-            .update_inline(generation, &gid("b"), refused("too wide"), false, &*open),
-        "an open sink stays open"
+    fixture.host.finish_inline(generation);
+
+    assert_eq!(
+        *sent.lock().expect("not poisoned"),
+        1,
+        "nothing is sent to the sink once it was found closed"
     );
 }
 

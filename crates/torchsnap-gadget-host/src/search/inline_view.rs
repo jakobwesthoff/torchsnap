@@ -13,6 +13,7 @@
 // =========================================================
 
 use crate::GadgetHost;
+use crate::search::current_search::OnScreen;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -22,7 +23,7 @@ use torchsnap_gadget_services::host_api::commands::types::{
     InlineAnswer, InlineView, SearchMessage,
 };
 use torchsnap_gadget_services::host_api::search_order::SearchGeneration;
-use torchsnap_gadget_services::host_api::sinks::ResultSink;
+use torchsnap_ui_kit::Slot;
 
 use torchsnap_gadget_manifest::GadgetId;
 
@@ -61,16 +62,51 @@ impl InlinePool {
     }
 }
 
-/// The inline view on screen for the search of `generation`, and what
-/// decides which one that is.
+/// The inline view of one search, and what decides which one that is.
+///
+/// The one on screen is kept apart from the rows: a row whose id equals the
+/// inline's key must neither replace nor run the other's command.
 #[derive(Default)]
-pub(crate) struct InlineState {
-    generation: Option<SearchGeneration>,
+pub(super) struct InlineChoice {
     pool: InlinePool,
     /// The winner the launcher was last told about, with its serial.
-    shown: Option<(u64, Arc<InlineOffer>)>,
+    pub(super) shown: Option<(u64, Arc<InlineOffer>)>,
     /// A message about the inline was sent in this search.
     sent: bool,
+}
+
+/// Why an inline action cannot run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InlineUnresolved {
+    /// The inline on screen is another one, or none: the key press meant
+    /// an earlier view.
+    Stale,
+    /// The inline has no action in that slot.
+    EmptySlot,
+}
+
+impl InlineChoice {
+    /// The command behind `slot` of the inline view `(owner, key, serial)`,
+    /// if that is the one on screen.
+    pub(super) fn command(
+        &self,
+        owner: &GadgetId,
+        key: &str,
+        serial: u64,
+        slot: Slot,
+    ) -> Result<String, InlineUnresolved> {
+        let (_, shown) = self
+            .shown
+            .as_ref()
+            .filter(|(held, offer)| *held == serial && &offer.owner == owner && offer.key == key)
+            .ok_or(InlineUnresolved::Stale)?;
+        shown
+            .actions
+            .iter()
+            .find(|(filled, _)| *filled == slot)
+            .map(|(_, action)| action.command.clone())
+            .ok_or(InlineUnresolved::EmptySlot)
+    }
 }
 
 impl GadgetHost {
@@ -79,129 +115,92 @@ impl GadgetHost {
         self.notes = GadgetNotes::new(clock);
     }
 
-    fn lock_inline(&self) -> std::sync::MutexGuard<'_, InlineState> {
-        self.inline
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// A new search starts: no gadget has offered an inline view yet.
-    pub(super) fn begin_inline(&self, generation: SearchGeneration) {
-        *self.lock_inline() = InlineState {
-            generation: Some(generation),
-            ..InlineState::default()
-        };
-    }
-
     /// Take in what `source`'s answer says about its inline view, and
     /// send the launcher what it needs for it: a note when the view was
     /// refused, and the new winner when the winner changed. `refreshed`
     /// marks an answer to a refresh, whose change of winner the user may
-    /// not have expected. Returns whether `sink` was closed.
-    ///
-    /// The winner goes out while the inline lock is held. A refresh and
-    /// the fan-out pick winners one after the other, and their messages
-    /// must reach the launcher in that order, or the launcher shows a view
-    /// the host no longer holds. The sink is a channel send that does not
-    /// wait.
+    /// not have expected. An answer of an older search changes nothing and
+    /// sends nothing.
     pub(super) fn update_inline(
         &self,
         generation: SearchGeneration,
         source: &GadgetId,
         answer: Option<InlineAnswer>,
         refreshed: bool,
-        sink: &dyn ResultSink,
-    ) -> bool {
-        let mut closed = false;
-        let offer = match answer {
-            None => None,
-            Some(InlineAnswer::Offer(offer)) => Some(*offer),
+    ) {
+        let (offer, note) = match answer {
+            None => (None, None),
+            Some(InlineAnswer::Offer(offer)) => (Some(*offer), None),
             Some(InlineAnswer::Refused(reason)) => {
-                if let Some(note) = self.notes.note(source.as_str(), &reason) {
-                    closed |= sink
-                        .send(SearchMessage::Note {
-                            gadget: source.clone(),
-                            text: note.text,
-                        })
-                        .is_err();
-                }
-                None
+                (None, self.notes.note(source.as_str(), &reason))
             }
         };
+        self.current.of(generation, |on_screen| {
+            if let Some(note) = note {
+                on_screen.send(SearchMessage::Note {
+                    gadget: source.clone(),
+                    text: note.text,
+                });
+            }
+            self.offer_inline(on_screen, source, offer, refreshed);
+        });
+    }
 
-        let mut state = self.lock_inline();
-        if state.generation != Some(generation) {
-            return closed;
-        }
+    /// Set or take back the offer of `source` and tell the launcher when the
+    /// winner changed.
+    ///
+    /// The winner goes out under the lock that picked it. A refresh and the
+    /// fan-out pick winners one after the other, and their messages must
+    /// reach the launcher in that order, or the launcher shows a view the
+    /// host no longer holds. The sink is a channel send that does not wait.
+    fn offer_inline(
+        &self,
+        on_screen: &mut OnScreen,
+        source: &GadgetId,
+        offer: Option<InlineOffer>,
+        refreshed: bool,
+    ) {
         // An answer that was under way when its gadget stopped offers
-        // nothing. Read under the inline lock: either the withdrawal of the
-        // stopped gadget comes after and takes the offer out, or it came
-        // before and the switch reads as off here.
+        // nothing. Read under the lock of the search: either the withdrawal
+        // of the stopped gadget comes after and takes the offer out, or it
+        // came before and the switch reads as off here.
         let offer = offer.filter(|_| self.enabled_slot(source).is_some());
-        state.pool.offer(source, offer);
-        let winner = state.pool.winner(|id| self.is_bundled(id)).cloned();
-        if winner.as_ref() == state.shown.as_ref().map(|(_, offer)| offer) {
-            return closed;
+        let inline = &mut on_screen.inline;
+        inline.pool.offer(source, offer);
+        let winner = inline.pool.winner(|id| self.is_bundled(id)).cloned();
+        if winner.as_ref() == inline.shown.as_ref().map(|(_, offer)| offer) {
+            return;
         }
-        state.sent = true;
-        let message = match winner {
-            Some(winner) => {
-                let serial = self
-                    .next_inline_serial
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                self.entry_store.insert_inline(
-                    generation,
-                    &winner.owner,
-                    &winner.key,
-                    serial,
-                    winner.actions.clone(),
-                );
-                state.shown = Some((serial, winner.clone()));
-                SearchMessage::Inline(Some(InlineView {
-                    serial,
-                    offer: winner,
-                    refreshed,
-                }))
-            }
-            None => {
-                state.shown = None;
-                // A key press on its way for the withdrawn view must find
-                // no command to run.
-                self.entry_store.clear_inline(generation);
-                SearchMessage::Inline(None)
-            }
-        };
-        closed | sink.send(message).is_err()
+        inline.sent = true;
+        inline.shown = winner.map(|winner| (self.current.next_inline_serial(), winner));
+        let view = inline.shown.as_ref().map(|(serial, winner)| InlineView {
+            serial: *serial,
+            offer: Arc::clone(winner),
+            refreshed,
+        });
+        on_screen.send(SearchMessage::Inline(view));
     }
 
     /// `gadget_id` stopped running: its offer leaves the search on screen,
     /// and the launcher hears about the winner that follows, as after a
     /// refresh, since no key press changed it.
     pub(super) fn withdraw_inline(&self, gadget_id: &GadgetId) {
-        let Some((generation, sink)) = self.refresh.active() else {
-            return;
-        };
-        if self.update_inline(generation, gadget_id, None, true, sink.as_ref()) {
-            self.refresh.end(&sink);
-        }
+        self.current.while_shown(|on_screen| {
+            self.offer_inline(on_screen, gadget_id, None, true);
+        });
     }
 
     /// The search of `generation` is done: the launcher still waits for
     /// the definitive word on the inline view when nothing was sent. The
-    /// word goes out under the inline lock, as in `update_inline`, so a
-    /// refresh that picks a winner after it cannot be overtaken by it.
-    /// Returns whether `sink` was closed.
-    pub(super) fn finish_inline(
-        &self,
-        generation: SearchGeneration,
-        sink: &dyn ResultSink,
-    ) -> bool {
-        let mut state = self.lock_inline();
-        if state.generation != Some(generation) || state.sent {
-            return false;
-        }
-        state.sent = true;
-        sink.send(SearchMessage::Inline(None)).is_err()
+    /// word goes out under the lock of the search, as in `offer_inline`, so
+    /// a refresh that picks a winner after it cannot be overtaken by it.
+    pub(super) fn finish_inline(&self, generation: SearchGeneration) {
+        self.current.of(generation, |on_screen| {
+            if !on_screen.inline.sent {
+                on_screen.inline.sent = true;
+                on_screen.send(SearchMessage::Inline(None));
+            }
+        });
     }
 }
 

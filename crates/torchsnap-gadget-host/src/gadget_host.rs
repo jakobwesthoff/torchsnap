@@ -32,8 +32,7 @@ use torchsnap_gadget_services::host_api::gadget_status::{GadgetStatus, GadgetSta
 use torchsnap_gadget_services::host_api::host::{ShellServices, SystemServices};
 use torchsnap_gadget_services::host_api::shortcuts::Shortcut;
 
-use crate::search::EntryStore;
-use crate::search::InlineState;
+use crate::search::CurrentSearch;
 use crate::search::RefreshHub;
 use crate::shortcuts::ShortcutProblems;
 
@@ -53,7 +52,8 @@ pub struct GadgetHost {
     pub(crate) shell: Arc<dyn ShellServices>,
     /// The one watch of the clipboard that the gadgets share.
     pub(crate) clipboard_watch: Arc<ClipboardWatchService>,
-    pub(crate) entry_store: EntryStore,
+    /// What the host holds about the search on screen.
+    pub(crate) current: CurrentSearch,
 
     pub(crate) watched_keys: HashSet<String>,
     pub(crate) shortcut_signal_tx: mpsc::Sender<()>,
@@ -70,13 +70,8 @@ pub struct GadgetHost {
     /// What is wrong with each gadget, as Settings and the launcher
     /// notice show it.
     pub(crate) status: Arc<GadgetStatusStore>,
-    /// The search on screen and when a gadget may refresh its part of it.
+    /// When a gadget may refresh its part of the search on screen.
     pub(crate) refresh: Arc<RefreshHub>,
-    /// Which gadget's inline view the launcher shows.
-    pub(crate) inline: std::sync::Mutex<InlineState>,
-    /// The serial of the next inline view sent. It only grows, across
-    /// searches, so a serial names one showing for the life of the host.
-    pub(crate) next_inline_serial: std::sync::atomic::AtomicU64,
     /// Orders the search calls of one generation by when the host made
     /// them, a refresh after the keystroke search it refreshes.
     pub(crate) next_search_sequence: AtomicU64,
@@ -115,7 +110,7 @@ impl GadgetHost {
             clipboard_watch: ClipboardWatchService::new(Arc::clone(&system)),
             system,
             shell,
-            entry_store: EntryStore::new(),
+            current: CurrentSearch::default(),
             watched_keys: HashSet::new(),
             shortcut_signal_tx: tx,
             shortcut_signal_rx: std::sync::Mutex::new(Some(rx)),
@@ -123,8 +118,6 @@ impl GadgetHost {
             last_registered: std::sync::Mutex::default(),
             status: Arc::default(),
             refresh: RefreshHub::new(),
-            inline: std::sync::Mutex::default(),
-            next_inline_serial: std::sync::atomic::AtomicU64::new(1),
             next_search_sequence: AtomicU64::new(0),
             notes: GadgetNotes::new(Arc::new(
                 torchsnap_gadget_runtime::runtime::clock::SystemClock,

@@ -20,6 +20,7 @@
 // =========================================================
 
 use crate::search::RowOrder;
+use crate::search::current_search::{Searched, Ticket};
 use crate::search::run::{call_in_search, sends_a_batch};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -32,8 +33,6 @@ use torchsnap_gadget_runtime::RuntimeTimers;
 use torchsnap_gadget_runtime::runtime::clock::{Clock, SystemClock};
 use torchsnap_gadget_runtime::runtime::lane::Timers;
 use torchsnap_gadget_services::host_api::commands::types::ResultSource;
-use torchsnap_gadget_services::host_api::search_order::SearchGeneration;
-use torchsnap_gadget_services::host_api::sinks::ResultSink;
 
 /// How long a source waits between two refresh runs.
 pub(crate) const REFRESH_WINDOW: Duration = Duration::from_millis(250);
@@ -152,38 +151,12 @@ impl RefreshGate {
     }
 }
 
-// =========================================================
-// The search a refresh belongs to
-// =========================================================
-
-/// What a source was asked in the running search, so a refresh asks it the
-/// same.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Searched {
-    /// The text the source matched or the gadget's `search` got (the query
-    /// without a routed prefix).
-    pub query: String,
-    /// The prefix that routed the search to this gadget alone.
-    pub prefix: Option<String>,
-}
-
-/// The search of the launcher that is on screen.
-#[derive(Clone)]
-pub(super) struct ActiveSearch {
-    pub generation: SearchGeneration,
-    pub sink: Arc<dyn ResultSink>,
-    /// The sources whose answer to a keystroke reached the sink.
-    pub searched: HashMap<ResultSource, Searched>,
-}
-
 /// The host a hub refreshes through, known once the host is shared.
 type HostSlot = Arc<OnceLock<Weak<GadgetHost>>>;
 
-/// Remembers the search on screen and decides when a source may refresh
-/// its part of it.
+/// Decides when a source may refresh its part of the search on screen.
 pub(crate) struct RefreshHub {
     gate: Arc<RefreshGate>,
-    active: Mutex<Option<ActiveSearch>>,
     host: HostSlot,
 }
 
@@ -201,7 +174,6 @@ impl RefreshHub {
         });
         Arc::new(Self {
             gate: RefreshGate::new(Arc::new(SystemClock), Arc::new(RuntimeTimers), run),
-            active: Mutex::new(None),
             host,
         })
     }
@@ -211,62 +183,6 @@ impl RefreshHub {
         torchsnap_base::best_effort::discard(self.host.set(host), "a host binds its hub once");
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<ActiveSearch>> {
-        self.active
-            .lock()
-            .expect("the hub's lock is never held across a panic")
-    }
-
-    /// A new search replaces the one on screen.
-    pub(super) fn begin(&self, generation: SearchGeneration, sink: Arc<dyn ResultSink>) {
-        *self.lock() = Some(ActiveSearch {
-            generation,
-            sink,
-            searched: HashMap::new(),
-        });
-    }
-
-    /// The source's answer to a keystroke of the search `generation`
-    /// reached the sink.
-    pub(super) fn record(
-        &self,
-        generation: SearchGeneration,
-        source: &ResultSource,
-        query: &str,
-        prefix: Option<&str>,
-    ) {
-        let mut active = self.lock();
-        let Some(active) = active.as_mut().filter(|a| a.generation == generation) else {
-            return;
-        };
-        active.searched.insert(
-            source.clone(),
-            Searched {
-                query: query.to_owned(),
-                prefix: prefix.map(str::to_owned),
-            },
-        );
-    }
-
-    /// The search on screen and what `source` was asked in it.
-    pub(super) fn ticket(&self, source: &ResultSource) -> Option<(ActiveSearch, Searched)> {
-        let active = self.lock().clone()?;
-        let searched = active.searched.get(source)?.clone();
-        Some((active, searched))
-    }
-
-    /// The search that owns `sink` is over (its handle was dropped or the
-    /// sink closed).
-    pub(super) fn end(&self, sink: &Arc<dyn ResultSink>) {
-        let mut active = self.lock();
-        if active
-            .as_ref()
-            .is_some_and(|active| Arc::ptr_eq(&active.sink, sink))
-        {
-            *active = None;
-        }
-    }
-
     /// The part `source` has of the search on screen is out of date.
     pub(crate) fn ask(&self, source: &ResultSource) {
         self.gate.ask(source);
@@ -274,13 +190,6 @@ impl RefreshHub {
 
     pub(super) fn keystroke(&self, source: &ResultSource) -> KeystrokeSearch {
         self.gate.keystroke(source)
-    }
-
-    /// The generation and sink of the search on screen.
-    pub(super) fn active(&self) -> Option<(SearchGeneration, Arc<dyn ResultSink>)> {
-        self.lock()
-            .as_ref()
-            .map(|active| (active.generation, Arc::clone(&active.sink)))
     }
 
     /// `gadget` stopped running: its inline view leaves the search on
@@ -329,30 +238,30 @@ impl GadgetHost {
         // No record when the search on screen matched no catalog: a
         // gadget publishes whenever its list changes, mostly with the
         // launcher closed.
-        let Some((search, searched)) = self.refresh.ticket(&ResultSource::Catalog) else {
+        let Some(Ticket {
+            generation,
+            sink,
+            searched,
+        }) = self.current.ticket(&ResultSource::Catalog)
+        else {
             return;
         };
-        let generation = search.generation;
-        if !self.entry_store.is_current(generation) {
-            return;
-        }
         let entries = Arc::new(self.match_catalogs(&searched.query).await);
 
         // The match took its time: the user may have typed on.
-        if !self.entry_store.is_current(generation) {
+        if !self.current.is_current(generation) {
             return;
         }
-        self.entry_store
+        self.current
             .insert(generation, ResultSource::Catalog, Arc::clone(&entries));
-        if search
-            .sink
+        if sink
             .send(SearchMessage::Refreshed {
                 source: ResultSource::Catalog,
                 entries,
             })
             .is_err()
         {
-            self.refresh.end(&search.sink);
+            self.current.end(&sink);
         }
     }
 
@@ -361,7 +270,12 @@ impl GadgetHost {
         let source = ResultSource::Gadget {
             id: gadget_id.clone(),
         };
-        let Some((search, searched)) = self.refresh.ticket(&source) else {
+        let Some(Ticket {
+            generation,
+            sink,
+            searched,
+        }) = self.current.ticket(&source)
+        else {
             torchsnap_base::record!(
                 self.console.for_gadget(gadget_id.as_str()),
                 Debug,
@@ -370,10 +284,6 @@ impl GadgetHost {
             );
             return;
         };
-        let generation = search.generation;
-        if !self.entry_store.is_current(generation) {
-            return;
-        }
         let Some(gadget) = self
             .enabled_slot(gadget_id)
             .map(|slot| Arc::clone(&slot.gadget))
@@ -400,26 +310,24 @@ impl GadgetHost {
         .flatten();
 
         // The gadget took its time: the user may have typed on.
-        if !self.entry_store.is_current(generation) {
+        if !self.current.is_current(generation) {
             return;
         }
         let Some(mut response) = response else {
             return;
         };
         let inline = response.inline.take();
-        let mut closed = false;
 
         if sends_a_batch(&response) {
             let entries = self.ranked_rows(generation, gadget_id, response, row_order);
-            closed |= search
-                .sink
+            if sink
                 .send(SearchMessage::Refreshed { source, entries })
-                .is_err();
+                .is_err()
+            {
+                self.current.end(&sink);
+            }
         }
-        closed |= self.update_inline(generation, gadget_id, inline, true, search.sink.as_ref());
-        if closed {
-            self.refresh.end(&search.sink);
-        }
+        self.update_inline(generation, gadget_id, inline, true);
     }
 }
 

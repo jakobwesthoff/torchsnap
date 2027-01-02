@@ -3,10 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::actions::{records_use, resolve_and_record_use};
-use crate::search::{EntryStore, Unresolved};
+use crate::search::{CurrentSearch, Unresolved};
 use crate::test_support::host_fixture::*;
 use crate::test_support::mock_gadget::MockGadget;
-use crate::test_support::mock_gadget::{keep_answer, scored_entry, store_with_entry};
+use crate::test_support::mock_gadget::{
+    keep_answer, scored_entry, search_with_entry, unheard_sink,
+};
 use std::sync::Arc;
 use torchsnap_base::console::Collector;
 use torchsnap_gadget_manifest::test_support::entry as address;
@@ -18,8 +20,8 @@ use torchsnap_ui_kit::{Actions, Slot};
 
 // ---- resolve_and_record_use -------------------------------
 
-fn store_with_settings_entry() -> EntryStore {
-    store_with_entry(
+fn search_with_settings_entry() -> CurrentSearch {
+    search_with_entry(
         Actions::new()
             .primary("Join", "join".to_string())
             .open_settings("settings".to_string()),
@@ -35,10 +37,14 @@ fn score_of(frecency: &FrecencyStore, row: &EntryRef) -> u32 {
 #[test]
 fn running_an_action_records_a_use() {
     let (frecency, _dir) = FrecencyStore::for_tests();
-    let store = store_with_settings_entry();
+    let current = search_with_settings_entry();
 
-    let command =
-        resolve_and_record_use(&store, &frecency, &address("gadget-a", "e1"), Slot::Primary);
+    let command = resolve_and_record_use(
+        &current,
+        &frecency,
+        &address("gadget-a", "e1"),
+        Slot::Primary,
+    );
 
     assert_eq!(command, Ok("join".to_string()));
     assert!(score_of(&frecency, &address("gadget-a", "e1")) > 0);
@@ -50,14 +56,14 @@ fn running_an_action_records_a_use() {
 #[test]
 fn a_result_row_in_the_prefix_of_the_views_is_not_recorded() {
     let (frecency, _dir) = FrecencyStore::for_tests();
-    let store = EntryStore::new();
-    let generation = store.begin_search();
+    let current = CurrentSearch::default();
+    let generation = current.begin(unheard_sink());
     let mut entry = scored_entry("view:picker:a", 1);
     entry.actions = Actions::new().primary("Join", "join".to_string());
-    keep_answer(&store, generation, "gadget-a", entry);
+    keep_answer(&current, generation, "gadget-a", entry);
 
     let command = resolve_and_record_use(
-        &store,
+        &current,
         &frecency,
         &address("gadget-a", "view:picker:a"),
         Slot::Primary,
@@ -82,15 +88,20 @@ fn a_result_row_in_the_prefix_of_the_views_is_not_recorded() {
 #[test]
 fn an_unresolved_action_records_nothing() {
     let (frecency, _dir) = FrecencyStore::for_tests();
-    let store = store_with_settings_entry();
+    let current = search_with_settings_entry();
 
     let unknown = resolve_and_record_use(
-        &store,
+        &current,
         &frecency,
         &address("gadget-a", "ghost"),
         Slot::Primary,
     );
-    let empty = resolve_and_record_use(&store, &frecency, &address("gadget-a", "e1"), Slot::Delete);
+    let empty = resolve_and_record_use(
+        &current,
+        &frecency,
+        &address("gadget-a", "e1"),
+        Slot::Delete,
+    );
 
     assert_eq!(unknown, Err(Unresolved::UnknownEntry));
     assert_eq!(empty, Err(Unresolved::EmptySlot));
@@ -102,10 +113,10 @@ fn an_unresolved_action_records_nothing() {
 #[test]
 fn opening_settings_records_nothing() {
     let (frecency, _dir) = FrecencyStore::for_tests();
-    let store = store_with_settings_entry();
+    let current = search_with_settings_entry();
 
     let command = resolve_and_record_use(
-        &store,
+        &current,
         &frecency,
         &address("gadget-a", "e1"),
         Slot::OpenSettings,
@@ -137,12 +148,12 @@ fn records_of_executing(item_id: &str, slot: Slot) -> Vec<Arc<torchsnap_base::co
     fixture.add_gadget(Arc::new(MockGadget::new("gadget-a")));
     let collector = Collector::new(true);
     fixture.host.set_console(collector.log());
-    let generation = fixture.host.entry_store.begin_search();
+    let generation = fixture.host.current.begin(unheard_sink());
     let mut entry = scored_entry(item_id, 1);
     entry.actions = Actions::new()
         .primary("Do", "do-it".to_string())
         .open_settings("settings".to_string());
-    keep_answer(&fixture.host.entry_store, generation, "gadget-a", entry);
+    keep_answer(&fixture.host.current, generation, "gadget-a", entry);
     fixture
         .host
         .execute(&address("gadget-a", item_id), slot, None)
@@ -261,10 +272,10 @@ fn the_record_of_an_entry_that_is_gone_leaves_out_the_query_of_its_key() {
 #[test]
 fn an_action_hands_the_stamp_of_its_key_press_to_the_gadget() {
     let (fixture, seen, _sink) = stamp_fixture();
-    let generation = fixture.host.entry_store.begin_search();
+    let generation = fixture.host.current.begin(unheard_sink());
     let mut entry = scored_entry("e1", 1);
     entry.actions = Actions::new().primary("Do", "do-it".to_string());
-    keep_answer(&fixture.host.entry_store, generation, "stamper", entry);
+    keep_answer(&fixture.host.current, generation, "stamper", entry);
 
     fixture
         .host

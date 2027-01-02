@@ -28,11 +28,9 @@ impl GadgetHost {
     /// their results stream to the launcher as each gadget
     /// completes.
     pub async fn search(&self, query: &str, sink: Arc<dyn ResultSink>) {
-        // Entries of an older, still-running search arrive tagged
-        // with its generation and are dropped by the store.
-        let generation = self.entry_store.begin_search();
-        self.begin_inline(generation);
-        self.refresh.begin(generation, Arc::clone(&sink));
+        // Answers of an older, still-running search arrive tagged with
+        // its generation and are dropped.
+        let generation = self.current.begin(Arc::clone(&sink));
         let on_results: &dyn ResultSink = &*sink;
 
         // Opened here, so its duration is the search's. Nothing is kept
@@ -110,16 +108,14 @@ impl GadgetHost {
                 }),
                 "the receiver may be gone",
             );
-            // A closed sink means the receiver is gone; the search ends
-            // with this answer anyway.
-            self.update_inline(generation, &source, inline, false, on_results);
-            self.refresh.record(
+            self.update_inline(generation, &source, inline, false);
+            self.current.record(
                 generation,
                 &result_source,
                 &searched_text,
                 Some(&prefix_owned),
             );
-            self.finish_inline(generation, on_results);
+            self.finish_inline(generation);
             torchsnap_base::best_effort::discard(
                 on_results.send(SearchMessage::Done),
                 "the receiver may be gone",
@@ -148,7 +144,7 @@ impl GadgetHost {
         // Always emit — the launcher uses the catalog batch as
         // the canonical "new generation, recompute" signal, so
         // an empty catalog must still cross the wire.
-        self.entry_store.insert(
+        self.current.insert(
             generation,
             ResultSource::Catalog,
             Arc::clone(&catalog_results),
@@ -160,7 +156,7 @@ impl GadgetHost {
             }),
             "the receiver may be gone",
         );
-        self.refresh
+        self.current
             .record(generation, &ResultSource::Catalog, query, None);
         drop(keystroke);
 
@@ -201,7 +197,7 @@ impl GadgetHost {
             });
         }
         if inline_pending == 0 {
-            self.finish_inline(generation, on_results);
+            self.finish_inline(generation);
         }
 
         let asked = join_set.len();
@@ -215,12 +211,12 @@ impl GadgetHost {
             // (busy or starting) answers nothing and asks for this search
             // again once it can answer.
             let result_source = ResultSource::Gadget { id: source.clone() };
-            self.refresh.record(generation, &result_source, query, None);
+            self.current.record(generation, &result_source, query, None);
 
             let Some(mut response) = response else {
                 keystrokes.remove(&source);
                 if may_offer {
-                    self.inline_answered(&mut inline_pending, generation, on_results);
+                    self.inline_answered(&mut inline_pending, generation);
                 }
                 continue;
             };
@@ -242,16 +238,14 @@ impl GadgetHost {
                     "the receiver may be gone",
                 );
             }
-            // The receiver may be gone; the other gadgets' answers are
-            // drained all the same.
-            self.update_inline(generation, &source, inline, false, on_results);
+            self.update_inline(generation, &source, inline, false);
             if may_offer {
-                self.inline_answered(&mut inline_pending, generation, on_results);
+                self.inline_answered(&mut inline_pending, generation);
             }
             keystrokes.remove(&source);
         }
 
-        self.finish_inline(generation, on_results);
+        self.finish_inline(generation);
         torchsnap_base::best_effort::discard(
             on_results.send(SearchMessage::Done),
             "the receiver may be gone",
@@ -273,21 +267,16 @@ impl GadgetHost {
     /// The search that owns `sink` is over: its handle was dropped. A
     /// gadget's refresh no longer reaches the sink.
     pub fn end_search(&self, sink: &Arc<dyn ResultSink>) {
-        self.refresh.end(sink);
+        self.current.end(sink);
     }
 
     /// One more gadget of the fan-out that may offer an inline view
     /// answered. After the last of them, the launcher gets the definitive
     /// word on the inline view, if no other message gave it yet.
-    fn inline_answered(
-        &self,
-        pending: &mut usize,
-        generation: SearchGeneration,
-        sink: &dyn ResultSink,
-    ) {
+    fn inline_answered(&self, pending: &mut usize, generation: SearchGeneration) {
         *pending -= 1;
         if *pending == 0 {
-            self.finish_inline(generation, sink);
+            self.finish_inline(generation);
         }
     }
 
@@ -309,7 +298,7 @@ impl GadgetHost {
             RowOrder::Merged => entries.sort_by(|a, b| a.cmp_sort_key(b)),
         }
         let hits = Arc::new(Hits::answered(entries));
-        self.entry_store.insert(
+        self.current.insert(
             generation,
             ResultSource::Gadget { id: source.clone() },
             Arc::clone(&hits),
