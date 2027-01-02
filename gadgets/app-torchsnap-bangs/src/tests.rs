@@ -65,6 +65,13 @@ fn an_empty_database_without_network_imports_the_bundled_bangs() {
 }
 
 #[test]
+fn an_import_of_the_bundled_bangs_says_so() {
+    let _gadget = started_offline();
+    let messages = Fakes::current().take_messages(Level::Info);
+    assert_eq!(messages, ["Imported the bundled bang database"]);
+}
+
+#[test]
 fn a_restart_finds_the_data_and_does_not_import_again() {
     let mut gadget = started_offline();
     testing::restart(&mut gadget).expect("restarts");
@@ -225,11 +232,18 @@ fn a_restart_with_data_asks_the_network_for_nothing() {
 #[test]
 fn without_the_bundled_file_the_gadget_starts_empty_and_the_network_fills_it() {
     let mut gadget = testing::start::<BangsGadget>().expect("start never fails on missing data");
-    let errors = Fakes::current().take_messages(Level::Error);
+    let records = Fakes::current().take_logs();
+    let [record] = records.as_slice() else {
+        panic!("one record of the failed import, and none of a success: {records:?}");
+    };
+    assert_eq!(record.level, Level::Error);
     assert!(
-        errors.iter().any(|m| m.contains("bundled import failed")),
-        "{errors:?}"
+        record
+            .message
+            .starts_with("Could not import the bundled bang database: "),
+        "{record:?}"
     );
+    assert_eq!(record.fields[0].key, "reason", "{record:?}");
     assert!(testing::query(&gadget, "!x rust").0.is_nothing());
     assert_eq!(waiting_for(), [NETWORK_URL]);
     let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(NETWORK_BANGS));
@@ -252,11 +266,18 @@ fn the_refresh_asks_the_one_origin_the_manifest_grants() {
 #[test]
 fn without_network_and_without_the_bundled_file_the_gadget_starts_empty_and_says_so() {
     let gadget = testing::start::<BangsGadget>().expect("start never fails on missing data");
-    let errors = Fakes::current().take_messages(Level::Error);
+    let records = Fakes::current().take_logs();
+    let [record] = records.as_slice() else {
+        panic!("one record of the failed import, and none of a success: {records:?}");
+    };
+    assert_eq!(record.level, Level::Error);
     assert!(
-        errors.iter().any(|m| m.contains("bundled import failed")),
-        "{errors:?}"
+        record
+            .message
+            .starts_with("Could not import the bundled bang database: "),
+        "{record:?}"
     );
+    assert_eq!(record.fields[0].key, "reason", "{record:?}");
     assert!(testing::query(&gadget, "!g rust").0.is_nothing());
 }
 

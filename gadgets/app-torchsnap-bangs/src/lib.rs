@@ -90,10 +90,7 @@ impl Gadget for BangsGadget {
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
         let db = sql_storage::connection();
         let cmd = match check_has_data(&db) {
-            Ok(true) => {
-                info!("Bangs enabled (existing data in SQL store)");
-                Cmd::none()
-            }
+            Ok(true) => Cmd::none(),
             Ok(false) => {
                 // First launch after install, or the SQL store
                 // was cleared. The bundled `bang.json` makes bangs
@@ -102,10 +99,13 @@ impl Gadget for BangsGadget {
                 // so a failed download only warns. A missing
                 // bundled file leaves the store empty and the
                 // download still runs.
-                if let Err(e) = import_from_builtin(&db) {
-                    error!("Bangs: bundled import failed: {e}");
+                match import_from_builtin(&db) {
+                    Ok(()) => info!("Imported the bundled bang database"),
+                    Err(e) => error!(
+                        reason = e.as_str();
+                        "Could not import the bundled bang database: {e}"
+                    ),
                 }
-                info!("Bangs enabled (imported bundled bang database)");
                 Cmd::run(REFRESH_TASK, refresh_from_network())
             }
             Err(e) => {
