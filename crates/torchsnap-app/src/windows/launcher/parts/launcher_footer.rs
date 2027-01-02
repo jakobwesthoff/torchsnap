@@ -9,7 +9,7 @@
 
 use gpui::{App, IntoElement, RenderOnce, SharedString, Window};
 
-use crate::shared::launcher_parts::slots::{FooterState, Hint};
+use crate::windows::launcher::slots::{FooterState, Hint};
 use torchsnap_ui::layout::{HintBar, HintItem};
 
 /// The name of the footer in the window, which its tests find it by.

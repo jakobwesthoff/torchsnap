@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::ports::launcher::ResultSource;
-use crate::shared::launcher_parts::RowIcon;
 use crate::test_support::hits;
 use crate::test_support::ids::gid;
+use crate::windows::launcher::parts::RowIcon;
 use std::cell::Cell;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -24,12 +24,12 @@ use super::results_panel::results_accessible;
 use super::session::LauncherServices;
 use crate::models::settings::SaveState;
 use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
-use crate::shared::launcher_parts::slots::ALL_SLOTS;
 use crate::shell::spec::OpenRequest;
 use crate::test_support::mascot_set::dir_store;
 use crate::test_support::settings::{
     MakeSettings, run_held_writes, settings_model, settings_model_held,
 };
+use crate::windows::launcher::slots::ALL_SLOTS;
 use torchsnap_ui::a11y::{Accessible, Role};
 
 /// Answers every search at once with the entries whose title contains
@@ -2301,7 +2301,7 @@ fn the_mascot_info_covers_the_card_and_wraps_a_long_text(cx: &mut TestAppContext
 
 #[gpui::test]
 fn a_click_on_the_search_row_under_the_mascot_info_closes_it(cx: &mut TestAppContext) {
-    use crate::shared::launcher_parts::mascot_info_overlay::Phase;
+    use crate::windows::launcher::parts::mascot_info_overlay::Phase;
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
     show_mascot_info(&launcher, cx);
     let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
@@ -3778,7 +3778,7 @@ fn double_click_on_the_mascot(click_count: usize, cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn a_double_click_on_the_mascot_opens_the_info_overlay(cx: &mut TestAppContext) {
-    use crate::shared::launcher_parts::mascot_info_overlay::Phase;
+    use crate::windows::launcher::parts::mascot_info_overlay::Phase;
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
     show_a_mascot_with_alt(&launcher, "Snappy waves.", cx);
     let phase = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
@@ -3797,7 +3797,7 @@ fn a_double_click_on_the_mascot_opens_the_info_overlay(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn a_mascot_without_alt_text_opens_no_overlay(cx: &mut TestAppContext) {
-    use crate::shared::launcher_parts::mascot_info_overlay::Phase;
+    use crate::windows::launcher::parts::mascot_info_overlay::Phase;
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
     show_a_mascot_with_alt(&launcher, "", cx);
     double_click_on_the_mascot(2, cx);

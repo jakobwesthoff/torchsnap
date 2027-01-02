@@ -16,7 +16,7 @@ Several labels the user sees name Finder, the macOS file manager. On Linux there
 
 ## Where Finder is named (2026-12-08)
 
-- `crates/torchsnap-app/src/shared/launcher_parts/slots.rs`, `action_label`: the default label of the `Reveal` action slot is "Reveal in Finder", for every gadget that uses the slot without a label of its own.
+- `crates/torchsnap-app/src/windows/launcher/slots.rs`, `action_label`: the default label of the `Reveal` action slot is "Reveal in Finder", for every gadget that uses the slot without a label of its own.
 - `gadgets/app-torchsnap-launcher/src/lib.rs`, `catalog`: the App Launcher's secondary action "Reveal in Finder".
 - `crates/torchsnap-app/src/windows/settings/pages/developer.rs`: the Developer page's button "Show in Finder" next to the log file's path.
 - The docs say "Finder" in those places too (torchsnap-docs, for example `start/gadgets/app-launcher.mdx`).

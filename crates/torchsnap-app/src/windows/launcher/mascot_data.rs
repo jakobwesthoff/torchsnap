@@ -22,7 +22,7 @@ use anyhow::{Context as _, Result};
 use jiff::ZonedDateTime;
 use torchsnap_platform::MascotStore;
 
-use crate::shared::launcher_parts::mascot::MascotInfo;
+use crate::windows::launcher::parts::mascot::MascotInfo;
 
 /// The occasions in their priority order, named after the conditions of
 /// `crate::mascot::conditions`.

@@ -45,7 +45,6 @@ use crate::ports::launcher::{
     EndReason, OpenRefused, OpenView, RememberedItem, Route, SessionId, ViewHandle, ViewImages,
     ViewInput, ViewMessage, ViewTree,
 };
-use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::view_trace::{self, Detail, Step};
@@ -53,6 +52,7 @@ use crate::views::activation::UserActivation;
 use crate::views::content_images::ImageRequest;
 use crate::views::keyboard::ViewKeyboard;
 use crate::views::owner;
+use crate::windows::launcher::slots::{self, FooterState};
 
 /// How long a view may work on what the user sent before the launcher
 /// shows that it is busy.

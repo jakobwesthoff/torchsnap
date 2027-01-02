@@ -6,9 +6,9 @@ use jiff::civil::date;
 use jiff::tz::TimeZone;
 
 use super::*;
-use crate::shared::launcher_parts::mascot::{MascotMode, place};
 use crate::test_support::log_capture::logged_during;
 use crate::test_support::mascot_set::{dir_store, pack_store};
+use crate::windows::launcher::parts::mascot::{MascotMode, place};
 use crate::windows::launcher::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
 
 fn shipped() -> MascotData {

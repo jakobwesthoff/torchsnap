@@ -28,7 +28,7 @@ The mascot set is made and changed in torchsnap-mascot, and a hand edit of
 its files here is overwritten by the next export. Per mascot the data holds
 `alt`, `nsfw`, `character`, `group`, `occasions`, `ground_anchor` (the `x` and
 `y` of the point where the figure stands, as fractions of the image) and
-`box_left`. `place` in `crates/torchsnap-app/src/shared/launcher_parts/mascot.rs`
+`box_left`. `place` in `crates/torchsnap-app/src/windows/launcher/parts/mascot.rs`
 puts the ground anchor on a feet line below the card's top edge: on the card's
 centre in centre mode, and in sidekick mode as a mirrored figure at an inset
 of 48 points from the card's right edge. A sidekick whose mirrored visible

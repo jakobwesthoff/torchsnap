@@ -19,8 +19,8 @@ use super::{
     CARD_TOP_OFFSET, CARD_WIDTH, Launcher, WINDOW_WIDTH, mascot_lifecycle, placement, session,
     snow, unplaced_window_height,
 };
-use crate::shared::launcher_parts::mascot;
 use crate::shell::spec::{FadeSpec, OpenRequest, Presentation, WindowId, WindowSpec};
+use crate::windows::launcher::parts::mascot;
 
 /// How long the launcher takes to fade in when it opens.
 pub(super) const FADE_IN_DURATION: Duration = Duration::from_millis(80);

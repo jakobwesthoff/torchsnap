@@ -45,7 +45,7 @@ What remains is user overrides for the in-app keys, the conflict rules for gadge
   Cmd+Backspace, `open-settings` Cmd+,), in one table of the launcher
   window (`keys()` in `crates/torchsnap-app/src/windows/launcher/actions.rs`,
   one `slot_*` key context per slot, with the keys in
-  `crates/torchsnap-app/src/shared/launcher_parts/slots.rs`). User
+  `crates/torchsnap-app/src/windows/launcher/slots.rs`). User
   rebinding would change that table.
 
 ## Gadget-defined actions with their own bindings

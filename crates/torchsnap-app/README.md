@@ -14,9 +14,13 @@ of the start, one function per step.
 
 There are five windows: `Launcher`, `Settings`, `Console`, `Update` and
 `Welcome` (`WindowId` in `src/shell/spec.rs`). Each one lives in its own
-module under `src/windows/` and doesn't import any other window. A window
-implements `WindowSpec` and registers with `shell::registry`, which opens,
-focuses and closes it.
+module under `src/windows/` and doesn't import any other window. There's one
+exception. The pieces the launcher is drawn from, such as its result row,
+are in `windows::launcher::parts`, and the welcome window builds its
+preview of the launcher from them.
+
+A window implements `WindowSpec` and registers with `shell::registry`, which
+opens, focuses and closes it.
 
 A window only shows what its models hold. A model talks to core through
 one trait in `src/ports/`, and that trait takes and returns plain data and

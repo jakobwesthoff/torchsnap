@@ -24,6 +24,8 @@ Amended by [86. Keep the crate and dependency tables in the architecture test](0
 
 Amended by [126. Keep plain data types described on both sides of the platform border](0126-keep-plain-data-types-described-on-both-sides-of-the-platform-border.md): plain data types that cross the border to the platform are declared on both sides, and no shared crate holds them.
 
+Amended by [138. Keep the launcher's pieces in the launcher window and let other windows borrow them](0138-keep-the-launcher-s-pieces-in-the-launcher-window-and-let-other-windows-borrow-them.md): a window may import `windows::launcher::parts`, the one import of another window that is allowed.
+
 ## Context
 
 Torchsnap's windows were React pages in Tauri WebViews, built by a

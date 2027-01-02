@@ -114,13 +114,19 @@ fn is_crate_path_into(path: &[String], modules: &[&str]) -> bool {
         if first == "crate" && modules.contains(&second.as_str()))
 }
 
+/// The one module a window lends to the others: the pieces the launcher is
+/// drawn from (ADR 138). Only the spelling from `crate::` counts.
+const LAUNCHER_PARTS: &[&str] = &["crate", "windows", "launcher", "parts"];
+
 /// The paths of `file`, a file of the window `window`, that reach
 /// another window, the adapters or the bridge, as `line: path`.
 fn window_violations(window: &str, windows: &[String], file: &syn::File) -> Vec<String> {
     let mut found = Vec::new();
     for (line, path) in paths_of(file) {
+        let lent = path.len() >= LAUNCHER_PARTS.len()
+            && has_run(&path[..LAUNCHER_PARTS.len()], LAUNCHER_PARTS);
         for other in windows.iter().filter(|other| other.as_str() != window) {
-            if has_run(&path, &["windows", other]) {
+            if has_run(&path, &["windows", other]) && !lent {
                 found.push(format!("{line}: windows::{other}"));
             }
             if has_run(&path, &["super", "super", other]) {
@@ -276,10 +282,6 @@ fn every_window_starts_from_the_window_root() {
 /// outside their tests, each with the reason. The list may only shrink: a
 /// new shared component takes plain data, as the ui crate's do.
 const SHARED_DOMAIN_FILES: &[(&str, &str)] = &[
-    (
-        "launcher_parts/slots.rs",
-        "the action slots are the launcher's own domain (ports::launcher)",
-    ),
     ("icons.rs", "the cache is keyed by the port's entry icon"),
     ("gadget_icon.rs", "maps the gadget model's icons"),
     (
@@ -376,13 +378,62 @@ mod planted {
         );
     }
 
+    #[test]
+    fn a_window_may_name_the_launcher_parts_and_nothing_else_of_the_launcher() {
+        let windows = ["launcher".to_owned(), "welcome".to_owned()];
+        let violations = |text: &str| window_violations("welcome", &windows, &snippet(text));
+        for allowed in [
+            "use crate::windows::launcher::parts::LauncherMascot;",
+            "use crate::windows::launcher::parts::{mascot, search_row};",
+            "use crate::windows::{launcher::parts::mascot::MascotPlacement};",
+            "use crate::windows::launcher::parts::*;",
+            "fn f() {\n    crate::windows::launcher::parts::search_row();\n}",
+        ] {
+            assert!(violations(allowed).is_empty(), "{allowed}");
+        }
+        for refused in [
+            "use crate::windows::launcher::view::X;",
+            "use crate::windows::launcher;",
+            "use crate::windows::launcher::*;",
+            "use crate::windows::launcher::{self, parts::X};",
+            "use crate::windows::launcher::parts_of_another_kind::X;",
+        ] {
+            assert_eq!(violations(refused), ["1: windows::launcher"], "{refused}");
+        }
+        for refused in [
+            "use super::super::launcher::view::X;",
+            "use super::super::launcher::parts::X;",
+        ] {
+            assert_eq!(
+                violations(refused),
+                ["1: super::super::launcher"],
+                "{refused}"
+            );
+        }
+    }
+
+    /// Only the launcher lends pieces: a `parts` module of another window
+    /// stays its own.
+    #[test]
+    fn a_window_naming_the_parts_of_a_window_other_than_the_launcher_is_caught() {
+        let windows = ["settings".to_owned(), "welcome".to_owned()];
+        assert_eq!(
+            window_violations(
+                "welcome",
+                &windows,
+                &snippet("use crate::windows::settings::parts::X;")
+            ),
+            ["1: windows::settings"]
+        );
+    }
+
     /// The text rule missed a name inside a `use` group and took a window
     /// named like the start of another for it.
     #[test]
     fn a_window_in_a_use_group_is_caught_and_a_longer_name_is_not_taken_for_it() {
         let windows = [
             "launcher".to_owned(),
-            "launcher_parts".to_owned(),
+            "launcher_extra".to_owned(),
             "settings".to_owned(),
         ];
         let violations = |text: &str| window_violations("settings", &windows, &snippet(text));
@@ -391,8 +442,8 @@ mod planted {
             ["1: windows::launcher"]
         );
         assert_eq!(
-            violations("use crate::windows::launcher_parts::X;"),
-            ["1: windows::launcher_parts"]
+            violations("use crate::windows::launcher_extra::X;"),
+            ["1: windows::launcher_extra"]
         );
     }
 

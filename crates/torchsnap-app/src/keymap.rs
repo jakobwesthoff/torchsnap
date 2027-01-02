@@ -16,8 +16,8 @@ use torchsnap_ui::keys::{KeySystem, host_os};
 use torchsnap_ui::text::text_field;
 
 use crate::actions::{CloseWindow, HideApp, HideOthers, Minimize, OpenSettings, Quit};
-use crate::shared::launcher_parts::slots;
 use crate::windows;
+use crate::windows::launcher::slots;
 
 /// The `app` keys, active in every window: the standard keys every window
 /// shares. Escape, Return and the arrows belong to the components and

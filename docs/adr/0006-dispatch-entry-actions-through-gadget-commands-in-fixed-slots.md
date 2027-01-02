@@ -39,7 +39,7 @@ optional action per slot (`Actions` in `torchsnap-ui-kit`, `Slot` with the
 wire names `primary`, `secondary`, `copy`, `reveal`, `delete` and
 `open-settings`). An action has an optional `label`, the `command` and a
 `destructive` flag. The slot alone decides the key, and
-`slot_key(slot, os)` in `shared/launcher_parts/slots.rs` is the one table
+`slot_key(slot, os)` in `windows/launcher/slots.rs` is the one table
 of them (ADR 34):
 
 | Slot | macOS key | Linux key | Label |

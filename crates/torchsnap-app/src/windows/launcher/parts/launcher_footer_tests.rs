@@ -7,7 +7,7 @@ use torchsnap_ui_kit::Slot;
 
 use super::*;
 use crate::ports::launcher::Action;
-use crate::shared::launcher_parts::slots::RunSlot;
+use crate::windows::launcher::slots::RunSlot;
 use torchsnap_ui::test_support::{laid_out_height, probe};
 
 fn state() -> FooterState {

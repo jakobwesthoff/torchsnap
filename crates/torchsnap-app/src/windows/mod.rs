@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! One module per window. A window imports no other window; this file
-//! declares them and re-exports nothing, so the architecture test can
-//! find every cross-window path by the segments it is written with.
+//! One module per window. A window imports no other window, except for
+//! `launcher::parts` (ADR 138). This file declares them and re-exports
+//! nothing, so the architecture test can find every cross-window path by the
+//! segments it is written with.
 
 pub mod console;
 pub mod launcher;

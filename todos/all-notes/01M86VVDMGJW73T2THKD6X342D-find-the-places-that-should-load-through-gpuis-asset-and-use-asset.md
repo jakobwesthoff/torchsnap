@@ -34,13 +34,13 @@ Found by a search on 2026-11-24, not yet read:
 - `crates/torchsnap-ui/src/image.rs`: `ImageCache`, the bounded cache
   for lists; its module doc gives GPUI's missing eviction as the reason
   it exists. Its users: launcher icons
-  (`crates/torchsnap-app/src/shared/launcher_parts/icons.rs`,
+  (`crates/torchsnap-app/src/shared/icons.rs`,
   `IconCache`) and content pictures
   (`crates/torchsnap-app/src/views/content_images.rs`).
 - Other `img()` calls: `crates/torchsnap-ui/src/primitive/image.rs`, `crates/torchsnap-ui/src/primitive/icon.rs`,
   `crates/torchsnap-ui/src/icon.rs`,
   `crates/torchsnap-app/src/windows/welcome/mod.rs`,
-  `crates/torchsnap-app/src/shared/launcher_parts/launcher_mascot.rs`.
+  `crates/torchsnap-app/src/windows/launcher/parts/launcher_mascot.rs`.
 - Background work with a redraw afterwards:
   `crates/torchsnap-app/src/models/launcher_jobs.rs`,
   `crates/torchsnap-app/src/windows/launcher/view.rs`,

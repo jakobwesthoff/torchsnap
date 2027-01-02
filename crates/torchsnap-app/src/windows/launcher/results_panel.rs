@@ -30,8 +30,8 @@ use super::{
     FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, notify_after_draw, session,
 };
 use crate::shared::icons::{IconKey, IconState};
-use crate::shared::launcher_parts::{LauncherFooter, ResultRow, RowIcon};
 use crate::views::owner;
+use crate::windows::launcher::parts::{LauncherFooter, ResultRow, RowIcon};
 
 /// What the card shows while a query has results: under a hairline the
 /// inline view and the rows of the page with their scrollbar along the

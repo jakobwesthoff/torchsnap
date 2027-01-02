@@ -8,11 +8,11 @@
 //! while it shows; only the card inside changes.
 //!
 //! Behaviour follows the React launcher (`src/launcher/Launcher.tsx` and
-//! its hooks, at `7181e771`); the measurements follow its Tailwind classes, noted next to
-//! each block here and in the components (`crate::shared::launcher_parts`) the view
-//! is built from. The list's page and icon decodes follow the content
-//! from an observer, and the frame signal for the control channel comes
-//! from a next-frame callback.
+//! its hooks, at `7181e771`); the measurements follow its Tailwind classes,
+//! noted next to each block here and in the components ([`parts`]) the view
+//! is built from. The list's page and icon decodes follow the content from an
+//! observer, and the frame signal for the control channel comes from a
+//! next-frame callback.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -49,15 +49,15 @@ use crate::ports::launcher::{
     SourcedEntry,
 };
 use crate::shared::icons::{IconCache, IconKey};
-use crate::shared::launcher_parts::mascot;
-use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
-use crate::shared::launcher_parts::slots::{self, FooterState};
-use crate::shared::launcher_parts::{LauncherFooter, LauncherMascot, ResultRow, search_row};
 use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::WindowId;
 use crate::view_trace::{self, Detail, Step};
+use crate::windows::launcher::parts::mascot;
+use crate::windows::launcher::parts::mascot_info_overlay::MascotInfoOverlay;
+use crate::windows::launcher::parts::{LauncherFooter, LauncherMascot, ResultRow, search_row};
 use mascot_lifecycle::PreparedMascot;
 use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
+use slots::FooterState;
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::text::time_format::{SystemClock, TimeSource};
 use torchsnap_ui::theme;
@@ -77,6 +77,7 @@ mod jobs_tests;
 mod mascot_data;
 mod mascot_lifecycle;
 mod notice_bar;
+pub mod parts;
 pub mod placement;
 pub mod results;
 mod results_panel;
@@ -86,6 +87,7 @@ mod row_confirm_tests;
 #[cfg(test)]
 mod screenshots;
 pub mod session;
+pub mod slots;
 mod snow;
 mod view;
 mod view_excerpts;

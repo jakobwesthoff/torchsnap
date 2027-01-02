@@ -54,12 +54,12 @@ use crate::ports::launcher::{
     Action, IconBytes, InlineView, LauncherPort, SearchHandle, SearchMessage, SearchSink,
     SourcedEntry, UpdateEntry, ViewMessage, ViewTree,
 };
-use crate::shared::launcher_parts::mascot::{self, MascotMode};
-use crate::shared::launcher_parts::slots::ALL_SLOTS;
 use crate::test_support::settings::{
     MakeSettings, run_held_writes, settings_model, settings_model_held,
 };
 use crate::test_support::views::ViewRecorder;
+use crate::windows::launcher::parts::mascot::{self, MascotMode};
+use crate::windows::launcher::slots::ALL_SLOTS;
 
 /// Answers every query with the same fixed entries. Its one picture is
 /// [`GRADIENT_ICON`]; every other asset icon fails to load.

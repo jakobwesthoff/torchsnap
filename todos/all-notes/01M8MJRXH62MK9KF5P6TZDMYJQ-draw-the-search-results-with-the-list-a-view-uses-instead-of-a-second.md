@@ -26,7 +26,7 @@ The result list's own machinery, in `crates/torchsnap-app/src/windows/launcher/`
 
 - `results.rs` (339 lines): `ListState` with the 8-row window (`visible`, `move_by`, `wheel`, `scroll`, `follow`, `set_page_size`, lines 91 to 235), `HoverGate` (241 to 276), `rows_in` and `page_target` (283 to 323).
 - `results_panel.rs` (377 lines): `ResultsPanel`, the `ResultRows` scroll source that turns scrollbar offsets back into rows (44 to 69), one `ResultRow` built per visible row with its own pointer and click listeners (121 to 156).
-- `shared/launcher_parts/result_row.rs` (223 lines): each row is its own `TreeElement` over a one-entry tree with its own `RowOwner`, so a page of results is eight trees and eight owners.
+- `windows/launcher/parts/result_row.rs` (223 lines): each row is its own `TreeElement` over a one-entry tree with its own `RowOwner`, so a page of results is eight trees and eight owners.
 - `mod.rs`: `list`, `row_steps`, `hover`, `stop: Stop`, `user_moved`, `rows_changed_at`, `inline_changed_at`, `remembered_row` (lines 339 to 388); `on_scroll` and `scroll_rows` (1242 to 1260); `page_rows`, `apply_card_height`, `inline_height`, `measured_inline` (1414 to 1504); `same_row`, `Runnable`, `Address` (158 to 270).
 - `actions.rs`: `move_selection` and `page_selection` (287 to 344) beside `move_view_selection`.
 - `confirm.rs`: `ConfirmTarget::Row` beside `ConfirmTarget::ViewActionable`.

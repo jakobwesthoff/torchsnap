@@ -86,7 +86,7 @@ Found by Opus in the review of 2026-11-29 (rendering).
 
 I see the same twins and agree they should not stay as two looks. I weigh the direction differently for the host's own windows.
 
-Drawing a single badge or bar through `TreeElement` costs more than it looks. Each `TreeElement` builds a tree, an `Rc<dyn TreeOwner>`, a `Context` per node and a path string per node in every frame, and the renderer gives a text no accessibility node of its own (`shared/launcher_parts/result_row.rs`, `accessible`: "The renderer gives the entry's texts no accessibility node, so the label spells out both lines"). The launcher's result list shows where that leads: eight one-entry trees with eight owners per page (todo `01M8MJRXH62MK9KF5P6TZDMYJQ`). A settings page with a tree per badge, per bar and per button would repeat that in every window.
+Drawing a single badge or bar through `TreeElement` costs more than it looks. Each `TreeElement` builds a tree, an `Rc<dyn TreeOwner>`, a `Context` per node and a path string per node in every frame, and the renderer gives a text no accessibility node of its own (`windows/launcher/parts/result_row.rs`, `accessible`: "The renderer gives the entry's texts no accessibility node, so the label spells out both lines"). The launcher's result list shows where that leads: eight one-entry trees with eight owners per page (todo `01M8MJRXH62MK9KF5P6TZDMYJQ`). A settings page with a tree per badge, per bar and per button would repeat that in every window.
 
 So I would split the rule by size:
 

@@ -7,5 +7,4 @@
 
 pub mod gadget_icon;
 pub mod icons;
-pub mod launcher_parts;
 pub mod shortcut_section;

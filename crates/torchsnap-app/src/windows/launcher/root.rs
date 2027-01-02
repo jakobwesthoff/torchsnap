@@ -15,7 +15,7 @@ use torchsnap_ui::overlay::modal::BehindModal;
 
 use super::snow::SnowLayers;
 use super::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
-use crate::shared::launcher_parts::LauncherMascot;
+use crate::windows::launcher::parts::LauncherMascot;
 
 /// What the window holds. `root` is the window's root with its key
 /// context, focus and action handlers. The card stands in the trap, which

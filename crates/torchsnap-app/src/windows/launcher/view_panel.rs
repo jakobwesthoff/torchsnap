@@ -29,9 +29,9 @@ use super::view_handler::LauncherHandler;
 use super::{FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, slots};
 use crate::ports::launcher::ViewTree;
 use crate::shared::icons::{IconKey, IconState};
-use crate::shared::launcher_parts::LauncherFooter;
 use crate::view_trace::{self, Detail, Step};
 use crate::views::owner::{self, IconPictures, Selection, ViewOwner};
+use crate::windows::launcher::parts::LauncherFooter;
 
 /// What the card shows while a view is open: the view as tall as its
 /// content, at most the height the card leaves besides the search row and

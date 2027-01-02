@@ -16,9 +16,9 @@ use crate::models::gadgets::{
     load_failure_text, start_failure_key,
 };
 use crate::models::settings::{RETRYING_SAVE, SaveState};
-use crate::shared::launcher_parts::LauncherNotice;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
+use crate::windows::launcher::parts::LauncherNotice;
 
 /// The most rows the notices take. Every row costs the results 40 points,
 /// and the number of gadgets has no bound.

@@ -30,9 +30,9 @@ use torchsnap_ui_kit::Slot;
 use super::results::{self, PageTarget};
 use super::session;
 use super::{Launcher, Stop};
-use crate::shared::launcher_parts::slots::{self, ALL_SLOTS, RunSlot};
 use crate::views::activation::UserActivation;
 pub use crate::views::keyboard::ViewSelectionMove;
+use crate::windows::launcher::slots::{self, ALL_SLOTS, RunSlot};
 
 actions!(launcher, [Cancel]);
 

@@ -50,7 +50,6 @@ use self::pages::{PAGE_FADE_DURATION, fade_step};
 use crate::app_state::{self, AppState};
 use crate::models::settings::SettingsModel;
 use crate::models::shortcuts::ShortcutsModel;
-use crate::shared::launcher_parts::mascot;
 use crate::shared::shortcut_section::{
     DESKTOP_SHORTCUT, ShortcutSection, ShortcutSpec, problem_sentence,
 };
@@ -59,6 +58,7 @@ use crate::shell::key_source::PlatformKeySource;
 use crate::shell::registry;
 use crate::shell::spec::WindowId;
 use crate::shortcuts;
+use crate::windows::launcher::parts::mascot;
 
 pub mod model;
 mod pages;

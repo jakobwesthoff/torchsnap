@@ -39,8 +39,8 @@ use crate::app_state::models;
 use crate::location::{TimezoneCoordinates, system_location};
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::{SettingChanged, SettingsModel};
-use crate::shared::launcher_parts::mascot::{self, MascotInfo, MascotMode};
 use crate::shell::registry;
+use crate::windows::launcher::parts::mascot::{self, MascotInfo, MascotMode};
 
 /// The mascot the open launcher shows, already decoded.
 #[derive(Clone)]

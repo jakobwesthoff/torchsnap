@@ -9,8 +9,8 @@ use gpui::{Modifiers, MouseButton, MouseDownEvent, TestAppContext};
 use torchsnap_ui::test_support::probe;
 
 use super::*;
-use crate::shared::launcher_parts::mascot::{self, MascotMode};
 use crate::test_support::mascot_set::dir_store;
+use crate::windows::launcher::parts::mascot::{self, MascotMode};
 
 /// Where the card's top left corner sits in the test box. The mascot's
 /// box reaches above that corner, so the corner lies below the window's

@@ -32,7 +32,7 @@ use super::inline_view::FRAME_ID;
 use super::session::LauncherServices;
 use super::*;
 use crate::ports::launcher::{Action, IconBytes, SearchSink};
-use crate::shared::launcher_parts::slots::ALL_SLOTS;
+use crate::windows::launcher::slots::ALL_SLOTS;
 
 // =========================================================
 // A port the test answers for
