@@ -27,6 +27,8 @@ pub struct Captured {
     /// The `thread` key-values of the record, the console threads it
     /// belongs to.
     pub threads: Vec<String>,
+    /// Every other key-value of the record, in the order it was written.
+    pub fields: Vec<(String, String)>,
     thread: ThreadId,
 }
 
@@ -40,6 +42,7 @@ struct CapturingLogger;
 struct Keys {
     gadget: Option<String>,
     threads: Vec<String>,
+    fields: Vec<(String, String)>,
 }
 
 impl<'kvs> log::kv::VisitSource<'kvs> for Keys {
@@ -51,7 +54,7 @@ impl<'kvs> log::kv::VisitSource<'kvs> for Keys {
         match key.as_str() {
             "gadget" => self.gadget = Some(value.to_string()),
             "thread" => self.threads.push(value.to_string()),
-            _ => {}
+            name => self.fields.push((name.to_owned(), value.to_string())),
         }
         Ok(())
     }
@@ -85,6 +88,7 @@ impl log::Log for CapturingLogger {
                 message: record.args().to_string(),
                 gadget: keys.gadget,
                 threads: keys.threads,
+                fields: keys.fields,
                 thread: thread::current().id(),
             });
     }

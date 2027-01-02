@@ -13,6 +13,7 @@ mod file_text;
 mod log;
 mod log_crate;
 mod record;
+mod redact;
 mod stack;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
@@ -35,6 +36,7 @@ pub use record::{
     FIELDS_LEFT_OUT_KEY, Level, MAX_KEY_BYTES, MAX_MESSAGE_BYTES, MAX_TEXT_VALUE_BYTES, OpId,
     Origin, Record, ToValue, Value, cut_middle, format_duration,
 };
+pub use redact::urls_without_secrets;
 pub use stack::{
     CaptureBudget, MAX_ERROR_CAPTURES_PER_SECOND, MAX_WARN_CAPTURES_PER_SECOND, SecondWindow, Stack,
 };
